@@ -1247,7 +1247,7 @@
              if (this.sendParticles(player, overrideLimiter, x, y, z, packet)) {
                  result++;
              }
-@@ -1613,10 +_,36 @@
+@@ -1613,11 +_,34 @@
  
      @Override
      public @Nullable MapItemSavedData getMapData(final MapId id) {
@@ -1277,14 +1277,12 @@
      }
  
      public void setMapData(final MapId id, final MapItemSavedData data) {
-+        // CraftBukkit start
-+        data.id = id;
-+        org.bukkit.event.server.MapInitializeEvent event = new org.bukkit.event.server.MapInitializeEvent(data.mapView);
-+        event.callEvent();
-+        // CraftBukkit end
++        data.id = id; // CraftBukkit
          this.getServer().getDataStorage().set(MapItemSavedData.type(id), data);
++        new org.bukkit.event.server.MapInitializeEvent(data.mapView).callEvent(); // CraftBukkit // Paper - Call after the map is registered, so getting the map in a listener returns it
      }
  
+     public MapId getFreeMapId() {
 @@ -1626,7 +_,20 @@
  
      @Override
@@ -1427,7 +1425,7 @@
                      String message = "onTrackingStart called during navigation iteration";
                      Util.logAndPauseIfInIde(
                          "onTrackingStart called during navigation iteration", new IllegalStateException("onTrackingStart called during navigation iteration")
-@@ -2077,10 +_,51 @@
+@@ -2077,10 +_,36 @@
              }
  
              entity.updateDynamicGameEventListener(DynamicGameEventListener::add);
@@ -1449,21 +1447,6 @@
          @Override
          public void onTrackingEnd(final Entity entity) {
 +            org.spigotmc.AsyncCatcher.catchOp("entity unregister"); // Spigot
-+            // Spigot start
-+            if (entity instanceof Player player) {
-+                SavedDataStorage storage = getServer().getDataStorage();
-+                for (final Optional<net.minecraft.world.level.saveddata.SavedData> savedData : storage.cache.values()) {
-+                    if (savedData.isEmpty() || !(savedData.get() instanceof MapItemSavedData map)) {
-+                        continue;
-+                    }
-+
-+                    net.minecraft.world.level.saveddata.maps.MapItemSavedData.HoldingPlayer holder = map.carriedByPlayers.remove(player);
-+                    if (holder != null && map.carriedBy.remove(holder)) {
-+                        map.decorations.remove(player.getName().getString());
-+                    }
-+                }
-+            }
-+            // Spigot end
 +            // Spigot start
 +            if (entity.getBukkitEntity() instanceof org.bukkit.inventory.InventoryHolder && (!(entity instanceof ServerPlayer) || entity.getRemovalReason() != Entity.RemovalReason.KILLED)) { // SPIGOT-6876: closeInventory clears death message
 +                // Paper start - Fix merchant inventory not closing on entity removal

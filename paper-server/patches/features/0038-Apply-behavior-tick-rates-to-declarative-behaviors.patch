@@ -10,7 +10,7 @@ villager acquirepoi and validatenearbypoi keys silently did nothing. Let
 OneShot factories register the key their old class used.
 
 diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-index e2eb02d8a0a9481be2308c9052582591bc4f9850..07566301e9c3e7bc382f9f590437693fac3052bc 100644
+index 019a5cbef59465147cbc59e2b8580624cac379e8..c8de1c70bd9b0eade3b3bcbb74c843c1f43eae1f 100644
 --- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 +++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 @@ -124,9 +124,12 @@ public class AcquirePoi {
