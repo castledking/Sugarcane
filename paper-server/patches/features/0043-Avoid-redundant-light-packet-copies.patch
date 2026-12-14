@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Mon, 14 Dec 2026 01:45:17 -0800
+Subject: [PATCH] Avoid redundant light packet copies
+
+Share positions between sky and block updates. Take ownership only of
+detached Moonrise snapshots and keep copying data from other readers.
+Keep the vanilla codec and lists, with no fixed section count or cached
+references to packet data.
+
+Inspired by Taiyou06's light packet rewrite and Winds-Studio/Leaf's
+perf/light-data-skip-clone branch (fde840e).
+
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+index ef896fd3cad9ad8b67f5048fab2cfe28559bdca5..5c5e604d14e879944e0610b230d3371b1b15b35e 100644
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+@@ -38,6 +38,10 @@ import java.util.function.IntConsumer;
+ 
+ public final class StarLightInterface {
+ 
++    // Sugarcane - toVanillaNibble() returns a detached snapshot. The caller owns its bytes.
++    public interface SnapshotReader extends LayerLightEventListener {
++    }
++
+     public static final TicketType CHUNK_WORK_TICKET = ChunkSystemTicketType.create("starlight:chunk_work_ticket", Long::compareTo);
+     public static final int LIGHT_TICKET_LEVEL = ChunkLevel.byStatus(ChunkStatus.LIGHT);
+ 
+@@ -91,7 +95,7 @@ public final class StarLightInterface {
+         this.lightEngine = lightEngine;
+         this.hasBlockLight = hasBlockLight;
+         this.hasSkyLight = hasSkyLight;
+-        this.skyReader = !hasSkyLight ? LayerLightEventListener.DummyLightLayerEventListener.INSTANCE : new LayerLightEventListener() {
++        this.skyReader = !hasSkyLight ? LayerLightEventListener.DummyLightLayerEventListener.INSTANCE : new SnapshotReader() {
+             @Override
+             public void checkBlock(final BlockPos blockPos) {
+                 StarLightInterface.this.lightEngine.checkBlock(blockPos.immutable());
+@@ -148,7 +152,7 @@ public final class StarLightInterface {
+                 StarLightInterface.this.sectionChange(pos, notReady);
+             }
+         };
+-        this.blockReader = !hasBlockLight ? LayerLightEventListener.DummyLightLayerEventListener.INSTANCE : new LayerLightEventListener() {
++        this.blockReader = !hasBlockLight ? LayerLightEventListener.DummyLightLayerEventListener.INSTANCE : new SnapshotReader() {
+             @Override
+             public void checkBlock(final BlockPos blockPos) {
+                 StarLightInterface.this.lightEngine.checkBlock(blockPos.immutable());
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+index 53ccc1f38cba87c4eb05f37e122c3def5fd4a660..06e96a92b59d5690d01ff5cd46d839908f1cfcbc 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -10,6 +10,7 @@ import net.minecraft.network.codec.StreamCodec;
+ import net.minecraft.world.level.ChunkPos;
+ import net.minecraft.world.level.LightLayer;
+ import net.minecraft.world.level.chunk.DataLayer;
++import net.minecraft.world.level.lighting.LayerLightEventListener;
+ import net.minecraft.world.level.lighting.LevelLightEngine;
+ import org.jspecify.annotations.Nullable;
+ 
+@@ -41,33 +42,44 @@ public record ClientboundLightUpdatePacketData(
+     ) {
+         this(new BitSet(), new BitSet(), new BitSet(), new BitSet(), new ArrayList<>(), new ArrayList<>());
+ 
+-        for (int sectionIndex = 0; sectionIndex < lightEngine.getLightSectionCount(); sectionIndex++) {
+-            if (skyChangedLightSectionFilter == null || skyChangedLightSectionFilter.get(sectionIndex)) {
+-                this.prepareSectionData(chunkPos, lightEngine, LightLayer.SKY, sectionIndex, this.skyYMask, this.emptySkyYMask, this.skyUpdates);
++        // Sugarcane - share the section position between both light layers, as in Leaf
++        final int sectionCount = lightEngine.getLightSectionCount();
++        final int minSection = lightEngine.getMinLightSection();
++        final LayerLightEventListener sky = lightEngine.getLayerListener(LightLayer.SKY);
++        final LayerLightEventListener block = lightEngine.getLayerListener(LightLayer.BLOCK);
++        for (int i = 0; i < sectionCount; ++i) {
++            final boolean sendSky = skyChangedLightSectionFilter == null || skyChangedLightSectionFilter.get(i);
++            final boolean sendBlock = blockChangedLightSectionFilter == null || blockChangedLightSectionFilter.get(i);
++            if (!sendSky && !sendBlock) {
++                continue;
+             }
+-
+-            if (blockChangedLightSectionFilter == null || blockChangedLightSectionFilter.get(sectionIndex)) {
+-                this.prepareSectionData(chunkPos, lightEngine, LightLayer.BLOCK, sectionIndex, this.blockYMask, this.emptyBlockYMask, this.blockUpdates);
++            final SectionPos pos = SectionPos.of(chunkPos, minSection + i);
++            if (sendSky) {
++                prepareSectionData(pos, sky, i, this.skyYMask, this.emptySkyYMask, this.skyUpdates);
++            }
++            if (sendBlock) {
++                prepareSectionData(pos, block, i, this.blockYMask, this.emptyBlockYMask, this.blockUpdates);
+             }
+         }
+     }
+ 
+-    private void prepareSectionData(
+-        final ChunkPos pos,
+-        final LevelLightEngine lightEngine,
+-        final LightLayer layer,
++    private static void prepareSectionData(
++        final SectionPos pos,
++        final LayerLightEventListener reader,
+         final int sectionIndex,
+         final BitSet mask,
+         final BitSet emptyMask,
+         final List<byte[]> updates
+     ) {
+-        DataLayer data = lightEngine.getLayerListener(layer).getDataLayerData(SectionPos.of(pos, lightEngine.getMinLightSection() + sectionIndex));
++        final DataLayer data = reader.getDataLayerData(pos);
+         if (data != null) {
+             if (data.isEmpty()) {
+                 emptyMask.set(sectionIndex);
+             } else {
+                 mask.set(sectionIndex);
+-                updates.add(data.copy().getData());
++                // Moonrise already copied this section under its lock. Other readers may return live storage.
++                final boolean snapshot = reader instanceof ca.spottedleaf.moonrise.patches.starlight.light.StarLightInterface.SnapshotReader;
++                updates.add((snapshot ? data : data.copy()).getData());
+             }
+         }
+     }
