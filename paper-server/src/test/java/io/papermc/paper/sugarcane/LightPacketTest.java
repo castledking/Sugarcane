@@ -60,7 +60,7 @@ public class LightPacketTest {
             final BitSet blocks = new BitSet();
             blocks.set(0);
             blocks.set(257);
-            for (final BitSet mask : new BitSet[]{BitSet.valueOf(new long[]{1}), blocks, BitSet.valueOf(new long[]{2}), new BitSet()}) {
+            for (final BitSet mask : new BitSet[] {BitSet.valueOf(new long[] {1}), blocks, BitSet.valueOf(new long[] {2}), new BitSet()}) {
                 expected.writeByteArray(mask.toByteArray());
             }
             final byte[] skyBytes = new byte[2048];
