@@ -33,7 +33,7 @@
      }
  
      public void readWithCount(final Consumer<FriendlyByteBuf> reader) {
-@@ -255,11 +_,41 @@
+@@ -259,11 +_,41 @@
          return this;
      }
  
@@ -77,7 +77,7 @@
  
      public long[] readLongArray() {
          return readLongArray(this);
-@@ -437,7 +_,7 @@
+@@ -441,7 +_,7 @@
  
          try {
              NbtIo.writeAnyTag(tag, new ByteBufOutputStream(output));

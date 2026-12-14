@@ -8,6 +8,14 @@ Sugarcane is a custom Minecraft server fork designed to restore vanilla technica
 
 ---
 
+## Upgrading to 26.4
+
+Paper 26.4 is currently on its alpha channel. Back up your world and configuration before upgrading.
+On the first start, Paper migrates `bukkit.yml` and `spigot.yml` into the Paper configuration and saves
+the old files in `config/legacy-backup/`. Existing settings take precedence over Sugarcane's defaults.
+For new worlds, `entities.activation-range.misc` defaults to 128, `hopper.can-load-chunks` to true,
+and `fixes.max-tnt-per-tick` to 10000 in `config/paper-world-defaults.yml`.
+
 ## 🎯 Purpose
 
 Sugarcane exists for servers that rely on technical Minecraft behavior, including:
@@ -72,8 +80,8 @@ Sugarcane restores or improves the following behaviors:
 - **Relaxes packet limits** → crafting automation systems no longer cause kicks or stalls
 
 ### 🔌 Plugin Compatibility
-- **Classic version string** → `Bukkit.getBukkitVersion()` reports `26.3-R0.1-SNAPSHOT` rather than Paper
-  26.x's `26.3.build.9-alpha`, so plugins that read it the way they always have find a Minecraft version
+- **Classic version string** → `Bukkit.getBukkitVersion()` reports `26.4-R0.1-SNAPSHOT` rather than Paper
+  26.x's `26.4.build.13-alpha`, so plugins that read it the way they always have find a Minecraft version
   instead of a build string. The build number and channel are unchanged in `/version`, `ServerBuildInfo`
   and the jar manifest.
 
@@ -153,10 +161,13 @@ chunks:
 - ⚠️ Costs memory proportional to how fast players move through new terrain
 - Set `delay-view-distance-unloads-by: 0s` to get the previous build's behaviour back
 
-Build 7 also ports several allocation and serialization optimizations from
-[Leaf](https://github.com/Winds-Studio/Leaf) that sit directly on the exploration path: bulk long-array
-writes when serializing chunk sections and light data, iterator-free surface rule evaluation, reuse of the
-ore-placement bit sets, and cheaper structure terrain-adaptation math (Paper now ships that last one itself).
+Build 13 adapts [Leaf's light packet work](https://github.com/Winds-Studio/Leaf/tree/fde840e182861d3c5c7b77cd959b00509eaf3828).
+Sky and block light now share one section position. Moonrise supplies a private snapshot for each
+populated light section, so the packet can use those 2,048 bytes directly. Other lighting providers
+still get a defensive copy. The wire format is unchanged.
+
+Sugarcane also uses bulk writes for long arrays when sending chunks. Minecraft 26.4 changed ore
+placement, so the bit set cache from earlier builds is no longer needed on this branch.
 
 ---
 

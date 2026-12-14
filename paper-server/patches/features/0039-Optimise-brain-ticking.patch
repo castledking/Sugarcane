@@ -20,20 +20,20 @@ Sensors and memory slots are also ticked from arrays, memories are kept in
 an identity map, and GateBehavior walks its children by index.
 
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5ebeea3f151 100644
+index 79b92f81f97c99e30109cf67299b255b028f1e21..c9643086ecb19e736c2f82bd46a972fb7c296f11 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
+@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  
  public class Brain<E extends LivingEntity> {
      private static final int SCHEDULE_UPDATE_DELAY = 20;
--    private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = Maps.newHashMap();
+-    private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = new HashMap<>();
 +    private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = new it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<>(); // Sugarcane - Optimise brain ticking - MemoryModuleType uses identity equality
-     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = Maps.newLinkedHashMap();
-     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = Maps.newTreeMap();
+     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = new LinkedHashMap<>();
+     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = new TreeMap<>();
      private @Nullable EnvironmentAttribute<Activity> schedule;
-@@ -47,6 +47,71 @@ public class Brain<E extends LivingEntity> {
-     private final Set<Activity> activeActivities = Sets.newHashSet();
+@@ -50,6 +50,71 @@ public class Brain<E extends LivingEntity> {
+     private final Set<Activity> activeActivities = new HashSet<>();
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
 +    // Sugarcane start - Optimise brain ticking
@@ -104,7 +104,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
  
      public static <E extends LivingEntity> Brain.Provider<E> provider(final Collection<? extends SensorType<? extends Sensor<? super E>>> sensorTypes) {
          return new Brain.Provider<>(ImmutableList.of(), sensorTypes, var0 -> List.of());
-@@ -103,6 +168,7 @@ public class Brain<E extends LivingEntity> {
+@@ -106,6 +171,7 @@ public class Brain<E extends LivingEntity> {
  
      private void registerMemory(final MemoryModuleType<?> memoryType) {
          this.memories.putIfAbsent(memoryType, MemorySlot.create());
@@ -112,7 +112,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
      }
  
      public Brain() {
-@@ -266,19 +332,14 @@ public class Brain<E extends LivingEntity> {
+@@ -269,19 +335,14 @@ public class Brain<E extends LivingEntity> {
      @Deprecated
      @VisibleForDebug
      public List<BehaviorControl<? super E>> getRunningBehaviors() {
@@ -139,8 +139,8 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
      }
  
      public void useDefaultActivity() {
-@@ -371,11 +432,13 @@ public class Brain<E extends LivingEntity> {
-                 .computeIfAbsent(activity, key -> Sets.newLinkedHashSet())
+@@ -374,11 +435,13 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(activity, key -> new LinkedHashSet<>())
                  .add(behavior);
          }
 +        this.sugarcane$invalidateBehaviours(); // Sugarcane - Optimise brain ticking
@@ -153,7 +153,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
      }
  
      public boolean isActive(final Activity activity) {
-@@ -389,35 +452,64 @@ public class Brain<E extends LivingEntity> {
+@@ -392,35 +455,64 @@ public class Brain<E extends LivingEntity> {
          this.tickEachRunningBehavior(level, body);
      }
  
@@ -230,7 +230,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
                      }
                  }
              }
-@@ -427,8 +519,17 @@ public class Brain<E extends LivingEntity> {
+@@ -430,8 +522,17 @@ public class Brain<E extends LivingEntity> {
      private void tickEachRunningBehavior(final ServerLevel level, final E body) {
          long timestamp = level.getGameTime();
  
@@ -251,7 +251,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..30cfcc2233622a0e64973f0d8ad4a5eb
      }
  
 diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
-index 3adfb334068d3722329f91011c41d5e59b1956c9..c232468f4ea21d38c7c068b8577bf2241be44279 100644
+index d744c30d2cd9750b84840870c4ba9ae087f41fe8..2bdfb72d11df785438d5b02601e7b64eb52d3be3 100644
 --- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 +++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 @@ -79,13 +79,24 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
@@ -312,10 +312,10 @@ index 3adfb334068d3722329f91011c41d5e59b1956c9..c232468f4ea21d38c7c068b8577bf224
                          behavior.tryStart(level, body, timestamp);
                      }
 diff --git a/net/minecraft/world/entity/ai/behavior/ShufflingList.java b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
-index 909a44b7897bfcb250f82e0a703606d79ee22f29..c5a758ee35cc0e762480e670bb6dfe98fff9de97 100644
+index 78bd076ed72e83483c77dd09ceca56a73696d150..984a6053ec0d831d03343055f9c99f18112544a7 100644
 --- a/net/minecraft/world/entity/ai/behavior/ShufflingList.java
 +++ b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
-@@ -60,6 +60,16 @@ public class ShufflingList<U> implements Iterable<U> {
+@@ -44,6 +44,16 @@ public class ShufflingList<U> implements Iterable<U> {
          return this.entries.stream().map(ShufflingList.WeightedEntry::getData);
      }
  

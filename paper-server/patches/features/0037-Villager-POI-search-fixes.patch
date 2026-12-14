@@ -15,7 +15,7 @@ with a bitset over the search box. Sections are visited in the same order,
 so results are unchanged.
 
 diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
-index 85d80b3952a76b0ca7f67401a659cf35dd55b082..84c3e9ab738cd520abbefd7c274107431554723f 100644
+index 638f5cdd62c03edc6333e973a3875444dad8f8da..5059e85757b56d9c0adca68d7529bd69f1812ee4 100644
 --- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 +++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 @@ -5,8 +5,6 @@ import ca.spottedleaf.moonrise.common.util.WorldUtil;
@@ -29,7 +29,7 @@ index 85d80b3952a76b0ca7f67401a659cf35dd55b082..84c3e9ab738cd520abbefd7c27410743
  import net.minecraft.core.Holder;
 @@ -114,15 +112,11 @@ public final class PoiAccess {
          final int centerX = sourcePosition.getX() >> 4;
-         final int centerY = Mth.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
+         final int centerY = Math.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
          final int centerZ = sourcePosition.getZ() >> 4;
 -        final long centerKey = CoordinateUtils.getChunkSectionKey(centerX, centerY, centerZ);
 -
@@ -76,7 +76,7 @@ index 85d80b3952a76b0ca7f67401a659cf35dd55b082..84c3e9ab738cd520abbefd7c27410743
  
 @@ -357,15 +332,11 @@ public final class PoiAccess {
          final int centerX = sourcePosition.getX() >> 4;
-         final int centerY = Mth.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
+         final int centerY = Math.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
          final int centerZ = sourcePosition.getZ() >> 4;
 -        final long centerKey = CoordinateUtils.getChunkSectionKey(centerX, centerY, centerZ);
 -
@@ -138,15 +138,15 @@ index c8de1c70bd9b0eade3b3bcbb74c843c1f43eae1f..896de77107aa7ef01e0ee5841ebffe72
                          for (Pair<Holder<PoiType>, BlockPos> pair : poiPositionsRaw) {
                              if (validPoi.test(level, pair.getSecond())) {
 diff --git a/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java b/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
-index 55940fbe5c6e88b27c4322cea6d971d15dfa196a..8a426dc8cf65f9cc0715a0b69bc790a70e502605 100644
+index 759d93e111a62b29ae475cc6e3936ab36339f049..563c109423e1a226a670347c6f7c6197d48236fc 100644
 --- a/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
 +++ b/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
 @@ -56,7 +56,7 @@ public class NearestBedSensor extends Sensor<Mob> {
                  return true;
              };
              Set<Pair<Holder<PoiType>, BlockPos>> pois = poiManager.findAllWithType(
--                    e -> e.is(PoiTypes.HOME), cacheTest, body.blockPosition(), AcquirePoi.SCAN_RANGE, PoiManager.Occupancy.ANY
-+                    e -> e.is(PoiTypes.HOME), cacheTest, body.blockPosition(), level.paperConfig().sugarcane.villagers.searchRadius.nearestBedSensor, PoiManager.Occupancy.ANY // Sugarcane - Purpur - Configurable villager search radius
+-                    e -> e.is(PoiTypeIds.HOME), cacheTest, body.blockPosition(), AcquirePoi.SCAN_RANGE, PoiManager.Occupancy.ANY
++                    e -> e.is(PoiTypeIds.HOME), cacheTest, body.blockPosition(), level.paperConfig().sugarcane.villagers.searchRadius.nearestBedSensor, PoiManager.Occupancy.ANY // Sugarcane - Purpur - Configurable villager search radius
                  )
                  .collect(Collectors.toSet());
              Path path = AcquirePoi.findPathToPois(body, pois);

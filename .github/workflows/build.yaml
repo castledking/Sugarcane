@@ -13,7 +13,7 @@ on:
       - reopened
       - synchronize
       - labeled
-  # Sugarcane - Paper builds main with release-26.3.yaml, which only runs on PaperMC/Paper, so build every branch here
+  # Sugarcane - Paper builds main with release-26.4.yaml, which only runs on PaperMC/Paper, so build every branch here
   push:
 
 jobs:

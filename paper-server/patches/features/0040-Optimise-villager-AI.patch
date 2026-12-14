@@ -20,7 +20,7 @@ Subject: [PATCH] Optimise villager AI
   following Leaf.
 
 diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
-index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b2473e737 100644
+index 5059e85757b56d9c0adca68d7529bd69f1812ee4..282f125fa7d8818cf3114acceb3116579609b28d 100644
 --- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 +++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 @@ -114,6 +114,7 @@ public final class PoiAccess {
@@ -58,29 +58,30 @@ index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b
              if (poiSectionOptional == null || !poiSectionOptional.isPresent()) {
                  continue;
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 0aabee33497faf8179bfa0f79a52e017ccd2eb5c..b752962a29af658cd6322c8f4dc1db6333611c17 100644
+index a6033a07a90b4a2e95f66f18a64408cb89ec9402..eee82dcc8056f525f9350b49697342eca9f4160a 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -3801,7 +3801,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -3814,7 +3814,14 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          if (this.level() instanceof ServerLevel serverLevel) {
              profiler.push("freezing");
-             if ((!this.isInPowderSnow || !this.canFreeze()) && !this.freezeLocked) { // Paper - Freeze Tick Lock API
--                this.setTicksFrozen(Math.max(0, this.getTicksFrozen() - 2));
-+                // Sugarcane start - Optimise villager AI - setting the value it already has does nothing, so skip the lookup and boxing
-+                final int ticksFrozen = this.getTicksFrozen();
-+                final int newTicksFrozen = Math.max(0, ticksFrozen - 2);
-+                if (newTicksFrozen != ticksFrozen) {
-+                    this.setTicksFrozen(newTicksFrozen);
+             if (!this.canFreeze() || !this.isInPowderSnow && !this.hasEffect(MobEffects.FREEZING)) {
+-                if (!this.freezeLocked) this.setTicksFrozen(Math.max(0, this.getTicksFrozen() - 2)); // Paper - Freeze Tick Lock API
++                if (!this.freezeLocked) { // Paper - Freeze Tick Lock API
++                    // Sugarcane - avoid rewriting unchanged entity data
++                    final int ticksFrozen = this.getTicksFrozen();
++                    final int newTicksFrozen = Math.max(0, ticksFrozen - 2);
++                    if (newTicksFrozen != ticksFrozen) {
++                        this.setTicksFrozen(newTicksFrozen);
++                    }
 +                }
-+                // Sugarcane end - Optimise villager AI
              }
  
-             this.removeFrost();
+             this.updateFrozenEffectMovementSpeedPenalty();
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 30cfcc2233622a0e64973f0d8ad4a5ebeea3f151..bf02b188be8450fb6bd6c000bdb616b828572ad4 100644
+index c9643086ecb19e736c2f82bd46a972fb7c296f11..64c74d97e8f47d4b6ca089996ea22841e8f8cf89 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -204,6 +204,13 @@ public class Brain<E extends LivingEntity> {
+@@ -207,6 +207,13 @@ public class Brain<E extends LivingEntity> {
          return (MemorySlot<T>)this.memories.get(memoryType);
      }
  
@@ -336,7 +337,7 @@ index f0dc4231b79e4f02416917dacce978121ec6d7e2..081e33859b8d4fe6ea066b4267758c7c
              Player player = players.get(0);
              // CraftBukkit start
 diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-index 3b07e731e8d16c2b71cb55b85163029cf56fd02e..5048102e816d3227651560d82b3ca08c89040b21 100644
+index 4a43f9e4735dd4ba8414e003ef733eaaa646b43a..ac50e3c41bb7c466a365a0ce8d98dbc0026b88f9 100644
 --- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 +++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 @@ -102,6 +102,92 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
@@ -433,10 +434,10 @@ index 3b07e731e8d16c2b71cb55b85163029cf56fd02e..5048102e816d3227651560d82b3ca08c
      protected PoiSection getOrCreate(final long pos) {
          final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(pos);
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 696e95c9f8b7945e2a2eb0ebb4e7d1109bac2121..892de055520ec4727603df105646060545154731 100644
+index 4bcaef7f76b52fcb2984db815c0bd5bfe2b2f575..12050ccd54e626da342117cf22eaadbe6fcaa414 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
-@@ -238,6 +238,25 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+@@ -237,6 +237,25 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
      }
      // Sugarcane end - Purpur - Lobotomize stuck villagers
  
