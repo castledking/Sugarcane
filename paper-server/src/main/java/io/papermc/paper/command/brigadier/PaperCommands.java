@@ -2,7 +2,7 @@ package io.papermc.paper.command.brigadier;
 
 import com.google.common.base.Preconditions;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.CommandNode;
@@ -158,7 +158,7 @@ public class PaperCommands implements Commands, PaperRegistrar<LifecycleEventOwn
         final LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal(label)
             .requires(stack -> basicCommand.canUse(stack.getSender()))
             .then(
-                Commands.argument("args", StringArgumentType.greedyString())
+                Commands.argument("args", StringArgument.greedyString())
                     .suggests((context, suggestionsBuilder) -> {
                         String[] args = StringUtils.split(suggestionsBuilder.getRemaining());
                         if (suggestionsBuilder.getRemaining().endsWith(" ")) {

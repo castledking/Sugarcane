@@ -1,6 +1,6 @@
 package io.papermc.paper.command.brigadier.bukkit;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -50,7 +50,7 @@ public class BukkitCommandNode extends LiteralCommandNode<CommandSourceStack> {
         BukkitBrigCommand bukkitBrigCommand = new BukkitBrigCommand(command, name);
         BukkitCommandNode commandNode = new BukkitCommandNode(name, command, bukkitBrigCommand);
         commandNode.addChild(
-            RequiredArgumentBuilder.<CommandSourceStack, String>argument("args", StringArgumentType.greedyString())
+            RequiredArgumentBuilder.<CommandSourceStack, String>argument("args", StringArgument.greedyString())
                 .suggests(new BukkitBrigSuggestionProvider(command, name))
                 .executes(bukkitBrigCommand).build()
         );

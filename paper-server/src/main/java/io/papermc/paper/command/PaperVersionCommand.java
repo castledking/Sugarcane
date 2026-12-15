@@ -2,7 +2,7 @@ package io.papermc.paper.command;
 
 import com.destroystokyo.paper.util.VersionFetcher;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -53,7 +53,7 @@ public class PaperVersionCommand {
 
         return Commands.literal("version")
             .requires(Commands.hasPermission("bukkit.command.version"))
-            .then(Commands.argument("plugin", StringArgumentType.word())
+            .then(Commands.argument("plugin", StringArgument.word())
                 .suggests(command::suggestPlugins)
                 .executes(command::pluginVersion))
             .executes(command::serverVersion)
