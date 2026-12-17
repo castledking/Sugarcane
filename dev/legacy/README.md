@@ -30,6 +30,12 @@ The [SF lab](../sf/README.md) checks the three additional builds.
 
 For a locally audited Bukkit plugin such as the fixture, use its exact descriptor name and `owner-timers:<fingerprint>`. This profile excludes custom loaders and declared libraries. Review external dependencies, class loading, shared mutable state, all callback captures and direct world accesses first. A fingerprint confirms which code was reviewed. It cannot establish thread safety. All plugins still run with server privileges and can call unsafe third-party code. There is no sandbox or automatic conversion of an arbitrary plugin.
 
+## Optional player teleport veto
+
+With `bridge.player-teleport-veto=true` in the same properties file, a Bukkit API player `teleportAsync` request first passes the Canvas `EntityTeleportAsyncEvent` listeners. If they allow it, Sugarcane calls `PlayerTeleportEvent` once on the source owner. Either veto uses the native cancellation path and completes the API request with `false`. A Bukkit destination edit also fails closed because the new target would bypass the earlier native checks. Cancel and request a separate transfer for redirects. Canvas still performs normal validation before moving the player.
+
+This opt-in changes listener behavior server-wide. Review **all** installed teleport listeners, including native plugins that already handle Canvas events. A listener can use the source player and destination coordinates. It cannot synchronously read destination blocks on a remote owner. No support for arbitrary event replay, portals, respawns or non-player teleports is implied. The flag defaults to off.
+
 ## Execution model
 
 [Paper feature 0004](../../canvas-server/paper-patches/features/) hooks the two provider paths, lifecycle, listener and command entry points, Bukkit scheduler and two HUD operations. The server-side [bridge](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/) binds context for the duration of one plugin invocation. It never waits on another owner or replays an event later.

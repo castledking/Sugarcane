@@ -20,6 +20,7 @@ The numbers below refer to [Minecraft features](../canvas-server/minecraft-patch
 | 0012 | 0040, `adc12902df`, Purpur | Optional stuck-villager AI reduction and golem limit. Missing or foreign blocks cannot establish confinement. Skip an unowned golem search and cap the radius at 128. |
 | 0013 | 0041, `a70497c2a5` | Ordered per-brain behavior groups, reusable running-task arrays, GateBehavior and ShufflingList changes. Keep Canvas/Leaf maps and Lithium invalidation. Check active groups as they run. |
 | 0014, 0017 | 0042, `a70497c2a5`, `a5bdc1872a` | Stable entity distance order, one-search POI column cache, cached job-site slot and frozen-tick write avoidance. Keep Canvas's equivalent loop rewrites, local player lists, per-column ownership checks and dimension checks. Recheck any remembered competitor before reading its brain. |
+| 0018 | Original Sugarcane work | Optional [Bukkit veto for API player transfers](../dev/legacy/README.md#optional-player-teleport-veto) after native Canvas checks. No owner bypass. |
 | 0015 | 0043, `c42edf6b89`, Taiyou06 / Leaf `fde840e` | Share detached Moonrise light snapshots only. Copy other readers and preserve the vanilla packet format. |
 | 0016 | `1b1d6c415b` | Recover duplicate pearl UUIDs at both imported player NBT and Canvas save-store entry points. Check identity before decoding and on add, issue tickets on the pearl owner, then recheck the login and live UUID before tracking on the player owner. Retired or replaced entities can lose the callback. |
 

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 13:05:01 -0800
+Subject: [PATCH] Sugarcane - Offer a Bukkit veto on plugin player transfers
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index d3785f80b8b81e8bbb395611803265dd73dd0a74..03a3f0f01ab047e83abb373f8e3f03896cec92db 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4941,11 +4941,12 @@ public abstract class Entity
+         final ServerLevel originWorld = (ServerLevel) this.level();
+ 
+         boolean isSameRegion = isIsSameRegion(destination, pos, teleportFlags);
+-        final boolean shouldCallEvents =
+-            callEvents &&
+-            // this is purely so we don't do unneeded event calls and we don't run checks twice for no reason
+-            // TODO - any other events should be added here too, that way we can properly verify validation of the event POST
+-            io.canvasmc.canvas.event.EntityTeleportAsyncEvent.getHandlerList().getRegisteredListeners().length > 0;
++        // Sugarcane - opt-in Bukkit veto for API player transfers only. Preserve native Canvas priority.
++        final boolean playerVeto = callEvents && this instanceof net.minecraft.server.level.ServerPlayer
++            && getRegionTransferState() instanceof io.canvasmc.canvas.threadedregions.world.entities.EntityRegionTransferState.PluginTeleportAsyncState
++            && io.papermc.paper.sugarcane.compat.PlayerTeleportBridge.hasListeners();
++        final boolean shouldCallEvents = callEvents && (playerVeto
++            || io.canvasmc.canvas.event.EntityTeleportAsyncEvent.getHandlerList().getRegisteredListeners().length > 0);
+ 
+         if (shouldCallEvents) {
+             // we have listeners, call
+@@ -4955,7 +4956,8 @@ public abstract class Entity
+             final io.canvasmc.canvas.event.EntityTeleportAsyncEvent teleportAsyncEvent =
+                 new io.canvasmc.canvas.event.EntityTeleportAsyncEvent(this.getBukkitEntity(), bukkitFrom, bukkitTo, cause);
+ 
+-            if (!teleportAsyncEvent.callEvent()) {
++            if (!teleportAsyncEvent.callEvent()
++                || (playerVeto && !io.papermc.paper.sugarcane.compat.PlayerTeleportBridge.allow(teleportAsyncEvent))) {
+                 // event was cancelled
+ 
+                 // essentially, there shouldn't be a transfer state already here unless it's a plugin transfer state

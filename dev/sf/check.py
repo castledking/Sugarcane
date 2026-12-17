@@ -33,6 +33,11 @@ class Check(Run):
         for name in JARS:
             shutil.copyfile(args.plugins / name, out / "plugins" / name)
         (out / "config/sugarcane-legacy.properties").write_text("mace-glitch-fix=reviewed\nTradableClaimBlocks=reviewed\nImageMOTD=reviewed\n")
+        self.veto = getattr(args, "teleport_veto", False)
+        if self.veto:
+            JAVA.append("-Dsf.testVeto=true")
+            with (out / "config/sugarcane-legacy.properties").open("a") as config:
+                config.write("bridge.player-teleport-veto=true\n")
         motd = out / "plugins/ImageMOTD"
         motd.mkdir()
         (motd / "config.yml").write_text("banner:\n  min-protocol: 774\n  max-protocol: 774\n"
@@ -90,8 +95,12 @@ class Check(Run):
         require("ENABLED" in self.events, "lab did not load")
         await asyncio.gather(*(self.ping(p) for p in (774, 778, 778, 774)))
         self.events.append("MOTD protocol 774 banner, 778 fallback, concurrent requests")
-        await self.player("Probe")
-        await self.wait("FINISHED")
+        player = await self.player("Probe")
+        await self.wait("FINISHED", 40)
+        if self.veto:
+            xs = [int(x) for x, _, _ in player.positions]
+            require(4096 in xs and not set(xs).intersection({1024, 2048, 3072, 7168}), "unexpected wire positions")
+            require(any(s.startswith("TRANSFER ") for s in self.events), "missing transfer counts")
         require(any(s.startswith("MACE ") for s in self.events) and any(s.startswith("CLAIMS ") for s in self.events),
                 "missing behavior checks")
 
@@ -100,5 +109,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("server", "mojang", "eula", "plugins", "annotations", "out"):
         parser.add_argument(name, type=lambda s: Path(s).resolve())
+    parser.add_argument("--teleport-veto", action="store_true")
     check = Check(parser.parse_args())
     asyncio.run(check.run())

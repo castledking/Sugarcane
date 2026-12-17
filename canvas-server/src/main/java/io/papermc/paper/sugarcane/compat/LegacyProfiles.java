@@ -44,6 +44,10 @@ public final class LegacyProfiles {
 
     private LegacyProfiles() {}
 
+    static boolean playerTeleportVeto() {
+        return "true".equals(CONFIG.getProperty("bridge.player-teleport-veto", "").trim());
+    }
+
     private static Properties readConfig() {
         final Properties config = new Properties();
         if (Files.notExists(FILE)) return config;

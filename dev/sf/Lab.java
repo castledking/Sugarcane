@@ -14,6 +14,9 @@ import me.ryanhamshire.GriefPrevention.GriefPrevention;
 
 /** Only for a freshly generated offline world with a synthetic player. */
 public final class Lab extends JavaPlugin implements Listener {
+    private int canvasEvents;
+    private int bukkitEvents;
+
     private void log(String s) { getLogger().info("LAB " + s); }
 
     private void check(boolean ok, String why) {
@@ -39,8 +42,47 @@ public final class Lab extends JavaPlugin implements Listener {
             player.getInventory().clear();
             verifyClaimBlocks(player);
             verifyMace(player);
-            log("FINISHED");
+            if (Boolean.getBoolean("sf.testVeto")) {
+                transfer(player, 1);
+            } else {
+                log("FINISHED");
+            }
         }, () -> log("FAIL player retired"), 10L);
+    }
+
+    @EventHandler public void canvas(io.canvasmc.canvas.event.EntityTeleportAsyncEvent event) {
+        if (!Boolean.getBoolean("sf.testVeto") || !(event.getEntity() instanceof Player player)) return;
+        check(Bukkit.isOwnedByCurrentRegion(player), "Canvas teleport owner");
+        ++canvasEvents;
+        if (event.getTo().getBlockX() == 2048) event.setCancelled(true);
+    }
+
+    @EventHandler public void bukkit(PlayerTeleportEvent event) {
+        if (!Boolean.getBoolean("sf.testVeto")) return;
+        check(Bukkit.isOwnedByCurrentRegion(event.getPlayer()), "Bukkit teleport owner");
+        ++bukkitEvents;
+        switch (event.getTo().getBlockX()) {
+            case 1024 -> event.setCancelled(true);
+            case 2048 -> check(false, "native cancellation reached Bukkit");
+            case 3072 -> event.setTo(event.getTo().clone().add(4096, 0, 0));
+        }
+    }
+
+    private void transfer(Player player, int step) {
+        Location original = player.getLocation();
+        Location target = new Location(player.getWorld(), step * 1024 + 0.5, -60.0, 0.5);
+        player.teleportAsync(target).whenComplete((moved, error) ->
+            player.getScheduler().run(this, task -> {
+                check(error == null && Boolean.valueOf(step == 4).equals(moved), "unexpected transfer result " + step);
+                check(player.getLocation().distanceSquared(step == 4 ? target : original) < 0.25, "incorrect arrival " + step);
+                if (step < 4) {
+                    transfer(player, step + 1);
+                    return;
+                }
+                check(canvasEvents == 4 && bukkitEvents == 3, "duplicate or missing veto");
+                log("TRANSFER native=4 bukkit=3 denied=3 arrived=4096");
+                log("FINISHED");
+            }, () -> log("FAIL retired during transfer")));
     }
 
     private void verifyClaimBlocks(Player player) {

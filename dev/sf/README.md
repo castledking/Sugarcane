@@ -16,3 +16,5 @@ The test checks the following behavior.
 - Two synthetic melee events run on the player and victim's shared region. Only the glitched mace hit is cancelled. The fixture restores the block and removes the test animal.
 
 Inspect `result.json` for the server and plugin hashes, client positions, checks and exit status. The [region tests](../region-tests/README.md) and [legacy scheduler tests](../legacy/README.md) cover different behaviors. This small lab does not establish production readiness, real combat packet behavior, crash-safe transactions, a live resource pack connection or compatibility with the rest of an installed plugin set.
+
+Add `--teleport-veto` to exercise the optional player transfer bridge on a fresh run. The lab denies one Bukkit transfer, one native Canvas transfer and one redirect, then checks a successful transfer to x=4096. The test compares the server result, the exact numbers of listener calls, and the coordinates received by the client.
