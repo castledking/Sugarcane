@@ -14,7 +14,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "region-tests"))
 from client import string, take, var
-from run import JAVA, PROPERTIES, Run, check_version, digest, java_uuid, require
+from run import JAVA, PROPERTIES, Run, check_version, configure_workers, digest, java_uuid, require
 
 JARS = ("mace-glitch-fix-1.3.1.jar", "TradableClaimBlocks-1.0.jar", "GriefPrevention3D-Universal-19.3.2.jar",
         "ImageMOTD-1.1.0.jar")
@@ -26,7 +26,8 @@ class Check(Run):
         require("eula=true" in args.eula.read_text().splitlines(), "accepted EULA required")
         check_version(server, args.mojang)
         out.mkdir(parents=True, exist_ok=False, mode=0o700)
-        for folder in ("plugins", "cache", "config"):
+        configure_workers(out)
+        for folder in ("plugins", "cache"):
             (out / folder).mkdir()
         shutil.copyfile(args.mojang, out / "cache/mojang_26.4.jar")
         shutil.copyfile(args.eula, out / "eula.txt")

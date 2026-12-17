@@ -13,6 +13,7 @@ The runner binds to an ephemeral loopback port, disables RCON and query, and all
 
 ## Acceptance checks
 
+- The 26.4 simulation, legacy and SF labs set four region workers in their disposable Paper configuration and check the actual Canvas scheduler startup line. A small JVM can otherwise default to a single worker. The reported count describes available workers. Parallel execution of a particular pair of callbacks needs separate evidence.
 - Heap, direct, sliced and multi-component Netty buffers must return the same two long values after a nonzero prefix.
 - [LegacyPulse](LegacyPulse.java) must observe native rejection of an unreviewed Bukkit timer and a diagnostic for an ownerless synchronous call. Its explicit [source adapter](GlobalTimers.java) runs reviewed, world-independent timers on the global tick. A config reload changes the period, cancels old handles and opens a new generation. The second generation disables the fixture. No callbacks may survive cancellation, reload or disable. IDs are local to the adapter. This is not a server reload test.
 - A protocol 778 client joins. An arrow inside a stone block must retain horizontal motion. Adult and baby villagers must tick near a composter. These are smoke checks, with no assertion about normal arrow impact, job allocation or trading behavior.

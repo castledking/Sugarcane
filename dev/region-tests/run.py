@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -76,10 +77,23 @@ async def initialize(out, server):
             await proc.wait()
 
 
+REGION_THREADS = 4
+
+
+def configure_workers(out):
+    # The automatic CPU heuristic can select a single worker inside a small lab.
+    # Create only in the newly allocated disposable world.
+    config = out / "config"
+    config.mkdir(exist_ok=True)
+    with (config / "paper-global.yml").open("x") as file:
+        file.write(f"_version: 32\nthreaded-regions:\n  threads: {REGION_THREADS}\n")
+
+
 def prepare(out, server, eula, mc):
     require("eula=true" in eula.read_text().splitlines(), "supply an accepted EULA file")
     check_version(server, mc)
     out.mkdir(parents=True, exist_ok=False)
+    configure_workers(out)
     (out / "cache").mkdir()
     plugins = out / "plugins"
     plugins.mkdir()
@@ -117,6 +131,11 @@ def prepare(out, server, eula, mc):
 
 
 class Run:
+    def record_workers(self, line):
+        workers = re.search(r"\[TickRegionScheduler\] Initialized \S+ scheduler entry with (\d+) target thread", line)
+        if workers:
+            self.results["region_threads"] = int(workers[1])
+
     def __init__(self, args):
         self.out, self.server = args.out, args.server
         self.port = prepare(self.out, self.server, args.eula, args.mojang)
@@ -133,6 +152,7 @@ class Run:
                 log.write(line)
                 log.flush()
                 text = line.decode(errors="replace").strip()
+                self.record_workers(text)
                 if " ERROR]" in text or "Could not pass event" in text or "generated an exception" in text:
                     self.errors.append(text)
                     self.queue.put_nowait("FAIL " + text)
@@ -198,6 +218,7 @@ class Run:
         watcher = asyncio.create_task(self.watch())
         try:
             await self.exercise()
+            require(self.results.get("region_threads") == REGION_THREADS, "unexpected region worker count")
             self.results["status"] = "PASS"
         except Exception as exc:
             self.results["failure"] = repr(exc)

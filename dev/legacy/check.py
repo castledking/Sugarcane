@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from fingerprint import fingerprint
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "region-tests"))
-from run import JAVA, PROPERTIES, Run, check_version, digest, require
+from run import JAVA, PROPERTIES, Run, check_version, configure_workers, digest, require
 from client import Client, java_uuid
 
 MC = "26.4"
@@ -29,7 +29,8 @@ def prepare(a):
     require("eula=true" in a.eula.read_text().splitlines(), "supply an accepted EULA file")
     check_version(a.server, a.mojang)
     out.mkdir(parents=True, exist_ok=False)
-    for folder in ("cache", "plugins", "config"):
+    configure_workers(out)
+    for folder in ("cache", "plugins"):
         (out / folder).mkdir()
     shutil.copyfile(a.mojang, out / f"cache/mojang_{MC}.jar")
     shutil.copyfile(a.eula, out / "eula.txt")
@@ -79,6 +80,7 @@ class Check(Run):
                 log.write(line)
                 log.flush()
                 s = line.decode(errors="replace").strip()
+                self.record_workers(s)
                 if self.case != "positive" and "not marked as supporting Folia" in s:
                     if " ERROR]" in s:
                         self.events.append("REJECTED " + s.split("Could not load plugin")[-1])
