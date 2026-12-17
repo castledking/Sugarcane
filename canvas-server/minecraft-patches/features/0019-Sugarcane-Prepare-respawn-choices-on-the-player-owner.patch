@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 14:20:27 -0800
+Subject: [PATCH] Sugarcane - Prepare respawn choices on the player owner
+
+
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e620521321eaf1 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1930,12 +1930,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         this.respawn(respawnComplete, reason, false);
+     }
+ 
++    private boolean sugarcane$preparingRespawn;
++    private boolean sugarcane$waitingForRespawn;
++
+     private void respawn(
+         final java.util.function.@Nullable Consumer<ServerPlayer> respawnComplete,
+         final org.bukkit.event.player.PlayerRespawnEvent.RespawnReason reason,
+         final boolean alive
+     ) {
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot respawn entity async");
++        if (this.sugarcane$waitingForRespawn) return; // duplicate client request during validation
+ 
+         this.getBukkitEntity(); // force bukkit entity to be created before TPing
+ 
+@@ -1952,6 +1956,43 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         }
+ 
+         final ServerLevel origin = this.level();
++        // Sugarcane - capture destination choices before any removal or ownership change.
++        if (this.sugarcane$preparingRespawn) throw new IllegalStateException("Recursive respawn request");
++        final io.papermc.paper.sugarcane.event.PlayerRespawnRequestEvent.Preparation preparation;
++        this.sugarcane$preparingRespawn = true;
++        try {
++            preparation = io.papermc.paper.sugarcane.event.PlayerRespawnRequestEvent.prepare(this.getBukkitEntity(), reason);
++        } finally {
++            this.sugarcane$preparingRespawn = false;
++        }
++        this.sugarcane$finishRespawnRequest(respawnComplete, reason, alive, origin, preparation, 60);
++    }
++
++    private void sugarcane$finishRespawnRequest(
++        final java.util.function.@Nullable Consumer<ServerPlayer> respawnComplete,
++        final org.bukkit.event.player.PlayerRespawnEvent.RespawnReason reason,
++        final boolean alive,
++        final ServerLevel origin,
++        final io.papermc.paper.sugarcane.event.PlayerRespawnRequestEvent.Preparation preparation,
++        final int remaining
++    ) {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot finish respawn request async");
++        this.sugarcane$waitingForRespawn = false;
++        if (this.connection.isDisconnected() || this.connection.player != this) return;
++        if (this.isRemoved() || this.level() != origin || this.isAlive() != alive || this.isPassenger() || this.isVehicle()) {
++            LOGGER.warn("Aborting respawn because a request listener changed the player lifecycle");
++            return;
++        }
++        if (preparation.pending()) {
++            if (remaining > 0) {
++                this.sugarcane$waitingForRespawn = this.getBukkitEntity().taskScheduler.schedule((ServerPlayer current) -> {
++                    if (current == this) this.sugarcane$finishRespawnRequest(respawnComplete, reason, alive, origin, preparation, remaining - 1);
++                }, null, 1L);
++                return;
++            }
++            LOGGER.warn("Respawn validation timed out after 60 ticks. Skipping unresolved proposals.");
++        }
++        final io.papermc.paper.sugarcane.event.PlayerRespawnRequestEvent.Plan respawnPlan = preparation.finish();
+         final ServerPlayer.RespawnConfig respawnConfig = this.getRespawnConfig();
+         final ServerLevel respawnWorld = this.server.getLevel(ServerPlayer.RespawnConfig.getDimensionOrDefault(respawnConfig));
+ 
+@@ -1980,7 +2021,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+             // call event, update pos and velocity
+             final io.canvasmc.canvas.event.PlayerRespawnAsyncEvent respawnEvent = new io.canvasmc.canvas.event.PlayerRespawnAsyncEvent(
+                 ServerPlayer.this.getBukkitEntity(),
+-                spawnLoc,
++                respawnPlan.resolve(spawnLoc, respawnArgs.isBedSpawn, respawnArgs.usedRespawnAnchor, world -> {
++                    if (!(world instanceof org.bukkit.craftbukkit.CraftWorld craft)) return false;
++                    ServerLevel target = craft.getHandle();
++                    boolean available = this.server.getLevel(target.dimension()) == target && !target.canvas$unloadTicket.isPresent();
++                    if (!available) LOGGER.warn("Ignoring respawn proposal for unloaded world {}", target.dimension());
++                    return available;
++                }),
+                 respawnArgs.isBedSpawn,
+                 respawnArgs.usedRespawnAnchor,
+                 respawnArgs.missingRespawnBlock,
+@@ -2010,7 +2057,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+                 (_) -> {
+ 
+                     // now the player is in the world, and can receive sound and can decrement the anchor charge
+-                    if (respawnArgs.usedRespawnAnchor) { // Canvas - region threading
++                    if (respawnArgs.usedRespawnAnchor && spawnLoc.getWorld() == spawnLocAtomic.get().getWorld()
++                        && spawnLoc.distanceSquared(spawnLocAtomic.get()) == 0.0) { // Sugarcane - only consume the anchor actually used
+                         ServerPlayer.this.connection.send(
+                             new net.minecraft.network.protocol.game.ClientboundSoundPacket(
+                                 net.minecraft.sounds.SoundEvents.RESPAWN_ANCHOR_DEPLETE, net.minecraft.sounds.SoundSource.BLOCKS,
+@@ -2038,7 +2086,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+ 
+                     new io.canvasmc.canvas.event.PlayerPostRespawnAsyncEvent(
+                         ServerPlayer.this.getBukkitEntity(),
+-                        spawnLoc,
++                        spawnLocAtomic.get().clone(), // Sugarcane - report the final destination, including redirects
+                         respawnArgs.isBedSpawn,
+                         respawnArgs.usedRespawnAnchor,
+                         respawnArgs.missingRespawnBlock,

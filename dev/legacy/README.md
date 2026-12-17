@@ -57,3 +57,14 @@ done
 ```
 
 The positive test observes both client channels after a transfer of over 4,000 blocks, drops an early connection, exercises a fixed block and chunk, and checks cancellation, configuration reload, disable and diagnostics. The two controls must reject all four legacy plugins with the vanilla tag intact. One has no opt-in file. The other alters a resource in each copy after fingerprinting. See `result.json` and `console.log` per trial. Never install the lab fixtures in production.
+
+## Respawn destinations
+
+Patch 0019 adds the experimental [PlayerRespawnRequestEvent](../../canvas-api/src/main/java/io/papermc/paper/sugarcane/event/PlayerRespawnRequestEvent.java) for plugins ported to this fork. Standard Bukkit `PlayerRespawnEvent` listeners still need a port. There is no safe point to invoke arbitrary Bukkit handlers between Canvas removing the player and the new region taking ownership.
+
+1. Read player state during the request on its original owner. A listener may propose fixed coordinates, eligible vanilla spawn kinds and destination worlds to defer to. All inputs are copied. The event closes after dispatch. Avoid teleporting, respawning recursively, accessing foreign chunks or retaining the player for remote work.
+2. For a death, `proposeIf` can attach a check already running on the destination owner. Return immediately. Never join or block. Only a true result from an enabled plugin is eligible when the request is finalized. Submit a fallback first. Failed checks and checks still pending after 60 owner ticks are skipped. A duplicate client request during the wait does not start a second respawn. A disconnected or replaced session cannot transfer its pending decision to the next player.
+3. The server freezes the proposals on the source owner. After vanilla determines whether a bed or anchor is valid, it applies matching proposals in registration order. Each exclusion refers to the destination selected so far. A missing or unloading world is skipped. Fixed coordinates have finite-value and world-height checks. Their safety, permissions and continued suitability are the proposing plugin's responsibility.
+4. Canvas `PlayerRespawnAsyncEvent` still has the final say. Treat the player as unavailable here. Use `PlayerPostRespawnAsyncEvent` for owner-local actions at the selected destination. Bed, anchor and missing-block flags describe vanilla's determination before overrides. A redirect away from the anchor landing position leaves its charge alone.
+
+A true safety check describes the observed blocks at check time. A later block change, native redirect or moderation update can still alter the outcome. Recheck authoritative state after placement and keep movement restrictions active during any correction. Pending validation does not support End credits. Test each adapter with real player transfers before use.
