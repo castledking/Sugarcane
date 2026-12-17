@@ -1,0 +1,98 @@
+"""Small loopback-only 26.3 wire client. Packet numbers come from Mojang's protocol 777 report."""
+import asyncio
+import hashlib
+import struct
+import uuid
+
+
+def var(i):
+    return bytes([i]) if i < 128 else bytes([i & 127 | 128]) + var(i >> 7)
+
+
+def take(data):
+    n = 0
+    for i in range(5):
+        n |= (data[i] & 127) << (7 * i)
+        if data[i] < 128:
+            return n, data[i+1:]
+    raise ValueError("bad VarInt")
+
+
+def string(s):
+    b = s.encode()
+    return var(len(b)) + b
+
+
+def java_uuid(b):
+    return uuid.UUID(bytes=hashlib.md5(b).digest(), version=3)
+
+
+class Client:
+    def __init__(self, name, port):
+        self.name, self.port = name, port
+        self.positions = []
+        self.closed = False
+        self.state = "login"
+
+    async def connect(self):
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port)
+        self.send(0, var(777) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
+        self.send(0, string(self.name) + java_uuid(("OfflinePlayer:" + self.name).encode()).bytes)
+        self.task = asyncio.create_task(self.read())
+
+    def send(self, pid, data=b""):
+        packet = var(pid) + data
+        self.writer.write(var(len(packet)) + packet)
+
+    def close(self):
+        self.closed = True
+        self.writer.close()
+
+    async def read(self):
+        try:
+            while not self.closed:
+                n = 0
+                for i in range(5):
+                    b = (await self.reader.readexactly(1))[0]
+                    n |= (b & 127) << (7 * i)
+                    if b < 128:
+                        break
+                if not 0 < n <= 2 ** 24:
+                    raise ValueError("bad packet length")
+                pid, data = take(await self.reader.readexactly(n))
+                if self.state == "login":
+                    if pid != 2:
+                        raise ValueError(("login", pid, data[:150]))
+                    self.send(3)
+                    self.state = "config"
+                elif self.state == "config":
+                    if pid == 0:
+                        self.send(1, data + b"\0")
+                    elif pid in (4, 5):
+                        self.send(pid, data)
+                    elif pid == 15:
+                        self.send(7, var(0))
+                    elif pid == 20:
+                        self.send(9)
+                    elif pid == 3:
+                        self.send(3)
+                        self.state = "play"
+                    elif pid == 2:
+                        raise ValueError(("config disconnect", data[:150]))
+                elif pid == 73:
+                    tid, rest = take(data)
+                    xyz = struct.unpack_from(">ddd", rest)
+                    self.positions.append(xyz)
+                    self.send(0, var(tid) + rest[:24] + rest[-12:-4])
+                    if len(self.positions) == 1:
+                        self.send(44)
+                elif pid == 11:
+                    self.send(11, struct.pack(">f", 25))
+                elif pid in (45, 62):
+                    self.send({45: 28, 62: 45}[pid], data)
+                elif pid == 32:
+                    raise ValueError(("disconnected", data[:180]))
+                await self.writer.drain()
+        except (EOFError, ConnectionError):
+            if not self.closed:
+                raise
