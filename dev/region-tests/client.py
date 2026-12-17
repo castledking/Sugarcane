@@ -28,7 +28,9 @@ def java_uuid(b):
 
 
 class Client:
-    def __init__(self, name, port):
+    def __init__(self, name, port, channels=()):
+        self.channels = channels
+        self.payloads = []
         self.name, self.port = name, port
         self.positions = []
         self.closed = False
@@ -79,6 +81,13 @@ class Client:
                         self.state = "play"
                     elif pid == 2:
                         raise ValueError(("config disconnect", data[:150]))
+                elif pid == 50 and self.channels:
+                    self.send(22, string("minecraft:register") + b"\0".join(c.encode() for c in self.channels))
+                elif pid == 24 and self.channels:
+                    size, rest = take(data)
+                    key = rest[:size].decode()
+                    if key in self.channels:
+                        self.payloads.append((key, rest[size:]))
                 elif pid == 73:
                     tid, rest = take(data)
                     xyz = struct.unpack_from(">ddd", rest)

@@ -17,9 +17,9 @@ The runnable Paperclip jar is `build/libs/sugarcane-26.3-canvas-dev.jar`. The Ca
 
 ## Compatibility
 
-- The server enforces Folia plugin admission and thread checks. It has no simulated Folia mode or general legacy scheduler fallback.
+- Folia admission and thread checks remain the default. The [opt-in compatibility guide](dev/legacy/README.md) lists the exact reviewed builds, owner-aware Bukkit timers, diagnostics and disposable tests. No plugin is opted in by default.
 - Use an entity scheduler for an entity that can move, a region scheduler for a fixed block or chunk, and the global scheduler for global work. Preload asynchronously. Recheck ownership and session identity in callbacks. A teleport's submission result alone cannot establish arrival.
-- [GlobalTimers](dev/region-tests/GlobalTimers.java) is a **test-only source adapter** for explicitly reviewed global tasks. It preserves cancellation handles and distinguishes plugin generations. It rejects `callSyncMethod`. No production plugin is opted in by the server.
+- [GlobalTimers](dev/region-tests/GlobalTimers.java) is a **test-only source adapter** for explicitly reviewed global tasks. It preserves cancellation handles and distinguishes plugin generations. It rejects `callSyncMethod`. It is independent of the runtime bridge.
 - Cross-region synchronous reads, forced waits, global plugin reload, arbitrary Bukkit event replay, commands with unknown targets and unreviewed plugin binaries remain unsupported.
 
 See the [patch map and attribution](docs/migration.md), [integration tests](dev/region-tests/README.md), [upstream Canvas documentation](CANVAS.md) and [license](LICENSE). Report issues with this branch to [Sugarcane](https://github.com/castledking/Sugarcane/issues). Include the commit, Java version, plugin versions and relevant owner-thread logs.
