@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:37:21 -0800
+Subject: [PATCH] Sugarcane - Recover saved pearls on their owning regions
+
+Adapt 1b1d6c415b to both login stores. Match the session, active world, loaded UUID and shooter before reconnecting player tracking. Never block one owner waiting for another.
+
+diff --git a/io/canvasmc/canvas/threadedregions/world/entities/EnderPearls.java b/io/canvasmc/canvas/threadedregions/world/entities/EnderPearls.java
+index df638cef3b9d17019e1b53a7c680e9e3251fad77..bbd5ad536533374df203623a9cfd0deb9bba1add 100644
+--- a/io/canvasmc/canvas/threadedregions/world/entities/EnderPearls.java
++++ b/io/canvasmc/canvas/threadedregions/world/entities/EnderPearls.java
+@@ -80,7 +80,7 @@ public final class EnderPearls extends SavedData {
+         // if the map has the player UUID, we should spawn pearls
+         pearls.computeIfPresent(player.getUUID(), (_, enderPearls) -> {
+             for (final Pearl enderPearl : new ArrayList<>(enderPearls)) {
+-                enderPearl.spawn();
++                enderPearl.spawn(player);
+                 enderPearls.remove(enderPearl);
+             }
+             setDirty.setTrue();
+@@ -182,7 +182,7 @@ public final class EnderPearls extends SavedData {
+             return new Pearl(pearl.getUUID(), tag);
+         }
+ 
+-        public void spawn() {
++        public void spawn(final ServerPlayer player) {
+             final CompoundTag data = serialized.getCompound("data").orElseThrow();
+             final ServerLevel level = serialized.read("level", Level.RESOURCE_KEY_CODEC)
+                 .map(MinecraftServer.getServer()::getLevel)
+@@ -196,6 +196,11 @@ public final class EnderPearls extends SavedData {
+                 return;
+             }
+ 
++            final UUID playerId = player.getUUID();
++            if (player.sugarcane$recoverPearl(level, playerId, this.uuid, null)) {
++                return;
++            }
++
+             final String levelName = Util.getLevelName(level);
+             try (final ProblemReporter.ScopedCollector problemReporter = new ProblemReporter.ScopedCollector(
+                 () -> "pearl-spawn", LOGGER
+@@ -209,6 +214,10 @@ public final class EnderPearls extends SavedData {
+ 
+                 if (loadedEntity != null) {
+                     level.canvas$loadOrRunAtChunksAsync(loadedEntity.blockPosition(), 16, Priority.NORMAL, () -> {
++                        // A chunk load can restore the entity after the first lookup.
++                        if (player.sugarcane$recoverPearl(level, playerId, loadedEntity.getUUID(), loadedEntity)) {
++                            return;
++                        }
+                         if (level.tryAddFreshEntityWithPassengers(loadedEntity)) {
+                             ServerPlayer.placeEnderPearlTicket(level, loadedEntity.chunkPosition());
+                             if (GlobalConfiguration.getInstance().logs.logEnderPearlRewriteActions) {
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index f863eb75e67705e220bc84de3e54065d990613f0..7c178edebaf42d86f9d7ee1d0641462b09043313 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -868,17 +868,70 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         MinecraftServer.getServer().pearls.spawnPearls(this); // Canvas - region threading
+     }
+ 
++    // Sugarcane - Used by both imported player NBT and the Canvas pearl store.
++    // True means that the UUID is occupied, never that an asynchronous hand-off succeeded.
++    public boolean sugarcane$recoverPearl(
++        final ServerLevel world, final UUID playerId, final UUID pearlId, final @Nullable Entity pending
++    ) {
++        final Entity found = world.getEntity(pearlId);
++        if (found == null) {
++            return false;
++        }
++        // Decoding the saved entity may already have registered this unspawned copy.
++        if (pending instanceof ThrownEnderpearl copy) {
++            this.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer current) -> {
++                if (current == this) {
++                    current.deregisterEnderPearl(copy);
++                }
++            });
++        }
++        if (!(found instanceof ThrownEnderpearl existing)) {
++            LOGGER.warn("Skipping pearl {} for player {} because another entity uses this UUID", pearlId, playerId);
++            return true;
++        }
++
++        // Only use the concurrent indexes for identity. Read the position and owner on the pearl's scheduler.
++        final MinecraftServer server = world.getServer();
++        existing.getBukkitEntity().taskScheduler.scheduleOrExecute((ThrownEnderpearl live) -> {
++            if (live.isRemoved() || live.level() != world || server.getLevel(world.dimension()) != world
++                || world.getEntity(pearlId) != live || server.getPlayerList().getPlayer(playerId) != this) {
++                return;
++            }
++            if (live.owner == null || !playerId.equals(live.owner.getUUID())) {
++                LOGGER.warn("Skipping pearl {} for player {} because its owner differs", pearlId, playerId);
++                return;
++            }
++            placeEnderPearlTicket(world, live.chunkPosition());
++            this.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer current) -> {
++                if (current == this && !current.hasDisconnected() && !current.isRemoved()
++                    && server.getPlayerList().getPlayer(playerId) == current && server.getLevel(world.dimension()) == world
++                    && world.getEntity(pearlId) == live) {
++                    current.registerEnderPearl(live);
++                }
++            });
++        });
++        return true;
++    }
++
+     private void loadAndSpawnEnderPearl(final ValueInput pearlInput) {
+         Optional<ResourceKey<Level>> pearlLevelKey = pearlInput.read("ender_pearl_dimension", Level.RESOURCE_KEY_CODEC);
+         if (!pearlLevelKey.isEmpty()) {
+             ServerLevel pearlLevel = this.level().getServer().getLevel(pearlLevelKey.get());
+             if (pearlLevel != null) {
++                final UUID playerId = this.getUUID();
++                final UUID pearlId = pearlInput.read("UUID", UUIDUtil.CODEC).orElse(null);
++                if (pearlId != null && this.sugarcane$recoverPearl(pearlLevel, playerId, pearlId, null)) {
++                    return;
++                }
+                 Entity pearl = EntityType.loadEntityRecursive(
+                     pearlInput, pearlLevel, EntitySpawnReason.LOAD, net.minecraft.world.entity.EntityProcessor.NOP); // Folia - region threading - delay world add
+                 if (pearl != null) {
+                     // Folia start - region threading
+                     io.papermc.paper.threadedregions.RegionizedServer.getInstance().taskQueue.queueOrExecuteTickTask(
+                         pearlLevel, pearl.chunkPosition().x(), pearl.chunkPosition().z(), () -> {
++                            if (this.sugarcane$recoverPearl(pearlLevel, playerId, pearl.getUUID(), pearl)) {
++                                return;
++                            }
+                             pearlLevel.addFreshEntityWithPassengers(pearl);
+                             ServerPlayer.placeEnderPearlTicket(pearlLevel, pearl.chunkPosition());
+                         }

@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:44:30 -0800
+Subject: [PATCH] Sugarcane - Recheck remembered competitor ownership before AI
+ reads
+
+A remembered villager may have moved since the last sensor update. Clamp the configurable search cap as well as the world setting.
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 91245fb092445955ad50ee6787302f8c48b61a37..47b9342f1596b1e1aaa50803d56f9be35fc15279 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -53,7 +53,7 @@ public class Brain<E extends LivingEntity> {
+     private Activity defaultActivity = Activity.IDLE;
+     private long lastScheduleUpdate = -9999L;
+     // Sugarcane start - Optimise brain ticking
+-    // Vanilla walks a TreeMap of HashMaps of LinkedHashSets twice per tick. These arrays hold the same
++    // Keep Canvas’s map traversal order, including the fast activity map. These arrays hold the same
+     // behaviours in exactly the order that walk visits them, and are rebuilt whenever the maps change.
+     private Activity @Nullable [] sugarcane$groupActivities;
+     private BehaviorControl<? super E> @Nullable [][] sugarcane$groupBehaviours;
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+index b4b497959b29a1b5f100b6587e3edb65685b71fc..af8ae1c9af1c89755867149f7bbcd3c2af0570e7 100644
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -112,7 +112,7 @@ public class AcquirePoi {
+                         // Paper start - optimise POI searches
+                         java.util.List<Pair<Holder<PoiType>, BlockPos>> poiPositionsRaw = new java.util.ArrayList<>();
+                         // Respect Canvas's per-goal limits and load policy while applying the world's radius.
+-                        final int radius = Math.clamp(level.paperConfig().sugarcane.villagers.searchRadius.acquirePoi, 0, scanRange.apply(body));
++                        final int radius = Math.clamp(level.paperConfig().sugarcane.villagers.searchRadius.acquirePoi, 0, Math.clamp(scanRange.apply(body), 0, SCAN_RANGE));
+                         if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, body.blockPosition(), radius + 16)) return false;
+                         ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, cacheTest, body.blockPosition(), radius, (double)radius * radius, PoiManager.Occupancy.HAS_SPACE, shouldLoad.apply(body), 5, poiPositionsRaw); // Canvas - configurable scan range and if poi should load
+                         Set<Pair<Holder<PoiType>, BlockPos>> poiPositions = new java.util.HashSet<>(poiPositionsRaw.size());
+diff --git a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+index 118bf55b40a867b74d63de20e87ab56458a02751..2b3d1a60f8f774e2501f4db7e511321ca6a2b4ab 100644
+--- a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
++++ b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+@@ -37,7 +37,7 @@ public class PoiCompetitorScan {
+ 
+                                     Villager winner = body;
+                                     for (final LivingEntity other : livingEntities) {
+-                                        if (other == body) {
++                                        if (other == body || !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(other)) {
+                                             continue;
+                                         }
+                                         if (!(other instanceof final Villager otherVillager)) {

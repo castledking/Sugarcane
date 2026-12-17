@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Shuffle eligible spawn chunks within the ticking
+ region
+
+Adapt Sugarcane 0027 / bf5930acd0. Keep Canvas chunk selection and use no shared world random. Guard hopper searches before touching an adjacent block.
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index b284aef3a28b5810ecc40660615ce44af8bd6e07..0edc2c1502aee89304e5548616034f47bf25e065 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -158,7 +158,6 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+     // Paper end - rewrite chunk system
+     // Paper start - chunk tick iteration optimisations
+-    private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom shuffleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(0L);
+     private void iterateTickingChunksFaster() {
+         final ServerLevel world = this.level;
+         final int randomTickSpeed = world.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+@@ -583,9 +582,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+             // this.chunkMap.collectSpawningChunks(spawningChunks);
+             // Canvas end - optimize collect spawning chunks
+             // Paper start - chunk tick iteration optimisation
+-            // this.shuffleRandom.setSeed(this.level.getRandom().nextLong()); // Canvas - optimize collect spawning chunks
+-            // if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) Util.shuffle(spawningChunks, this.level.getRandom()); // Paper - Optional per player mob spawns; do not need this when per-player is enabled // Canvas - optimize collect spawning chunks
+-            // Paper end - chunk tick iteration optimisation
++            // This scratch list belongs to the ticking region. Vary which eligible chunk gets
++            // first access to the cap, even when the same players remain stationary.
++            java.util.Collections.shuffle(spawningChunks, java.util.concurrent.ThreadLocalRandom.current());
+ 
+             for (LevelChunk chunk : spawningChunks) {
+                 this.tickSpawningChunk(chunk, spawningCategories, spawnCookie);
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index 9ca168628c7f52dac026a0f228c3c03c480911fc..28fd96e4da1aba334a26b68ec6dac254b33c499c 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -705,6 +705,8 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     private static @Nullable Container getAttachedContainer(final Level level, final BlockPos blockPos, final HopperBlockEntity self) {
+         // Paper start
+         BlockPos searchPosition = blockPos.relative(self.facing);
++        // Do not dispatch a search event or synchronously load across an ownership boundary.
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, searchPosition)) return null;
+         Container inventory = getContainerAt(level, searchPosition);
+         if (org.bukkit.event.inventory.HopperInventorySearchEvent.getHandlerList().getRegisteredListeners().length == 0) return inventory;
+ 

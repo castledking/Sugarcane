@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:26:41 -0800
+Subject: [PATCH] Sugarcane - Guard optional villager behavior by ownership
+
+Sugarcane 0040, adc12902df by castledking, derived from Purpur (MIT). Treat unloaded neighbors as inconclusive. Only count golems within a fully owned search box.
+
+diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
+index 640bb40c4b7c2cbde933e1f9aba46f82888a2dfd..9c5e366ff8866b2065ac184b151a43e53493f1f8 100644
+--- a/net/minecraft/world/entity/npc/villager/Villager.java
++++ b/net/minecraft/world/entity/npc/villager/Villager.java
+@@ -185,6 +185,60 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+         this.setCanPickUpLoot(true);
+     }
+ 
++    // Sugarcane start - Purpur - Lobotomize stuck villagers
++    private boolean lobotomized;
++    private int notLobotomizedCount;
++
++    public boolean isLobotomized() {
++        return this.lobotomized;
++    }
++
++    private boolean checkLobotomized(final ServerLevel level) {
++        final io.papermc.paper.configuration.WorldConfiguration.Sugarcane.Villagers.Lobotomize config = level.paperConfig().sugarcane.villagers.lobotomize;
++        long interval = Math.max(1, config.checkInterval);
++        if (this.notLobotomizedCount > 3) {
++            // check half as often if not lobotomized for the last 3+ consecutive checks
++            interval *= 2;
++        }
++        if (level.getGameTime() % interval == 0) {
++            // offset Y for short blocks like dirt_path/farmland
++            this.lobotomized = !(config.waitUntilTradeLocked && this.getVillagerXp() == 0)
++                && !this.canTravelFrom(level, net.minecraft.core.BlockPos.containing(this.position().x, this.getBoundingBox().minY + 0.0625D, this.position().z));
++            if (this.lobotomized) {
++                this.notLobotomizedCount = 0;
++            } else {
++                this.notLobotomizedCount++;
++            }
++        }
++        return this.lobotomized;
++    }
++
++    private boolean canTravelFrom(final ServerLevel level, final net.minecraft.core.BlockPos pos) {
++        return this.canTravelTo(level, pos.east()) || this.canTravelTo(level, pos.west()) || this.canTravelTo(level, pos.north()) || this.canTravelTo(level, pos.south());
++    }
++
++    private boolean canTravelTo(final ServerLevel level, final net.minecraft.core.BlockPos pos) {
++        // Missing or foreign neighbors cannot establish that the villager is trapped.
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, pos)) return true;
++        net.minecraft.world.level.block.state.BlockState state = level.getBlockStateIfLoaded(pos);
++        if (state == null) {
++            return true;
++        }
++        net.minecraft.world.level.block.Block bottom = state.getBlock();
++        if (bottom instanceof net.minecraft.world.level.block.FenceBlock
++            || bottom instanceof net.minecraft.world.level.block.FenceGateBlock
++            || bottom instanceof net.minecraft.world.level.block.WallBlock) {
++            // bottom block is too tall to get over
++            return false;
++        }
++        var above = level.getBlockStateIfLoaded(pos.above());
++        if (above == null) return true;
++        net.minecraft.world.level.block.Block top = above.getBlock();
++        // only if both blocks have no collision
++        return !bottom.hasCollision && !top.hasCollision;
++    }
++    // Sugarcane end - Purpur - Lobotomize stuck villagers
++
+     @Override
+     public Brain<Villager> getBrain() {
+         return (Brain<Villager>)super.getBrain();
+@@ -250,9 +304,21 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+         // Paper start - EAR 2
+         this.customServerAiStep(level, false);
+     }
+-    protected void customServerAiStep(ServerLevel level, final boolean inactive) {
++    protected void customServerAiStep(ServerLevel level, boolean inactive) { // Sugarcane - Purpur - Lobotomize stuck villagers
+         // Paper end - EAR 2
+-        if (!inactive) this.getBrain().tick(level, this); // Paper - EAR 2
++        // Sugarcane start - Purpur - Lobotomize stuck villagers
++        if (level.paperConfig().sugarcane.villagers.lobotomize.enabled) {
++            // treat as inactive if lobotomized
++            inactive = inactive || this.checkLobotomized(level);
++        } else {
++            this.lobotomized = false;
++        }
++        if (!inactive) {
++            this.getBrain().tick(level, this); // Paper - EAR 2
++        } else if (this.lobotomized && this.shouldRestock(level)) {
++            this.restock();
++        }
++        // Sugarcane end - Purpur - Lobotomize stuck villagers
+         if (this.lastTradedPlayer != null) {
+             level.onReputationEvent(ReputationEventType.TRADE, this.lastTradedPlayer, this);
+             level.broadcastEntityEvent(this, EntityEvent.VILLAGER_HAPPY);
+@@ -894,6 +960,14 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+ 
+     public void spawnGolemIfNeeded(final ServerLevel level, final long timestamp, final int villagersNeededToAgree) {
+         if (this.wantsToSpawnGolem(timestamp)) {
++            // Sugarcane start - Purpur - Implement configurable search radius for villagers to spawn iron golems
++            final io.papermc.paper.configuration.WorldConfiguration.Sugarcane.Villagers.SpawnIronGolem golemLimit = level.paperConfig().sugarcane.villagers.spawnIronGolem;
++            if (golemLimit.radius > 0) {
++                final AABB search = this.getBoundingBox().inflate(Math.min(128, golemLimit.radius));
++                if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, search)) return;
++                if (level.getEntitiesOfClass(net.minecraft.world.entity.animal.golem.IronGolem.class, search).size() > golemLimit.limit) return;
++            }
++            // Sugarcane end - Purpur - Implement configurable search radius for villagers to spawn iron golems
+             AABB villagerSearchBox = this.getBoundingBox().inflate(10.0, 10.0, 10.0);
+             List<Villager> nearbyVillagers = level.getEntitiesOfClass(Villager.class, villagerSearchBox);
+             List<Villager> nearbyVillagersThatWantAGolem = nearbyVillagers.stream()

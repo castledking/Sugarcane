@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:31:04 -0800
+Subject: [PATCH] Sugarcane - Isolate nested ore generation and bound worker
+ caches
+
+
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index b1308782635d8931417ccbd3a2c1812be23086f3..664e24e501bc5f4f666fd262dbad233974f44e81 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -78,9 +78,21 @@ public class OreFeature extends AbstractOreFeature {
+         final int zStart,
+         final int sizeXZ,
+         final int sizeY
++    ) {
++        final BitSet tested = io.papermc.paper.sugarcane.CachedBitSets.borrow(sizeXZ * sizeY * sizeXZ);
++        try {
++            return this.sugarcane$place(level, random, x0, x1, z0, z1, y0, y1, xStart, yStart, zStart, sizeXZ, sizeY, tested);
++        } finally {
++            io.papermc.paper.sugarcane.CachedBitSets.release(tested);
++        }
++    }
++
++    private boolean sugarcane$place(
++        final WorldGenLevel level, final RandomSource random,
++        final double x0, final double x1, final double z0, final double z1, final double y0, final double y1,
++        final int xStart, final int yStart, final int zStart, final int sizeXZ, final int sizeY, final BitSet tested
+     ) {
+         int placed = 0;
+-        BitSet tested = io.papermc.paper.sugarcane.CachedBitSets.getCachedOrNew(sizeXZ * sizeY * sizeXZ); // Sugarcane - Leaf - C2ME - reduce worldgen allocations
+         BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
+         double[] data = new double[this.size * 4];
+ 

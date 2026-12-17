@@ -19,17 +19,9 @@ if (!file(".git").exists()) {
     val errorText = """
         
         =====================[ ERROR ]=====================
-         The Canvas project directory is not a properly cloned Git repository.
-         
-         In order to build Canvas from source you must clone
-         the Canvas repository using Git, not download a code
-         zip from GitHub.
-         
-         Built Canvas jars are available for download at
-         https://canvasmc.io/downloads
-         
-         See https://github.com/CraftCanvasMC/Canvas/blob/HEAD/CONTRIBUTING.md
-         for further information on building and modifying Canvas.
+         Sugarcane requires a Git checkout for Weaver and version metadata.
+         Use a full clone of the feature/canvas-26.3 branch.
+         Build instructions are in README.md.
         ===================================================
     """.trimIndent()
     error(errorText)
@@ -37,7 +29,7 @@ if (!file(".git").exists()) {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "Canvas"
+rootProject.name = "Sugarcane"
 for (name in listOf("canvas-api", "canvas-server")) {
     val projName = name.lowercase(Locale.ENGLISH)
     include(projName)

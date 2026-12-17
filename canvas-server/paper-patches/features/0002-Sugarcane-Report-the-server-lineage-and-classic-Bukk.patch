@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Report the server lineage and classic Bukkit
+ version
+
+Adapt 17d95bec94 and 7dd0eeacf5 from Sugarcane 26.3. Keep Canvas, Folia and Paper compatibility IDs.
+
+diff --git a/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java b/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
+index 57c80795c551e0b03fa169c9a341fc0e8a19a068..742693b34944099a8bd642f69ebcdcbaa3c88c4c 100644
+--- a/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
++++ b/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
+@@ -40,7 +40,8 @@ public record ServerBuildInfoImpl(
+ 
+     private static final String BRAND_PAPER_NAME = "Paper";
+     // Canvas start - Rebrand
+-    private static final String BRAND_CANVAS_NAME = "Canvas";
++    private static final String BRAND_SUGARCANE_NAME = "Sugarcane";
++    private static final Key BRAND_SUGARCANE_ID = Key.key("sugarcane", "sugarcane");
+ 
+     // private static final Key BRAND_CANVAS_ID = Key.key("canvasmc", "canvas");
+     // private static final Key BRAND_FOLIA_ID = Key.key("papermc", "folia");
+@@ -56,9 +57,9 @@ public record ServerBuildInfoImpl(
+         this(
+             getManifestAttribute(manifest, ATTRIBUTE_BRAND_ID)
+                 .map(Key::key)
+-                .orElse(BRAND_CANVAS_ID), // Canvas - Rebrand
++                .orElse(BRAND_SUGARCANE_ID),
+             getManifestAttribute(manifest, ATTRIBUTE_BRAND_NAME)
+-                .orElse(BRAND_CANVAS_NAME), // Canvas - Rebrand
++                .orElse(BRAND_SUGARCANE_NAME),
+             SharedConstants.getCurrentVersion().id(),
+             SharedConstants.getCurrentVersion().name(),
+             getManifestAttribute(manifest, ATTRIBUTE_BUILD_NUMBER)
+@@ -80,7 +81,7 @@ public record ServerBuildInfoImpl(
+ 
+     @Override
+     public boolean isBrandCompatible(final @NotNull Key brandId) {
+-        return brandId.equals(this.brandId) || brandId.equals(BRAND_PAPER_ID) || brandId.equals(BRAND_FOLIA_ID); // Canvas - Rebrand
++        return brandId.equals(this.brandId) || brandId.equals(BRAND_CANVAS_ID) || brandId.equals(BRAND_PAPER_ID) || brandId.equals(BRAND_FOLIA_ID); // Canvas - Rebrand
+     }
+ 
+     @Override
+@@ -93,18 +94,8 @@ public record ServerBuildInfoImpl(
+         } else {
+             sb.append(BUILD_DEV);
+         }
+-        final boolean hasGitBranch = this.gitBranch.isPresent();
+-        final boolean hasGitCommit = this.gitCommit.isPresent();
+-        if (hasGitBranch || hasGitCommit) {
++        if (this.gitCommit.isPresent()) {
+             sb.append('-');
+-        }
+-        if (hasGitBranch && representation == StringRepresentation.VERSION_FULL) {
+-            sb.append(this.gitBranch.get());
+-            if (hasGitCommit) {
+-                sb.append('@');
+-            }
+-        }
+-        if (hasGitCommit) {
+             sb.append(this.gitCommit.get());
+         }
+         if (representation == StringRepresentation.VERSION_FULL) {
+diff --git a/src/main/java/org/bukkit/craftbukkit/util/Versioning.java b/src/main/java/org/bukkit/craftbukkit/util/Versioning.java
+index e0d339bc9b5f4821a844ca663f4179cbe246aa44..e32b660c1b7638cc28dae8367e8f1fd23870cf9c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/util/Versioning.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/Versioning.java
+@@ -35,11 +35,20 @@ public final class Versioning {
+         } catch (final IOException ex) {
+             Logger.getLogger(Versioning.class.getName()).log(Level.SEVERE, "Could not get Bukkit version!", ex);
+         }
+-        BUKKIT_VERSION = bukkitVersion;
+         if (apiVersion == null) {
+             apiVersion = SharedConstants.getCurrentVersion().id();
+         }
+         API_VERSION = apiVersion;
++        // Sugarcane start - report the historical Bukkit version format
++        // Paper 26.x versions the API artifact "<mc>.build.<number>-<channel>", and that is the string
++        // Bukkit#getBukkitVersion hands to plugins. Anything reading it the way plugins always have - split
++        // on '-', take the first token - gets "26.3.build.9" where it expects a Minecraft version, and then
++        // fails its version lookup or reports nonsense (bStats charts, AdvancedEnchantments' bundled NBT-API
++        // logging "Found Minecraft: 26.3.build.9"). Report "<mc>-R0.1-SNAPSHOT" instead, which is what every
++        // release up to 26.1 reported. Nothing is lost: the build number and channel are still in
++        // Bukkit#getVersion, ServerBuildInfo and the jar manifest.
++        BUKKIT_VERSION = bukkitVersion.endsWith("-R0.1-SNAPSHOT") ? bukkitVersion : apiVersion + "-R0.1-SNAPSHOT";
++        // Sugarcane end - report the historical Bukkit version format
+     }
+ 
+     public static String getBukkitVersion() {

@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Technical defaults and world settings
+
+Adapt Sugarcane 17d95bec94, 1b0d08ff2d, 02537ddda0 and adc12902df. Keep the Folia movement restriction. No global ticket timeout mutation or simulated Folia flag.
+
+diff --git a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
+index d8462fdb17248267720bbc2437007c975bee23e4..3a53849498549c8984380c1a332b4e4a1bad09cd 100644
+--- a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
++++ b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
+@@ -46,7 +46,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+             "Note that this setting also affects chunk generations, since a chunk load is always first issued to test if a" +
+             "chunk is already generated. Set to -1 to disable this limit."
+         )
+-        public double playerMaxChunkLoadRate = 100.0;
++        public double playerMaxChunkLoadRate = -1.0;
+ 
+         @Comment("The maximum rate at which chunks will generate for any individual player. Set to -1 to disable this limit.")
+         public double playerMaxChunkGenerateRate = -1.0;
+@@ -161,7 +161,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+         public int tabSpamIncrement = 1;
+         public int tabSpamLimit = 500;
+         public int recipeSpamIncrement = 1;
+-        public int recipeSpamLimit = 20;
++        public int recipeSpamLimit = 1000;
+         public IntOr.Disabled incomingPacketThreshold = new IntOr.Disabled(OptionalInt.of(300));
+     }
+ 
+@@ -173,12 +173,12 @@ public class GlobalConfiguration extends ConfigurationPart {
+         @Comment("This setting controls the ability to enable dupes related to tripwires.")
+         public boolean skipTripwireHookPlacementValidation = false;
+         @Comment("This setting controls if players should be able to break bedrock, end portals and other intended to be permanent blocks.")
+-        public boolean allowPermanentBlockBreakExploits = false;
++        public boolean allowPermanentBlockBreakExploits = true;
+         @Comment("This setting controls if player should be able to use TNT duplication, but this also allows duplicating carpet, rails and potentially other items")
+-        public boolean allowPistonDuplication = false;
++        public boolean allowPistonDuplication = true;
+         public boolean performUsernameValidation = true;
+         @Comment("This setting controls if players should be able to create headless pistons.")
+-        public boolean allowHeadlessPistons = false;
++        public boolean allowHeadlessPistons = true;
+         @Comment("This setting controls if the vanilla damage tick should be skipped if damage was blocked via a shield.")
+         public boolean skipVanillaDamageTickWhenShieldBlocked = false;
+         @Comment("This setting controls if equipment should be updated when handling certain player actions.")
+@@ -252,7 +252,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+     public class PacketLimiter extends ConfigurationPart {
+         public Component kickMessage = Component.translatable("disconnect.exceeded_packet_rate", NamedTextColor.RED);
+         public PacketLimit allPackets = new PacketLimit(7.0, 500.0, PacketLimit.ViolateAction.KICK);
+-        public Map<@WriteKeyBack Class<? extends Packet<?>>, PacketLimit> overrides = Map.of(ServerboundPlaceRecipePacket.class, new PacketLimit(4.0, 5.0, PacketLimit.ViolateAction.DROP));
++        public Map<@WriteKeyBack Class<? extends Packet<?>>, PacketLimit> overrides = Map.of(ServerboundPlaceRecipePacket.class, new PacketLimit(4.0, 500.0, PacketLimit.ViolateAction.DROP));
+ 
+         @ConfigSerializable
+         public record PacketLimit(@Required double interval, @Required double maxPacketRate, ViolateAction action) {
+diff --git a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
+index 90e157cf1c0ae8d5dfe2549116dccb5e888f5488..178eae661f0590ee7a24c917c9fdaeb8fca445b2 100644
+--- a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
++++ b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
+@@ -178,7 +178,7 @@ public class WorldConfiguration extends ConfigurationPart {
+             public boolean filterBadTileEntityNbtFromFallingBlocks = true;
+             public List<NbtPathArgument.NbtPath> filteredEntityTagNbtPaths = NbtPathSerializer.fromString(List.of("Pos", "Motion", "sleeping_pos"));
+             public boolean disableMobSpawnerSpawnEggTransformation = false;
+-            public boolean perPlayerMobSpawns = true;
++            public boolean perPlayerMobSpawns = false;
+             public boolean scanForLegacyEnderDragon = true;
+             @MergeMap
+             public Reference2IntMap<MobCategory> spawnLimits = Util.make(new Reference2IntOpenHashMap<>(NaturalSpawner.SPAWNING_CATEGORIES.length), map -> Arrays.stream(NaturalSpawner.SPAWNING_CATEGORIES).forEach(mobCategory -> map.put(mobCategory, -1)));
+@@ -523,7 +523,10 @@ public class WorldConfiguration extends ConfigurationPart {
+         public int minChunkUnloadCount = 50;
+         public double minChunkUnloadFraction = 0.05;
+         public boolean preventMovingIntoUnloadedChunks = false;
+-        public Duration delayChunkUnloadsBy = Duration.of("10s");
++        @Comment("Retain simulation after a player leaves tick range. The default expires the ticking ticket on the next expiry pass.")
++        public Duration delayChunkUnloadsBy = Duration.of("0s");
++        @Comment("Retain non-ticking chunks after leaving view range. Independent of the simulation delay.")
++        public Duration delayViewDistanceUnloadsBy = Duration.of("10s");
+         public Reference2IntMap<EntityType<?>> entityPerChunkSaveLimit = Util.make(new Reference2IntOpenHashMap<>(BuiltInRegistries.ENTITY_TYPE.size()), map -> {
+             map.defaultReturnValue(-1);
+             map.put(EntityTypes.EXPERIENCE_ORB, -1);
+@@ -538,7 +541,6 @@ public class WorldConfiguration extends ConfigurationPart {
+         @PostProcess
+         private void postProcess() {
+             this.preventMovingIntoUnloadedChunks = true; // Folia - region threading - force prevent moving into unloaded chunks
+-            FeatureHooks.setPlayerChunkUnloadDelay(this.delayChunkUnloadsBy.ticks());
+         }
+     }
+ 
+@@ -608,4 +610,57 @@ public class WorldConfiguration extends ConfigurationPart {
+         	HORIZONTAL_FIRST_OUTWARD, HORIZONTAL_FIRST_INWARD, VERTICAL_FIRST_OUTWARD, VERTICAL_FIRST_INWARD
+         }
+     }
++
++    public Sugarcane sugarcane;
++
++    public class Sugarcane extends ConfigurationPart {
++        public Projectiles projectiles;
++
++        public class Projectiles extends ConfigurationPart {
++            // 1.21.5 started zeroing an arrow's delta movement when it embeds in a block. startFalling()
++            // derives its random spread from that delta, so post-1.21.5 a dislodged arrow always leaves
++            // with zero velocity. Restores the 1.21.4 behaviour that arrow rail cannons depend on.
++            public boolean retainMomentumWhenEmbedded = true;
++            // 1.21.11 replaced getEntityHitResult with getManyEntityHitResult (for multi-hit spears), which
++            // added a line-of-sight clip between the expanded margin and the target centre. That killed
++            // margin hits through a block, e.g. an arrow held by a trapdoor deflecting a wind charge.
++            // Off by default: enabling it also lets spears/arrows hit players through solid blocks.
++            public boolean allowSurfaceHitsThroughBlocks = false;
++        }
++
++        public Villagers villagers;
++
++        public class Villagers extends ConfigurationPart {
++            public Lobotomize lobotomize;
++
++            // Purpur - Lobotomize stuck villagers
++            public class Lobotomize extends ConfigurationPart {
++                @Comment("Stop ticking the AI of villagers that cannot walk to any neighbouring block, such as villagers in 1x1 trading cells. Lobotomized villagers still trade, level up and restock, but no longer sleep, panic, gossip, breed or pick up items.")
++                public boolean enabled = false;
++                @Comment("How often, in ticks, to check whether a villager is stuck. Villagers that were free on the last 3 checks are checked half as often.")
++                public int checkInterval = 100;
++                @Comment("Only lobotomize villagers that have been traded with, which locks their profession. Villagers you are still re-rolling, and iron golem farm villagers, keep their AI.")
++                public boolean waitUntilTradeLocked = true;
++            }
++
++            public SearchRadius searchRadius;
++
++            // Purpur - Configurable villager search radius
++            public class SearchRadius extends ConfigurationPart {
++                @Comment("Radius, in blocks, within which villagers look for an unclaimed bed, job site or bell. Vanilla is 48. Smaller values make each search cheaper, and stop villagers repeatedly pathfinding to far-away POIs they cannot reach.")
++                public int acquirePoi = 48;
++                @Comment("Radius, in blocks, within which baby villagers look for the nearest bed. Vanilla is 48.")
++                public int nearestBedSensor = 48;
++            }
++
++            public SpawnIronGolem spawnIronGolem;
++
++            // Purpur - Implement configurable search radius for villagers to spawn iron golems
++            public class SpawnIronGolem extends ConfigurationPart {
++                @Comment("If above 0, villagers do not summon an iron golem while more than 'limit' iron golems are within this many blocks of them.")
++                public int radius = 0;
++                public int limit = 0;
++            }
++        }
++    }
+ }
+diff --git a/src/main/java/org/spigotmc/SpigotWorldConfig.java b/src/main/java/org/spigotmc/SpigotWorldConfig.java
+index 03b415ddd95772dafcccd4dee24e26f8ff12b3ba..21f513fbc39cd585881a062bc288778b05941a71 100644
+--- a/src/main/java/org/spigotmc/SpigotWorldConfig.java
++++ b/src/main/java/org/spigotmc/SpigotWorldConfig.java
+@@ -200,7 +200,7 @@ public class SpigotWorldConfig {
+     public int animalActivationRange = 32;
+     public int monsterActivationRange = 32;
+     public int raiderActivationRange = 64;
+-    public int miscActivationRange = 16;
++    public int miscActivationRange = 128;
+     public int flyingMonsterActivationRange = 32;
+     public int waterActivationRange = 16;
+     public int villagerActivationRange = 32;
+@@ -284,7 +284,7 @@ public class SpigotWorldConfig {
+         }
+         this.hopperCheck = this.getInt("ticks-per.hopper-check", 1);
+         this.hopperAmount = this.getInt("hopper-amount", 1);
+-        this.hopperCanLoadChunks = this.getBoolean("hopper-can-load-chunks", false);
++        this.hopperCanLoadChunks = this.getBoolean("hopper-can-load-chunks", true);
+         this.log("Hopper Transfer: " + this.hopperTransfer + " Hopper Check: " + this.hopperCheck + " Hopper Amount: " + this.hopperAmount + " Hopper Can Load Chunks: " + this.hopperCanLoadChunks);
+     }
+ 
+@@ -436,9 +436,9 @@ public class SpigotWorldConfig {
+     public int maxTntTicksPerTick;
+     private void maxTntPerTick() {
+         if (SpigotConfig.version < 7) {
+-            this.set("max-tnt-per-tick", 100);
++            this.set("max-tnt-per-tick", 10000);
+         }
+-        this.maxTntTicksPerTick = this.getInt("max-tnt-per-tick", 100);
++        this.maxTntTicksPerTick = this.getInt("max-tnt-per-tick", 10000);
+         this.log("Max TNT Explosions: " + this.maxTntTicksPerTick);
+     }
+ 

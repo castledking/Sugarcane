@@ -65,6 +65,13 @@ public class CanvasVersionFetcher implements VersionFetcher {
         final TextComponent.Builder builder = text();
         final ServerBuildInfoImpl buildInfo = (ServerBuildInfoImpl) ServerBuildInfo.buildInfo();
 
+        // Fork builds belong to a different repository and have a separate build history.
+        if (!buildInfo.brandId().equals(ServerBuildInfo.BRAND_CANVAS_ID)) {
+            return text(buildInfo.brandName(), GREEN, TextDecoration.BOLD)
+                .append(text(" " + buildInfo.asString(ServerBuildInfo.StringRepresentation.VERSION_FULL), INFORMATION))
+                .append(text(" • Canvas / Folia • experimental", YELLOW));
+        }
+
         builder.append(text("[", LIST, TextDecoration.BOLD));
 
         final Component contributors =

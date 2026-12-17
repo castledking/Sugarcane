@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Guard the Leaf long array bulk writer
+
+Adapt Sugarcane f14e93b2c2, based on Taiyou06 / Winds-Studio Leaf 0170. Preserve heap writes, fall back on non-array and composite buffers. See the bundled MIT notice.
+
+diff --git a/net/minecraft/network/FriendlyByteBuf.java b/net/minecraft/network/FriendlyByteBuf.java
+index 4f2bd2e89f683bbc148e49cc8262c9b1f4544031..b46e5922b52c481cff99c65fc4948b88b8f4cfc2 100644
+--- a/net/minecraft/network/FriendlyByteBuf.java
++++ b/net/minecraft/network/FriendlyByteBuf.java
+@@ -266,11 +266,21 @@ public class FriendlyByteBuf extends ByteBuf {
+         return this;
+     }
+ 
++    // Sugarcane start - Leaf - bulk writes to writeLongArray during chunk loading
+     public static void writeFixedSizeLongArray(final ByteBuf output, final long[] longs) {
+-        for (long l : longs) {
+-            output.writeLong(l);
++        if (longs.length == 0) return;
++        // A composite NIO view may be a detached copy. Use only a writable backing array.
++        if (!output.hasArray() || longs.length > output.maxWritableBytes() / Long.BYTES) {
++            for (long value : longs) output.writeLong(value);
++            return;
+         }
++        final int bytes = longs.length * Long.BYTES;
++        output.ensureWritable(bytes);
++        final int index = output.writerIndex();
++        ByteBuffer.wrap(output.array(), output.arrayOffset() + index, bytes).order(output.order()).asLongBuffer().put(longs);
++        output.writerIndex(index + bytes);
+     }
++    // Sugarcane end - Leaf - bulk writes to writeLongArray during chunk loading
+ 
+     public long[] readLongArray() {
+         return readLongArray(this);

@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:26:16 -0800
+Subject: [PATCH] Sugarcane - Bound villager POI searches to the region
+
+Port 0039 by castledking (adc12902df, a5bdc1872a). Keep Canvas per-goal limits and reject searches without a fully owned footprint. Includes Purpur search radius options (MIT).
+
+diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+index 85d80b3952a76b0ca7f67401a659cf35dd55b082..84c3e9ab738cd520abbefd7c274107431554723f 100644
+--- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
++++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+@@ -5,8 +5,6 @@ import ca.spottedleaf.moonrise.common.util.WorldUtil;
+ import com.mojang.datafixers.util.Pair;
+ import it.unimi.dsi.fastutil.doubles.Double2ObjectMap;
+ import it.unimi.dsi.fastutil.doubles.Double2ObjectRBTreeMap;
+-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+ import java.util.function.BiPredicate;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Holder;
+@@ -114,15 +112,11 @@ public final class PoiAccess {
+         final int centerX = sourcePosition.getX() >> 4;
+         final int centerY = Mth.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
+         final int centerZ = sourcePosition.getZ() >> 4;
+-        final long centerKey = CoordinateUtils.getChunkSectionKey(centerX, centerY, centerZ);
+-
+-        final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+-        final LongOpenHashSet seen = new LongOpenHashSet();
+-        seen.add(centerKey);
+-        queue.enqueue(centerKey);
++        final io.papermc.paper.sugarcane.PoiSearchQueue queue = new io.papermc.paper.sugarcane.PoiSearchQueue(lowerX, lowerY, lowerZ, upperX, upperY, upperZ); // Sugarcane - flat array search queue
++        queue.enqueue(centerX, centerY, centerZ); // Sugarcane - flat array search queue
+ 
+         while (!queue.isEmpty()) {
+-            final long key = queue.dequeueLong();
++            final long key = queue.dequeue(); // Sugarcane - flat array search queue
+             final int sectionX = CoordinateUtils.getChunkSectionX(key);
+             final int sectionY = CoordinateUtils.getChunkSectionY(key);
+             final int sectionZ = CoordinateUtils.getChunkSectionZ(key);
+@@ -146,26 +140,7 @@ public final class PoiAccess {
+             }
+ 
+             // queue all neighbours
+-            for (int dz = -1; dz <= 1; ++dz) {
+-                for (int dx = -1; dx <= 1; ++dx) {
+-                    for (int dy = -1; dy <= 1; ++dy) {
+-                        // -1 and 1 have the 1st bit set. so just add up the first bits, and it will tell us how many
+-                        // values are set. we only care about cardinal neighbours, so, we only care if one value is set
+-                        if ((dx & 1) + (dy & 1) + (dz & 1) != 1) {
+-                            continue;
+-                        }
+-
+-                        final int neighbourX = sectionX + dx;
+-                        final int neighbourY = sectionY + dy;
+-                        final int neighbourZ = sectionZ + dz;
+-
+-                        final long neighbourKey = CoordinateUtils.getChunkSectionKey(neighbourX, neighbourY, neighbourZ);
+-                        if (seen.add(neighbourKey)) {
+-                            queue.enqueue(neighbourKey);
+-                        }
+-                    }
+-                }
+-            }
++            queue.enqueueNeighbours(sectionX, sectionY, sectionZ); // Sugarcane - flat array search queue
+ 
+             final Optional<PoiSection> poiSectionOptional = load ? poiStorage.getOrLoad(key) : poiStorage.get(key);
+ 
+@@ -357,15 +332,11 @@ public final class PoiAccess {
+         final int centerX = sourcePosition.getX() >> 4;
+         final int centerY = Mth.clamp(sourcePosition.getY() >> 4, lowerY, upperY);
+         final int centerZ = sourcePosition.getZ() >> 4;
+-        final long centerKey = CoordinateUtils.getChunkSectionKey(centerX, centerY, centerZ);
+-
+-        final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+-        final LongOpenHashSet seen = new LongOpenHashSet();
+-        seen.add(centerKey);
+-        queue.enqueue(centerKey);
++        final io.papermc.paper.sugarcane.PoiSearchQueue queue = new io.papermc.paper.sugarcane.PoiSearchQueue(lowerX, lowerY, lowerZ, upperX, upperY, upperZ); // Sugarcane - flat array search queue
++        queue.enqueue(centerX, centerY, centerZ); // Sugarcane - flat array search queue
+ 
+         while (!queue.isEmpty()) {
+-            final long key = queue.dequeueLong();
++            final long key = queue.dequeue(); // Sugarcane - flat array search queue
+             final int sectionX = CoordinateUtils.getChunkSectionX(key);
+             final int sectionY = CoordinateUtils.getChunkSectionY(key);
+             final int sectionZ = CoordinateUtils.getChunkSectionZ(key);
+@@ -390,26 +361,7 @@ public final class PoiAccess {
+             }
+ 
+             // queue all neighbours
+-            for (int dz = -1; dz <= 1; ++dz) {
+-                for (int dx = -1; dx <= 1; ++dx) {
+-                    for (int dy = -1; dy <= 1; ++dy) {
+-                        // -1 and 1 have the 1st bit set. so just add up the first bits, and it will tell us how many
+-                        // values are set. we only care about cardinal neighbours, so, we only care if one value is set
+-                        if ((dx & 1) + (dy & 1) + (dz & 1) != 1) {
+-                            continue;
+-                        }
+-
+-                        final int neighbourX = sectionX + dx;
+-                        final int neighbourY = sectionY + dy;
+-                        final int neighbourZ = sectionZ + dz;
+-
+-                        final long neighbourKey = CoordinateUtils.getChunkSectionKey(neighbourX, neighbourY, neighbourZ);
+-                        if (seen.add(neighbourKey)) {
+-                            queue.enqueue(neighbourKey);
+-                        }
+-                    }
+-                }
+-            }
++            queue.enqueueNeighbours(sectionX, sectionY, sectionZ); // Sugarcane - flat array search queue
+ 
+             final Optional<PoiSection> poiSectionOptional = load ? poiStorage.getOrLoad(key) : poiStorage.get(key);
+ 
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+index a4aa01cb260829f81b991a1952defdbeee415994..b4b497959b29a1b5f100b6587e3edb65685b71fc 100644
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -111,7 +111,10 @@ public class AcquirePoi {
+                         };
+                         // Paper start - optimise POI searches
+                         java.util.List<Pair<Holder<PoiType>, BlockPos>> poiPositionsRaw = new java.util.ArrayList<>();
+-                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, cacheTest, body.blockPosition(), scanRange.apply(body), (double)((long)SCAN_RANGE * (long)SCAN_RANGE), PoiManager.Occupancy.HAS_SPACE, shouldLoad.apply(body), 5, poiPositionsRaw); // Canvas - configurable scan range and if poi should load
++                        // Respect Canvas's per-goal limits and load policy while applying the world's radius.
++                        final int radius = Math.clamp(level.paperConfig().sugarcane.villagers.searchRadius.acquirePoi, 0, scanRange.apply(body));
++                        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, body.blockPosition(), radius + 16)) return false;
++                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, cacheTest, body.blockPosition(), radius, (double)radius * radius, PoiManager.Occupancy.HAS_SPACE, shouldLoad.apply(body), 5, poiPositionsRaw); // Canvas - configurable scan range and if poi should load
+                         Set<Pair<Holder<PoiType>, BlockPos>> poiPositions = new java.util.HashSet<>(poiPositionsRaw.size());
+                         for (Pair<Holder<PoiType>, BlockPos> pair : poiPositionsRaw) {
+                             if (validPoi.test(level, pair.getSecond())) {
+diff --git a/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java b/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
+index 55940fbe5c6e88b27c4322cea6d971d15dfa196a..cc52f563d02afc3cca24c0e1e5c0c6f1abb34584 100644
+--- a/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
+@@ -55,8 +55,10 @@ public class NearestBedSensor extends Sensor<Mob> {
+                 this.batchCache.put(key, this.lastUpdate + 40L);
+                 return true;
+             };
++            final int radius = Math.clamp(level.paperConfig().sugarcane.villagers.searchRadius.nearestBedSensor, 0, 48);
++            if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, body.blockPosition(), radius + 16)) return;
+             Set<Pair<Holder<PoiType>, BlockPos>> pois = poiManager.findAllWithType(
+-                    e -> e.is(PoiTypes.HOME), cacheTest, body.blockPosition(), AcquirePoi.SCAN_RANGE, PoiManager.Occupancy.ANY
++                    e -> e.is(PoiTypes.HOME), cacheTest, body.blockPosition(), radius, PoiManager.Occupancy.ANY // Sugarcane - Purpur - Configurable villager search radius
+                 )
+                 .collect(Collectors.toSet());
+             Path path = AcquirePoi.findPathToPois(body, pois);

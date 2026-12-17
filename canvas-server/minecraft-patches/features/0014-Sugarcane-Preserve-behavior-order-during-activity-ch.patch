@@ -1,0 +1,416 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:27:32 -0800
+Subject: [PATCH] Sugarcane - Preserve behavior order during activity changes
+
+Adapt 0041 (a70497c2a5, castledking). Keep Canvas and Leaf identity maps and Lithium memory invalidation. Cache per-brain ordered groups, never the active subset.
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e74a17843 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -44,8 +44,6 @@ public class Brain<E extends LivingEntity> {
+     public static final Map[] EMPTY_MAP_ARRAY = {};
+     public static final Set[] EMPTY_SET_ARRAY = {};
+     public static final io.canvasmc.canvas.util.map.BehaviorControlArraySet[] EMPTY_BEHAVIOR_ARRAY = {};
+-    private Map<Activity, Set<BehaviorControl<? super E>>>[] availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY;
+-    private io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] activeBehaviors = EMPTY_BEHAVIOR_ARRAY;
+     private @Nullable EnvironmentAttribute<Activity> schedule;
+     private final Map<Activity, Set<Pair<MemoryModuleType<?>, MemoryStatus>>> activityRequirements = new io.canvasmc.canvas.util.map.ActivityArrayMap<>(EMPTY_SET_ARRAY);
+     private final Map<Activity, Set<MemoryModuleType<?>>> activityMemoriesToEraseWhenStopped = new io.canvasmc.canvas.util.map.ActivityArrayMap<>(EMPTY_SET_ARRAY);
+@@ -54,6 +52,72 @@ public class Brain<E extends LivingEntity> {
+     // Leaf end - Replace brain maps with optimized collection
+     private Activity defaultActivity = Activity.IDLE;
+     private long lastScheduleUpdate = -9999L;
++    // Sugarcane start - Optimise brain ticking
++    // Vanilla walks a TreeMap of HashMaps of LinkedHashSets twice per tick. These arrays hold the same
++    // behaviours in exactly the order that walk visits them, and are rebuilt whenever the maps change.
++    private Activity @Nullable [] sugarcane$groupActivities;
++    private BehaviorControl<? super E> @Nullable [][] sugarcane$groupBehaviours;
++    private BehaviorControl<? super E> @Nullable [] sugarcane$allBehaviours;
++    private BehaviorControl<? super E> @Nullable [] sugarcane$runningScratch;
++    private Sensor<? super E> @Nullable [] sugarcane$sensors;
++    private MemorySlot<?> @Nullable [] sugarcane$memorySlots;
++
++    private void sugarcane$invalidateBehaviours() {
++        this.sugarcane$groupActivities = null;
++        this.sugarcane$groupBehaviours = null;
++        this.sugarcane$allBehaviours = null;
++    }
++
++    @SuppressWarnings("unchecked")
++    private void sugarcane$buildBehaviours() {
++        final List<Activity> activities = new ObjectArrayList<>();
++        final List<BehaviorControl<? super E>[]> groups = new ObjectArrayList<>();
++        final List<BehaviorControl<? super E>> all = new ObjectArrayList<>();
++        for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
++            for (Entry<Activity, Set<BehaviorControl<? super E>>> behavioursForActivity : behavioursByActivities.entrySet()) {
++                final BehaviorControl<? super E>[] behaviours = behavioursForActivity.getValue().toArray(new BehaviorControl[0]);
++                activities.add(behavioursForActivity.getKey());
++                groups.add(behaviours);
++                java.util.Collections.addAll(all, behaviours);
++            }
++        }
++        this.sugarcane$groupActivities = activities.toArray(new Activity[0]);
++        this.sugarcane$groupBehaviours = groups.toArray(new BehaviorControl[0][]);
++        this.sugarcane$allBehaviours = all.toArray(new BehaviorControl[0]);
++    }
++
++    // Like vanilla's getRunningBehaviors, the running behaviours are collected before any of them is ticked or
++    // stopped, in the same order. They go into a scratch array that is reused between ticks; a nested call made while
++    // the scratch is in use gets an array of its own.
++    @SuppressWarnings("unchecked")
++    private BehaviorControl<? super E>[] sugarcane$takeRunningScratch() {
++        if (this.sugarcane$allBehaviours == null) {
++            this.sugarcane$buildBehaviours();
++        }
++        BehaviorControl<? super E>[] scratch = this.sugarcane$runningScratch;
++        this.sugarcane$runningScratch = null;
++        if (scratch == null || scratch.length < this.sugarcane$allBehaviours.length) {
++            scratch = new BehaviorControl[this.sugarcane$allBehaviours.length];
++        }
++        return scratch;
++    }
++
++    private int sugarcane$collectRunning(final BehaviorControl<? super E>[] into) {
++        int count = 0;
++        for (final BehaviorControl<? super E> behavior : this.sugarcane$allBehaviours) {
++            if (behavior.getStatus() == Behavior.Status.RUNNING) {
++                into[count++] = behavior;
++            }
++        }
++        return count;
++    }
++
++    private void sugarcane$returnRunningScratch(final BehaviorControl<? super E>[] scratch, final int count) {
++        java.util.Arrays.fill(scratch, 0, count, null);
++        this.sugarcane$runningScratch = scratch;
++    }
++    // Sugarcane end - Optimise brain ticking
++
+     // Canvas start - optimize brain
+     private long memoryModCount = 1;
+ 
+@@ -122,6 +186,7 @@ public class Brain<E extends LivingEntity> {
+ 
+     private void registerMemory(final MemoryModuleType<?> memoryType) {
+         this.memories.putIfAbsent(memoryType, MemorySlot.create());
++        this.sugarcane$memorySlots = null;
+         this.lithium$onMemoryModified(); // Canvas - optimize brain
+     }
+ 
+@@ -173,8 +238,7 @@ public class Brain<E extends LivingEntity> {
+ 
+     public void clearMemories() {
+         this.memories.values().forEach(MemorySlot::clear);
+-        this.availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY; // Leaf - Replace brain maps with optimized collection
+-        this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
++        this.sugarcane$invalidateBehaviours();
+         this.lithium$onMemoryModified(); // Canvas - optimize brain
+     }
+ 
+@@ -314,19 +378,14 @@ public class Brain<E extends LivingEntity> {
+     @Deprecated
+     @VisibleForDebug
+     public List<BehaviorControl<? super E>> getRunningBehaviors() {
+-        List<BehaviorControl<? super E>> runningBehaviours = new ObjectArrayList<>();
+-
+-        for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
+-            for (Set<BehaviorControl<? super E>> behaviors : behavioursByActivities.values()) {
+-                for (BehaviorControl<? super E> behavior : behaviors) {
+-                    if (behavior.getStatus() == Behavior.Status.RUNNING) {
+-                        runningBehaviours.add(behavior);
+-                    }
+-                }
+-            }
++        // Sugarcane start - Optimise brain ticking
++        if (this.sugarcane$allBehaviours == null) {
++            this.sugarcane$buildBehaviours();
+         }
+-
+-        return runningBehaviours;
++        @SuppressWarnings("unchecked")
++        final BehaviorControl<? super E>[] running = new BehaviorControl[this.sugarcane$allBehaviours.length];
++        return ObjectArrayList.wrap(running, this.sugarcane$collectRunning(running));
++        // Sugarcane end - Optimise brain ticking
+     }
+ 
+     public void useDefaultActivity() {
+@@ -419,14 +478,13 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(activity, activity1 -> new io.canvasmc.canvas.util.map.BehaviorControlArraySet<>()) // Leaf - Replace brain maps with optimized collection
+                 .add(behavior);
+         }
+-        if (this.activeBehaviors != EMPTY_BEHAVIOR_ARRAY) this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
++        this.sugarcane$invalidateBehaviours();
+     }
+ 
+     @VisibleForTesting
+     public void removeAllBehaviors() {
+         this.availableBehaviorsByPriority.clear();
+-        this.availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY; // Leaf - Replace brain maps with optimized collection
+-        this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
++        this.sugarcane$invalidateBehaviours();
+     }
+ 
+     public boolean isActive(final Activity activity) {
+@@ -440,118 +498,88 @@ public class Brain<E extends LivingEntity> {
+         this.tickEachRunningBehavior(level, body);
+     }
+ 
++    @SuppressWarnings("unchecked") // Sugarcane - Optimise brain ticking
+     private void tickSensors(final ServerLevel level, final E body) {
+-        for (Sensor<? super E> sensor : this.sensors.values()) {
++        // Sugarcane start - Optimise brain ticking - sensors are only added by the constructor
++        Sensor<? super E>[] sensors = this.sugarcane$sensors;
++        if (sensors == null) {
++            sensors = this.sugarcane$sensors = this.sensors.values().toArray(new Sensor[0]);
++        }
++        for (Sensor<? super E> sensor : sensors) {
++            // Sugarcane end - Optimise brain ticking
+             sensor.tick(level, body);
+         }
+     }
+ 
+     private void forgetOutdatedMemories() {
+-        // Canvas start - optimize brain
+-        this.memories.values().forEach(slot -> {
+-            boolean b = slot.canExpire(); // canExpire implies hasValue
+-            if (b) {
++        // Sugarcane start - Optimise brain ticking - every slot ticks on its own, so the order does not matter
++        MemorySlot<?>[] slots = this.sugarcane$memorySlots;
++        if (slots == null) {
++            slots = this.sugarcane$memorySlots = this.memories.values().toArray(new MemorySlot<?>[0]);
++        }
++        for (MemorySlot<?> slot : slots) {
++            if (slot.canExpire()) {
+                 slot.tick();
+-                if (!slot.hasValue()) {
+-                    // Expired memory was deleted during tick
+-                    this.lithium$onMemoryModified();
+-                }
++                if (!slot.hasValue()) this.lithium$onMemoryModified();
+             }
+-        });
+-        // Canvas end - optimize brain
++        }
++        // Sugarcane end - Optimise brain ticking
+     }
+ 
+     public void stopAll(final ServerLevel level, final E body) {
+-        // Leaf start - optimize brain
+-        if (this.availableBehaviorsByPriorityArray.length != this.availableBehaviorsByPriority.size()) {
+-            this.availableBehaviorsByPriorityArray = this.availableBehaviorsByPriority.values().toArray(EMPTY_MAP_ARRAY);
+-        }
+-        for (Map<Activity, Set<BehaviorControl<? super E>>> map : availableBehaviorsByPriorityArray) {
+-            var map1 = (io.canvasmc.canvas.util.map.ActivityArrayMap<Set<BehaviorControl<? super E>>>) map;
+-            for (int index = 0, size = map1.size(); index < size; index++) {
+-                var behaviorControls = (io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>) map1.v[index];
+-                var behaviorControlsRaw = behaviorControls.raw();
+-                for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
+-                    BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+-                    if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
+-                        behaviorControl.doStop(level, body, body.level().getGameTime());
+-                        behaviorControls.dec();
+-                    }
+-                }
++        long timestamp = body.level().getGameTime();
++
++        // Sugarcane start - Optimise brain ticking
++        final BehaviorControl<? super E>[] running = this.sugarcane$takeRunningScratch();
++        final int count = this.sugarcane$collectRunning(running);
++        try {
++            for (int i = 0; i < count; i++) {
++                final BehaviorControl<? super E> behavior = running[i];
++                // Sugarcane end - Optimise brain ticking
++                behavior.doStop(level, body, timestamp);
+             }
++        } finally { // Sugarcane - Optimise brain ticking
++            this.sugarcane$returnRunningScratch(running, count); // Sugarcane - Optimise brain ticking
+         }
+-        // Leaf end - optimize brain
+     }
+ 
+     private void startEachNonRunningBehavior(final ServerLevel level, final E body) {
+         long time = level.getGameTime();
+ 
+-        // Leaf start - optimize brain
+-        if (this.availableBehaviorsByPriorityArray.length != this.availableBehaviorsByPriority.size()) {
+-            this.availableBehaviorsByPriorityArray = this.availableBehaviorsByPriority.values().toArray(EMPTY_MAP_ARRAY);
+-        }
+-        var aact = (io.canvasmc.canvas.util.map.ActivityBitSet) this.activeActivities;
+-        if (activeBehaviors == EMPTY_BEHAVIOR_ARRAY || aact.unsetDirty()) {
+-            var list = it.unimi.dsi.fastutil.objects.ReferenceArrayList.wrap(activeBehaviors);
+-            list.clear();
+-            int activeSet = aact.bitSet();
+-            for (Map<Activity, Set<BehaviorControl<? super E>>> map : availableBehaviorsByPriorityArray) {
+-                for (int index = 0; index < io.canvasmc.canvas.util.map.ActivityBitSet.ACTIVITY_SIZE; index++) {
+-                    if ((activeSet & (1 << index)) == 0) {
+-                        continue;
+-                    }
+-                    var ele = ((io.canvasmc.canvas.util.map.ActivityArrayMap<Set<BehaviorControl<? super E>>>) map).getValue(index);
+-                    if (ele == null) {
+-                        continue;
+-                    }
+-                    list.add((io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>) ele);
+-                }
+-            }
+-            activeBehaviors = it.unimi.dsi.fastutil.objects.ObjectArrays.setLength(list.elements(), list.size());
+-        }
+-        for (int index = 0, size = activeBehaviors.length; index < size; index++) {
+-            if (index >= activeBehaviors.length) break; // Canvas - ensure bounds are kept, odd race condition that makes activeBehaviors empty during iteration of this
+-            var behaviorControls = activeBehaviors[index];
+-            var behaviorControlsRaw = behaviorControls.raw();
+-            for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
+-                BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+-                if (behaviorControl.getStatus() == Behavior.Status.STOPPED) {
+-                    if (behaviorControl.tryStart(level, body, time)) {
+-                        behaviorControls.inc();
++        // Sugarcane start - Optimise brain ticking - same order as vanilla, and the active activities are still
++        // checked group by group, so a behaviour that switches activity part way through is honoured exactly as before
++        if (this.sugarcane$groupActivities == null) {
++            this.sugarcane$buildBehaviours();
++        }
++        final Activity[] groupActivities = this.sugarcane$groupActivities;
++        final BehaviorControl<? super E>[][] groupBehaviours = this.sugarcane$groupBehaviours;
++        for (int group = 0; group < groupActivities.length; group++) {
++            if (this.activeActivities.contains(groupActivities[group])) {
++                for (BehaviorControl<? super E> behavior : groupBehaviours[group]) {
++                    // Sugarcane end - Optimise brain ticking
++                    if (behavior.getStatus() == Behavior.Status.STOPPED) {
++                        behavior.tryStart(level, body, time);
+                     }
+                 }
+             }
+         }
+-        // Leaf end - optimize brain
+     }
+ 
+     private void tickEachRunningBehavior(final ServerLevel level, final E body) {
+         long timestamp = level.getGameTime();
+ 
+-        // Leaf start - optimize brain
+-        if (this.availableBehaviorsByPriorityArray.length != this.availableBehaviorsByPriority.size()) {
+-            this.availableBehaviorsByPriorityArray = this.availableBehaviorsByPriority.values().toArray(new Map[0]);
+-        }
+-        for (Map<Activity, Set<BehaviorControl<? super E>>> map : availableBehaviorsByPriorityArray) {
+-            var map1 = (io.canvasmc.canvas.util.map.ActivityArrayMap<Set<BehaviorControl<? super E>>>) map;
+-            for (int index = 0, size = map1.size(); index < size; index++) {
+-                var behaviorControls = (io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>) map1.v[index];
+-                if (!behaviorControls.running()) {
+-                    continue;
+-                }
+-                BehaviorControl<? super E>[] behaviorControlsRaw = behaviorControls.raw();
+-                for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
+-                    BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+-                    if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
+-                        behaviorControl.tickOrStop(level, body, timestamp);
+-                        if (behaviorControl.getStatus() == Behavior.Status.STOPPED) {
+-                            behaviorControls.dec();
+-                        }
+-                    }
+-                }
++        // Sugarcane start - Optimise brain ticking
++        final BehaviorControl<? super E>[] running = this.sugarcane$takeRunningScratch();
++        final int count = this.sugarcane$collectRunning(running);
++        try {
++            for (int i = 0; i < count; i++) {
++                final BehaviorControl<? super E> behavior = running[i];
++                // Sugarcane end - Optimise brain ticking
++                behavior.tickOrStop(level, body, timestamp);
+             }
++        } finally { // Sugarcane - Optimise brain ticking
++            this.sugarcane$returnRunningScratch(running, count); // Sugarcane - Optimise brain ticking
+         }
+-        // Leaf end - optimize brain
+     }
+ 
+     private boolean activityRequirementsAreMet(final Activity activity) {
+diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+index c8533cd45c83b01a46f452c55a6b9f51025ebb3c..c232468f4ea21d38c7c068b8577bf2241be44279 100644
+--- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
++++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+@@ -79,23 +79,24 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     @Override
+     public final void tickOrStop(final ServerLevel level, final E body, final long timestamp) {
+         // Paper start - Perf: Remove streams from hot code
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
++        final ShufflingList<BehaviorControl<? super E>> behaviors = this.behaviors; // Sugarcane - Optimise brain ticking
++        for (int i = 0, size = behaviors.sugarcane$size(); i < size; i++) { // Sugarcane - Optimise brain ticking
++            final BehaviorControl<? super E> behavior = behaviors.sugarcane$get(i); // Sugarcane - Optimise brain ticking
+             if (behavior.getStatus() == Behavior.Status.RUNNING) {
+                 behavior.tickOrStop(level, body, timestamp);
+             }
+         }
+         // Paper end - Perf: Remove streams from hot code
+-        // Canvas start - remove streams
+-        boolean hasRunningTask = false;
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
+-            if (behavior.getStatus() == Behavior.Status.RUNNING) {
+-                hasRunningTask = true;
++        // Sugarcane start - Optimise brain ticking
++        boolean anyRunning = false;
++        for (int i = 0, size = behaviors.sugarcane$size(); i < size; i++) {
++            if (behaviors.sugarcane$get(i).getStatus() == Behavior.Status.RUNNING) {
++                anyRunning = true;
+                 break;
+             }
+         }
+-
+-        if (!hasRunningTask) {
+-        // Canvas end - remove streams
++        if (!anyRunning) {
++            // Sugarcane end - Optimise brain ticking
+             this.doStop(level, body, timestamp);
+         }
+     }
+@@ -104,7 +105,8 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     public final void doStop(final ServerLevel level, final E body, final long timestamp) {
+         this.status = Behavior.Status.STOPPED;
+         // Paper start - Perf: Remove streams from hot code
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
++        for (int i = 0, size = this.behaviors.sugarcane$size(); i < size; i++) { // Sugarcane - Optimise brain ticking
++            final BehaviorControl<? super E> behavior = this.behaviors.sugarcane$get(i); // Sugarcane - Optimise brain ticking
+             if (behavior.getStatus() == Behavior.Status.RUNNING) {
+                 behavior.doStop(level, body, timestamp);
+             }
+@@ -147,7 +149,8 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+             public <E extends LivingEntity> void apply(
+                 final ShufflingList<BehaviorControl<? super E>> behaviors, final ServerLevel level, final E body, final long timestamp
+             ) {
+-                for (final BehaviorControl<? super E> behavior : behaviors) {
++                for (int i = 0, size = behaviors.sugarcane$size(); i < size; i++) { // Sugarcane - Optimise brain ticking
++                    final BehaviorControl<? super E> behavior = behaviors.sugarcane$get(i); // Sugarcane - Optimise brain ticking
+                     if (behavior.getStatus() == Behavior.Status.STOPPED && behavior.tryStart(level, body, timestamp)) {
+                         break;
+                     }
+@@ -161,7 +164,8 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+             public <E extends LivingEntity> void apply(
+                 final ShufflingList<BehaviorControl<? super E>> behaviors, final ServerLevel level, final E body, final long timestamp
+             ) {
+-                for (final BehaviorControl<? super E> behavior : behaviors) {
++                for (int i = 0, size = behaviors.sugarcane$size(); i < size; i++) { // Sugarcane - Optimise brain ticking
++                    final BehaviorControl<? super E> behavior = behaviors.sugarcane$get(i); // Sugarcane - Optimise brain ticking
+                     if (behavior.getStatus() == Behavior.Status.STOPPED) {
+                         behavior.tryStart(level, body, timestamp);
+                     }
+diff --git a/net/minecraft/world/entity/ai/behavior/ShufflingList.java b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+index 909a44b7897bfcb250f82e0a703606d79ee22f29..c5a758ee35cc0e762480e670bb6dfe98fff9de97 100644
+--- a/net/minecraft/world/entity/ai/behavior/ShufflingList.java
++++ b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+@@ -60,6 +60,16 @@ public class ShufflingList<U> implements Iterable<U> {
+         return this.entries.stream().map(ShufflingList.WeightedEntry::getData);
+     }
+ 
++    // Sugarcane start - Optimise brain ticking - walk the entries without Guava's transforming iterator
++    public int sugarcane$size() {
++        return this.entries.size();
++    }
++
++    public U sugarcane$get(final int index) {
++        return this.entries.get(index).getData();
++    }
++    // Sugarcane end - Optimise brain ticking
++
+     @Override
+     public Iterator<U> iterator() {
+         return Iterators.transform(this.entries.iterator(), ShufflingList.WeightedEntry::getData);

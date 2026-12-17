@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Separate view and simulation expiry per world
+
+Sugarcane dcb787919a, 75fa4caaf6, 02537ddda0 over Canvas 0cb80d2c. Use the receiving ticket manager and preserve Canvas region expiry bookkeeping.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index fad788a6541a7e9edd42f699d2968897d446a353..3c18e88be2a60b6817ff080d949436665168f1b4 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -49,14 +49,12 @@ public final class RegionizedPlayerChunkLoader {
+     public static final TicketType PLAYER_TICKET         = ChunkSystemTicketType.create("chunk_system:player_ticket", Long::compareTo, 0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
+     public static final TicketType PLAYER_TICKET_DELAYED = ChunkSystemTicketType.create("chunk_system:player_ticket_delayed", Long::compareTo, 1L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
+ 
++    public static final TicketType PLAYER_TICKET_VIEW_DELAYED = ChunkSystemTicketType.create("chunk_system:player_ticket_view_delayed", Long::compareTo, 1L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
++
+     public static final int GENERATED_TICKET_LEVEL = ChunkHolderManager.FULL_LOADED_TICKET_LEVEL;
+     public static final int LOADED_TICKET_LEVEL = ChunkTaskScheduler.getTicketLevel(ChunkStatus.EMPTY);
+     public static final int TICK_TICKET_LEVEL = ChunkHolderManager.ENTITY_TICKING_TICKET_LEVEL;
+ 
+-    public static void setUnloadDelay(final long ticks) {
+-        ((ChunkSystemTicketType)(Object)PLAYER_TICKET_DELAYED).moonrise$setTimeout(Math.max(1, ticks));
+-    }
+-
+     public static final class ViewDistanceHolder {
+ 
+         private volatile ViewDistances viewDistances;
+@@ -494,7 +492,7 @@ public final class RegionizedPlayerChunkLoader {
+ 
+                 parameter.pushDelayedTicketOp(ChunkHolderManager.TicketOperation.addAndRemove(
+                         chunk,
+-                        PLAYER_TICKET_DELAYED, level, parameter.idBoxed,
++                        PLAYER_TICKET_VIEW_DELAYED, level, parameter.idBoxed,
+                         PLAYER_TICKET, level, parameter.idBoxed
+                 ));
+             }
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..d4a25505e4d80a32e5a0eac150b52f184f9163e1 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -719,7 +719,16 @@ public final class ChunkHolderManager {
+     }
+ 
+     <T> boolean addTicketAtLevel(final TicketType type, final long chunk, final int level, final T identifier, final boolean lock) {
+-        final long removeDelay = type.timeout() <= 0 ? NO_TIMEOUT_MARKER : type.timeout();
++        // Ticket types are JVM-wide. Snapshot this world's policy on insertion instead of
++        // changing an existing ticket's lifetime when another level loads its configuration.
++        final long removeDelay;
++        if (type == ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PLAYER_TICKET_DELAYED) {
++            removeDelay = Math.max(1L, this.world.paperConfig().chunks.delayChunkUnloadsBy.ticks());
++        } else if (type == ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PLAYER_TICKET_VIEW_DELAYED) {
++            removeDelay = Math.max(1L, this.world.paperConfig().chunks.delayViewDistanceUnloadsBy.ticks());
++        } else {
++            removeDelay = type.timeout() <= 0 ? NO_TIMEOUT_MARKER : type.timeout();
++        }
+         if (level > MAX_TICKET_LEVEL) {
+             return false;
+         }
+diff --git a/io/papermc/paper/FeatureHooks.java b/io/papermc/paper/FeatureHooks.java
+index f943a67365d04b72002e88386d7a8d2291b4d48e..796cec724edc6785f785edf1a321cedeca07dd0f 100644
+--- a/io/papermc/paper/FeatureHooks.java
++++ b/io/papermc/paper/FeatureHooks.java
+@@ -37,10 +37,6 @@ public final class FeatureHooks {
+         return ((ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup)level.getEntities()).getAllMapped(); // Paper - rewrite chunk system
+     }
+ 
+-    public static void setPlayerChunkUnloadDelay(final long ticks) {
+-        ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.setUnloadDelay(ticks); // Paper - rewrite chunk system
+-    }
+-
+     public static void registerPaperCommands(final Map<Set<String>, PaperSubcommand> commands) {
+         commands.put(Set.of("fixlight"), new FixLightCommand()); // Paper - rewrite chunk system
+         commands.put(Set.of("debug", "chunkinfo", "holderinfo"), new ChunkDebugCommand());  // Paper - rewrite chunk system

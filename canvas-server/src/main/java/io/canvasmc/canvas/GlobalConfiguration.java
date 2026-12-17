@@ -103,6 +103,10 @@ public class GlobalConfiguration extends Part {
                         final int buildNum = buildInfo.buildNumber().orElse(-1);
 
                         ClientV2.BuildStatus buildStatus = ClientV2.BuildStatus.UNKNOWN;
+                        // Sugarcane build numbers never identify a Canvas release.
+                        if (!buildInfo.brandId().equals(ServerBuildInfo.BRAND_CANVAS_ID)) {
+                            return buildNum == -1 ? ClientV2.BuildStatus.LOCAL : ClientV2.BuildStatus.EXPERIMENTAL;
+                        }
                         if (buildNum == -1) {
                             buildStatus = ClientV2.BuildStatus.LOCAL;
                         }
@@ -121,7 +125,7 @@ public class GlobalConfiguration extends Part {
                             case EXPERIMENTAL ->
                                 broadcast("Running a beta build, there may be bugs, proceed with caution!", WARN);
                             case LOCAL ->
-                                broadcast("You are running a development version of Canvas, which may not be production-ready, be very careful!", WARN);
+                                broadcast("You are running a development build of Sugarcane on Canvas. Use a test world and keep backups.", WARN);
                         }
                     }));
                 }

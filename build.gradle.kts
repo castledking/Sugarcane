@@ -121,3 +121,17 @@ tasks.register("fixupMinecraftFilePatches") {
 tasks.withType<AbstractPatchRouletteTask>().configureEach {
     endpoint = canvasPatchRouletteEndpoint
 }
+
+// Keep Weaver's project and patch paths intact. Give the runnable fork its own name.
+project(":canvas-server") {
+    tasks.register<Copy>("sugarcaneJar") {
+        group = "build"
+        description = "Build a local Sugarcane Paperclip launcher."
+        val minecraft = providers.gradleProperty("mcVersion").get()
+        from(tasks.named("createPaperclipJar")) {
+            include("*.jar")
+            rename { "sugarcane-$minecraft-canvas-dev.jar" }
+        }
+        into(rootProject.layout.buildDirectory.dir("libs"))
+    }
+}

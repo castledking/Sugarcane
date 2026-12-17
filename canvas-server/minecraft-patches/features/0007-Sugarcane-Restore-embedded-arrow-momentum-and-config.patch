@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 11:25:14 -0800
+Subject: [PATCH] Sugarcane - Restore embedded arrow momentum and configurable
+ margin hits
+
+Port Sugarcane 1b1d6c415b and 1b0d08ff2d. Through-block hits remain opt-in.
+
+diff --git a/net/minecraft/world/entity/projectile/ProjectileUtil.java b/net/minecraft/world/entity/projectile/ProjectileUtil.java
+index 990d4b50edd40757449298640f9ee5e71daa110d..940b18ec68386f95e6f4d68c8dc0ba93e066051b 100644
+--- a/net/minecraft/world/entity/projectile/ProjectileUtil.java
++++ b/net/minecraft/world/entity/projectile/ProjectileUtil.java
+@@ -234,12 +234,14 @@ public final class ProjectileUtil {
+                     if (!outsideHit.isEmpty()) {
+                         Vec3 outsideHitPosition = outsideHit.get();
+                         Vec3 towardsTarget = entityBB.getCenter();
++                        if (!level.paperConfig().sugarcane.projectiles.allowSurfaceHitsThroughBlocks) { // Sugarcane - restore pre-1.21.11 margin hits through blocks
+                         BlockHitResult hitResult = level.clipIncludingBorder(
+                             new ClipContext(outsideHitPosition, towardsTarget, clipType, ClipContext.Fluid.NONE, source)
+                         );
+                         if (hitResult.getType() != HitResult.Type.MISS) {
+                             towardsTarget = hitResult.getLocation();
+                         }
++                        } // Sugarcane - restore pre-1.21.11 margin hits through blocks
+ 
+                         Optional<Vec3> surfaceHit = entity.getBoundingBox().clip(outsideHitPosition, towardsTarget);
+                         if (surfaceHit.isPresent()) {
+diff --git a/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java b/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
+index 3e02f50de1a4832b4f8b09222af67d1b967604c9..a510e39609c8ce218169164e98868578a56a7d3e 100644
+--- a/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
++++ b/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
+@@ -198,7 +198,7 @@ public abstract class AbstractArrow extends Projectile {
+ 
+                 for (AABB aabb : shape.toAabbs()) {
+                     if (aabb.move(blockPos).contains(position)) {
+-                        this.setDeltaMovement(Vec3.ZERO);
++                        if (!this.level().paperConfig().sugarcane.projectiles.retainMomentumWhenEmbedded) this.setDeltaMovement(Vec3.ZERO); // Sugarcane - restore pre-1.21.5 embedded arrow momentum
+                         this.setInGround(true);
+                         break;
+                     }
