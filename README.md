@@ -8,10 +8,10 @@ Sugarcane is a custom Minecraft server fork designed to restore vanilla technica
 
 ---
 
-## Upgrading to 26.4
+## Upgrading to 26.4.1
 
-Paper 26.4 is currently on its alpha channel. Back up your world and configuration before upgrading.
-On the first start, Paper migrates `bukkit.yml` and `spigot.yml` into the Paper configuration and saves
+Paper 26.4.1 is currently on its alpha channel. Back up your world and configuration before upgrading.
+When upgrading from before 26.4, Paper migrates `bukkit.yml` and `spigot.yml` into the Paper configuration and saves
 the old files in `config/legacy-backup/`. Existing settings take precedence over Sugarcane's defaults.
 For new worlds, `entities.activation-range.misc` defaults to 128, `hopper.can-load-chunks` to true,
 and `fixes.max-tnt-per-tick` to 10000 in `config/paper-world-defaults.yml`.
@@ -80,10 +80,9 @@ Sugarcane restores or improves the following behaviors:
 - **Relaxes packet limits** → crafting automation systems no longer cause kicks or stalls
 
 ### 🔌 Plugin Compatibility
-- **Classic version string** → `Bukkit.getBukkitVersion()` reports `26.4-R0.1-SNAPSHOT` rather than Paper
-  26.x's `26.4.build.13-alpha`, so plugins that read it the way they always have find a Minecraft version
-  instead of a build string. The build number and channel are unchanged in `/version`, `ServerBuildInfo`
-  and the jar manifest.
+- **Classic version string** → `Bukkit.getBukkitVersion()` reports `26.4.1-R0.1-SNAPSHOT` so plugins
+  can identify the Minecraft version. The build number and channel remain available in `/version`,
+  `ServerBuildInfo` and the jar manifest.
 
 ---
 
