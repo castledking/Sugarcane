@@ -1,4 +1,4 @@
-"""Small loopback-only 26.3 wire client. Packet numbers come from Mojang's protocol 777 report."""
+"""Small loopback-only 26.4 wire client. Packet numbers come from Mojang's protocol 778 report."""
 import asyncio
 import hashlib
 import struct
@@ -28,7 +28,9 @@ def java_uuid(b):
 
 
 class Client:
-    def __init__(self, name, port):
+    def __init__(self, name, port, channels=()):
+        self.channels = channels
+        self.payloads = []
         self.name, self.port = name, port
         self.positions = []
         self.closed = False
@@ -36,7 +38,7 @@ class Client:
 
     async def connect(self):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port)
-        self.send(0, var(777) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
+        self.send(0, var(778) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
         self.send(0, string(self.name) + java_uuid(("OfflinePlayer:" + self.name).encode()).bytes)
         self.task = asyncio.create_task(self.read())
 
@@ -79,18 +81,25 @@ class Client:
                         self.state = "play"
                     elif pid == 2:
                         raise ValueError(("config disconnect", data[:150]))
-                elif pid == 73:
+                elif pid == 51 and self.channels:
+                    self.send(22, string("minecraft:register") + b"\0".join(c.encode() for c in self.channels))
+                elif pid == 25 and self.channels:
+                    size, rest = take(data)
+                    key = rest[:size].decode()
+                    if key in self.channels:
+                        self.payloads.append((key, rest[size:]))
+                elif pid == 74:
                     tid, rest = take(data)
                     xyz = struct.unpack_from(">ddd", rest)
                     self.positions.append(xyz)
                     self.send(0, var(tid) + rest[:24] + rest[-12:-4])
                     if len(self.positions) == 1:
                         self.send(44)
-                elif pid == 11:
+                elif pid == 12:
                     self.send(11, struct.pack(">f", 25))
-                elif pid in (45, 62):
-                    self.send({45: 28, 62: 45}[pid], data)
-                elif pid == 32:
+                elif pid in (46, 63):
+                    self.send({46: 28, 63: 45}[pid], data)
+                elif pid == 33:
                     raise ValueError(("disconnected", data[:180]))
                 await self.writer.drain()
         except (EOFError, ConnectionError):

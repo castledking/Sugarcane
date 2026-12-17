@@ -1,0 +1,73 @@
+package io.papermc.paper.sugarcane.compat;
+
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.util.function.Consumer;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.BlockEvent;
+import org.bukkit.event.entity.EntityEvent;
+import org.bukkit.event.player.PlayerEvent;
+import org.bukkit.event.world.ChunkEvent;
+import org.bukkit.plugin.Plugin;
+
+/** Scheduling addresses only. Never retain an event or a tick thread. */
+sealed interface Owner {
+    boolean current();
+
+    ScheduledTask submit(Plugin plugin, Consumer<ScheduledTask> work, Runnable retired, long delay, long period);
+
+    static Owner from(Event event) {
+        if (event.isAsynchronous()) return null;
+        if (event instanceof PlayerEvent player) return new Following(player.getPlayer());
+        if (event instanceof EntityEvent entity) return new Following(entity.getEntity());
+        if (event instanceof BlockEvent block) {
+            var pos = block.getBlock();
+            return new At(pos.getWorld(), pos.getX() >> 4, pos.getZ() >> 4);
+        }
+        if (event instanceof ChunkEvent changed) {
+            var chunk = changed.getChunk();
+            return new At(chunk.getWorld(), chunk.getX(), chunk.getZ());
+        }
+        return null;
+    }
+
+    enum Global implements Owner {
+        INSTANCE;
+
+        @Override public boolean current() { return Bukkit.isGlobalTickThread(); }
+        @Override public String toString() { return "global"; }
+
+        @Override
+        public ScheduledTask submit(Plugin plugin, Consumer<ScheduledTask> work, Runnable retired, long delay, long period) {
+            var scheduler = Bukkit.getGlobalRegionScheduler();
+            return period > 0 ? scheduler.runAtFixedRate(plugin, work, delay, period)
+                : scheduler.runDelayed(plugin, work, delay);
+        }
+    }
+
+    record Following(Entity entity) implements Owner {
+        @Override public boolean current() { return Bukkit.isOwnedByCurrentRegion(this.entity); }
+        @Override public String toString() { return "entity/" + this.entity.getUniqueId(); }
+
+        @Override
+        public ScheduledTask submit(Plugin plugin, Consumer<ScheduledTask> work, Runnable retired, long delay, long period) {
+            var scheduler = this.entity.getScheduler();
+            return period > 0 ? scheduler.runAtFixedRate(plugin, work, retired, delay, period)
+                : scheduler.runDelayed(plugin, work, retired, delay);
+        }
+    }
+
+    record At(World world, int x, int z) implements Owner {
+        @Override public boolean current() { return Bukkit.isOwnedByCurrentRegion(this.world, this.x, this.z); }
+        @Override public String toString() { return "chunk/" + this.world.getUID() + "/" + this.x + "/" + this.z; }
+
+        @Override
+        public ScheduledTask submit(Plugin plugin, Consumer<ScheduledTask> work, Runnable retired, long delay, long period) {
+            var scheduler = Bukkit.getRegionScheduler();
+            return period > 0 ? scheduler.runAtFixedRate(plugin, this.world, this.x, this.z, work, delay, period)
+                : scheduler.runDelayed(plugin, this.world, this.x, this.z, work, delay);
+        }
+    }
+}

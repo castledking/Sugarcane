@@ -6,10 +6,10 @@ Subject: [PATCH] Sugarcane - Preserve behavior order during activity changes
 Adapt 0041 (a70497c2a5, castledking). Keep Canvas and Leaf identity maps and Lithium memory invalidation. Cache per-brain ordered groups, never the active subset.
 
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e74a17843 100644
+index 8f58e99b5d16594fdfde15b7be5ea9d7ba2db8ec..e373b964e38da0217c5980a3fae5f610b6fdfd57 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -44,8 +44,6 @@ public class Brain<E extends LivingEntity> {
+@@ -47,8 +47,6 @@ public class Brain<E extends LivingEntity> {
      public static final Map[] EMPTY_MAP_ARRAY = {};
      public static final Set[] EMPTY_SET_ARRAY = {};
      public static final io.canvasmc.canvas.util.map.BehaviorControlArraySet[] EMPTY_BEHAVIOR_ARRAY = {};
@@ -18,7 +18,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
      private @Nullable EnvironmentAttribute<Activity> schedule;
      private final Map<Activity, Set<Pair<MemoryModuleType<?>, MemoryStatus>>> activityRequirements = new io.canvasmc.canvas.util.map.ActivityArrayMap<>(EMPTY_SET_ARRAY);
      private final Map<Activity, Set<MemoryModuleType<?>>> activityMemoriesToEraseWhenStopped = new io.canvasmc.canvas.util.map.ActivityArrayMap<>(EMPTY_SET_ARRAY);
-@@ -54,6 +52,72 @@ public class Brain<E extends LivingEntity> {
+@@ -57,6 +55,72 @@ public class Brain<E extends LivingEntity> {
      // Leaf end - Replace brain maps with optimized collection
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
@@ -91,7 +91,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
      // Canvas start - optimize brain
      private long memoryModCount = 1;
  
-@@ -122,6 +186,7 @@ public class Brain<E extends LivingEntity> {
+@@ -125,6 +189,7 @@ public class Brain<E extends LivingEntity> {
  
      private void registerMemory(final MemoryModuleType<?> memoryType) {
          this.memories.putIfAbsent(memoryType, MemorySlot.create());
@@ -99,7 +99,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
          this.lithium$onMemoryModified(); // Canvas - optimize brain
      }
  
-@@ -173,8 +238,7 @@ public class Brain<E extends LivingEntity> {
+@@ -176,8 +241,7 @@ public class Brain<E extends LivingEntity> {
  
      public void clearMemories() {
          this.memories.values().forEach(MemorySlot::clear);
@@ -109,7 +109,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
          this.lithium$onMemoryModified(); // Canvas - optimize brain
      }
  
-@@ -314,19 +378,14 @@ public class Brain<E extends LivingEntity> {
+@@ -317,19 +381,14 @@ public class Brain<E extends LivingEntity> {
      @Deprecated
      @VisibleForDebug
      public List<BehaviorControl<? super E>> getRunningBehaviors() {
@@ -136,8 +136,8 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
      }
  
      public void useDefaultActivity() {
-@@ -419,14 +478,13 @@ public class Brain<E extends LivingEntity> {
-                 .computeIfAbsent(activity, activity1 -> new io.canvasmc.canvas.util.map.BehaviorControlArraySet<>()) // Leaf - Replace brain maps with optimized collection
+@@ -422,14 +481,13 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(activity, key -> new io.canvasmc.canvas.util.map.BehaviorControlArraySet<>()) // Leaf - Replace brain maps with optimized collection
                  .add(behavior);
          }
 -        if (this.activeBehaviors != EMPTY_BEHAVIOR_ARRAY) this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
@@ -153,7 +153,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
      }
  
      public boolean isActive(final Activity activity) {
-@@ -440,118 +498,88 @@ public class Brain<E extends LivingEntity> {
+@@ -443,118 +501,88 @@ public class Brain<E extends LivingEntity> {
          this.tickEachRunningBehavior(level, body);
      }
  
@@ -326,7 +326,7 @@ index 80637fc864b209fd10184022eb0a88d1eee20c5e..8580a8e43664275e4c66e9aa99c9668e
  
      private boolean activityRequirementsAreMet(final Activity activity) {
 diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
-index c8533cd45c83b01a46f452c55a6b9f51025ebb3c..c232468f4ea21d38c7c068b8577bf2241be44279 100644
+index a76d24f89f2ffeee05081b85442d482c012b94b4..2bdfb72d11df785438d5b02601e7b64eb52d3be3 100644
 --- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 +++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 @@ -79,23 +79,24 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
@@ -394,10 +394,10 @@ index c8533cd45c83b01a46f452c55a6b9f51025ebb3c..c232468f4ea21d38c7c068b8577bf224
                          behavior.tryStart(level, body, timestamp);
                      }
 diff --git a/net/minecraft/world/entity/ai/behavior/ShufflingList.java b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
-index 909a44b7897bfcb250f82e0a703606d79ee22f29..c5a758ee35cc0e762480e670bb6dfe98fff9de97 100644
+index 78bd076ed72e83483c77dd09ceca56a73696d150..984a6053ec0d831d03343055f9c99f18112544a7 100644
 --- a/net/minecraft/world/entity/ai/behavior/ShufflingList.java
 +++ b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
-@@ -60,6 +60,16 @@ public class ShufflingList<U> implements Iterable<U> {
+@@ -44,6 +44,16 @@ public class ShufflingList<U> implements Iterable<U> {
          return this.entries.stream().map(ShufflingList.WeightedEntry::getData);
      }
  

@@ -6,10 +6,10 @@ Subject: [PATCH] Sugarcane - Guard optional villager behavior by ownership
 Sugarcane 0040, adc12902df by castledking, derived from Purpur (MIT). Treat unloaded neighbors as inconclusive. Only count golems within a fully owned search box.
 
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 640bb40c4b7c2cbde933e1f9aba46f82888a2dfd..9c5e366ff8866b2065ac184b151a43e53493f1f8 100644
+index dd293567aac419f21b445a52b597042be6baee8a..af8d7bb507f00f923c5e0b6597c59fa799c82c95 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
-@@ -185,6 +185,60 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+@@ -184,6 +184,60 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
          this.setCanPickUpLoot(true);
      }
  
@@ -70,7 +70,7 @@ index 640bb40c4b7c2cbde933e1f9aba46f82888a2dfd..9c5e366ff8866b2065ac184b151a43e5
      @Override
      public Brain<Villager> getBrain() {
          return (Brain<Villager>)super.getBrain();
-@@ -250,9 +304,21 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+@@ -249,9 +303,21 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
          // Paper start - EAR 2
          this.customServerAiStep(level, false);
      }
@@ -94,7 +94,7 @@ index 640bb40c4b7c2cbde933e1f9aba46f82888a2dfd..9c5e366ff8866b2065ac184b151a43e5
          if (this.lastTradedPlayer != null) {
              level.onReputationEvent(ReputationEventType.TRADE, this.lastTradedPlayer, this);
              level.broadcastEntityEvent(this, EntityEvent.VILLAGER_HAPPY);
-@@ -894,6 +960,14 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+@@ -892,6 +958,14 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
  
      public void spawnGolemIfNeeded(final ServerLevel level, final long timestamp, final int villagersNeededToAgree) {
          if (this.wantsToSpawnGolem(timestamp)) {

@@ -21,7 +21,7 @@ public final class Lab extends JavaPlugin implements Listener {
     private volatile World machineWorld;
 
     @Override public void onEnable() {
-        check("26.3".equals(Bukkit.getMinecraftVersion()), "wrong Minecraft");
+        check("26.4".equals(Bukkit.getMinecraftVersion()), "wrong Minecraft");
         Bukkit.getPluginManager().registerEvents(this, this);
         log("ENABLED");
     }

@@ -1,0 +1,143 @@
+package io.papermc.paper.sugarcane.compat;
+
+import io.papermc.paper.plugin.configuration.PluginMeta;
+import io.papermc.paper.plugin.provider.configuration.PaperPluginMeta;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Properties;
+import java.util.WeakHashMap;
+import java.util.jar.JarFile;
+import org.bukkit.plugin.PluginDescriptionFile;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
+public final class LegacyProfiles {
+    enum Profile { OWNER_TIMERS, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
+
+    private record Reviewed(Profile profile, String fingerprint) {}
+
+    private static final Map<String, Reviewed> REVIEWED = Map.of(
+        "tps-hud", new Reviewed(Profile.TPS_HUD, "2c6991456c4cbda89e48de40e98c88dfdd6819e27ff0450a3951a16775e7f3f6"),
+        "no-enderman-grief", new Reviewed(Profile.PACK_ONLY, "20ad66ffe352bb1131a08b148cb5839d870651c7c655fb7be1c6040c65b69822"),
+        "mace-glitch-fix", new Reviewed(Profile.MACE, "3d79c5abb0fa0d6e827e1001df4d73ab0a1c02285961e497475b4ed5cc8c5c5f"),
+        "ImageMOTD", new Reviewed(Profile.EVENT_ONLY, "9431252263c326e8d3348cdd7e556af588bec9dda225a59e7dc4c8133ac6bb9c"),
+        "TradableClaimBlocks", new Reviewed(Profile.EVENT_ONLY, "883c8d674ed19d6e678d07b340984e1c06ecfe6719e21f45c88c89f062f2327f"),
+        "WorldEditHotKey", new Reviewed(Profile.EVENT_ONLY, "1f90f72e042c23021b62f0ca5b6dde8738280f8930e4a46e5a58185c5a3c140e")
+    );
+    private static final Logger LOGGER = LoggerFactory.getLogger("SugarcaneLegacy");
+    private static final Path FILE = Path.of("config", "sugarcane-legacy.properties");
+    private static final Properties CONFIG = readConfig();
+    // Both supported descriptor types use identity equality. Failed discovery must not retain a loader.
+    private static final Map<PluginMeta, Profile> ADMITTED = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private LegacyProfiles() {}
+
+    private static Properties readConfig() {
+        final Properties config = new Properties();
+        if (Files.notExists(FILE)) return config;
+        try (var reader = Files.newBufferedReader(FILE)) {
+            config.load(reader);
+            return config;
+        } catch (IOException | IllegalArgumentException ex) {
+            LOGGER.error("Cannot read {}. Legacy compatibility is disabled.", FILE, ex);
+            return new Properties();
+        }
+    }
+
+    // Cover every non-directory entry, including the descriptor, resources and any multi-release classes.
+    // Length prefixes make the stream unambiguous. Never reopen the path after the loader inspected it.
+    static String fingerprint(final JarFile file) throws IOException {
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+        final var seen = new HashSet<String>();
+        long remaining = 128L << 20;
+        try (var sink = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest))) {
+            final var entries = file.entries();
+            final byte[] buffer = new byte[65536];
+            while (entries.hasMoreElements()) {
+                final var entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                final long size = entry.getSize();
+                if (size < 0 || size > remaining || !seen.add(entry.getName()) || seen.size() > 16384) {
+                    throw new IOException("Unbounded or duplicate jar entry");
+                }
+                remaining -= size;
+                final byte[] name = entry.getName().getBytes(StandardCharsets.UTF_8);
+                sink.writeInt(name.length);
+                sink.write(name);
+                sink.writeLong(size);
+                try (var input = file.getInputStream(entry)) {
+                    long count = 0;
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        count += read;
+                        if (count > size) throw new IOException("Entry larger than declared");
+                        sink.write(buffer, 0, read);
+                    }
+                    if (count != size) throw new IOException("Truncated jar entry");
+                }
+            }
+        }
+        if (seen.isEmpty()) throw new IOException("Empty jar");
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    public static boolean admit(final JarFile file, final PluginMeta meta) {
+        final String name = meta.getName();
+        final String setting = CONFIG.getProperty(name, "").trim();
+        if (setting.isEmpty()) return false;
+        final Reviewed builtin = REVIEWED.get(name);
+        final Reviewed rule;
+        if (builtin != null && setting.equals("reviewed")) {
+            rule = builtin;
+        } else if (builtin == null && meta instanceof PluginDescriptionFile
+            && setting.matches("owner-timers:[0-9a-f]{64}")) {
+            rule = new Reviewed(Profile.OWNER_TIMERS, setting.substring("owner-timers:".length()));
+        } else {
+            LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
+            return false;
+        }
+        if ((meta instanceof PaperPluginMeta) != (rule.profile() == Profile.PACK_ONLY)
+            || meta instanceof PluginDescriptionFile bukkit
+                && (bukkit.getPaperPluginLoader() != null || !bukkit.getLibraries().isEmpty())) {
+            LOGGER.warn("Denied {}. Unsupported descriptor, loader or external libraries.", name);
+            return false;
+        }
+        try {
+            if (!rule.fingerprint().equals(fingerprint(file))) {
+                LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
+                return false;
+            }
+        } catch (IOException | SecurityException ex) {
+            LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);
+            return false;
+        }
+        ADMITTED.put(meta, rule.profile());
+        LOGGER.info("Admitted {} using experimental {} compatibility", meta.getDisplayName(), rule.profile());
+        return true;
+    }
+
+    public static boolean admitted(final PluginDescriptionFile meta) {
+        return ADMITTED.containsKey(meta);
+    }
+
+    static Profile profile(final PluginMeta meta) {
+        return ADMITTED.get(meta);
+    }
+}

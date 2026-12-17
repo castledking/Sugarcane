@@ -7,10 +7,10 @@ Subject: [PATCH] Sugarcane - Recheck remembered competitor ownership before AI
 A remembered villager may have moved since the last sensor update. Clamp the configurable search cap as well as the world setting.
 
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 91245fb092445955ad50ee6787302f8c48b61a37..47b9342f1596b1e1aaa50803d56f9be35fc15279 100644
+index 061a836c50d1e58dfcbacff5279a6f3f58dd7199..a1f296a74596cca82a39131f0324c951885777ae 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -53,7 +53,7 @@ public class Brain<E extends LivingEntity> {
+@@ -56,7 +56,7 @@ public class Brain<E extends LivingEntity> {
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
      // Sugarcane start - Optimise brain ticking
@@ -20,10 +20,10 @@ index 91245fb092445955ad50ee6787302f8c48b61a37..47b9342f1596b1e1aaa50803d56f9be3
      private Activity @Nullable [] sugarcane$groupActivities;
      private BehaviorControl<? super E> @Nullable [][] sugarcane$groupBehaviours;
 diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-index b4b497959b29a1b5f100b6587e3edb65685b71fc..af8ae1c9af1c89755867149f7bbcd3c2af0570e7 100644
+index a99aac46d6e78a818a2678318a359e142d2f41dd..05d6333cc5d727002c8a00f380a030a89f7871f3 100644
 --- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 +++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-@@ -112,7 +112,7 @@ public class AcquirePoi {
+@@ -108,7 +108,7 @@ public class AcquirePoi {
                          // Paper start - optimise POI searches
                          java.util.List<Pair<Holder<PoiType>, BlockPos>> poiPositionsRaw = new java.util.ArrayList<>();
                          // Respect Canvas's per-goal limits and load policy while applying the world's radius.

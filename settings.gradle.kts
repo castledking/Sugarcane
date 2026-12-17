@@ -20,7 +20,7 @@ if (!file(".git").exists()) {
         
         =====================[ ERROR ]=====================
          Sugarcane requires a Git checkout for Weaver and version metadata.
-         Use a full clone of the feature/canvas-26.3 branch.
+         Use a full clone of the feature/canvas-26.4 branch.
          Build instructions are in README.md.
         ===================================================
     """.trimIndent()

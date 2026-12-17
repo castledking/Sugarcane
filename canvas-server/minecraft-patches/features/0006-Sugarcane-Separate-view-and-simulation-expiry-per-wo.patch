@@ -6,7 +6,7 @@ Subject: [PATCH] Sugarcane - Separate view and simulation expiry per world
 Sugarcane dcb787919a, 75fa4caaf6, 02537ddda0 over Canvas 0cb80d2c. Use the receiving ticket manager and preserve Canvas region expiry bookkeeping.
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-index fad788a6541a7e9edd42f699d2968897d446a353..3c18e88be2a60b6817ff080d949436665168f1b4 100644
+index 4be1a5041f14024376f8b1914cee2c8b329655cc..813e72bb9d690b4cbf180849635bb84a07983eb8 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 @@ -49,14 +49,12 @@ public final class RegionizedPlayerChunkLoader {
@@ -36,7 +36,7 @@ index fad788a6541a7e9edd42f699d2968897d446a353..3c18e88be2a60b6817ff080d94943666
                  ));
              }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..d4a25505e4d80a32e5a0eac150b52f184f9163e1 100644
+index 20bc3d9ff6477ecbac9b7bf3e976b89fff84767c..e3195d67c1ce391bcec05164f13caefbeb98b9a8 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 @@ -719,7 +719,16 @@ public final class ChunkHolderManager {
@@ -58,7 +58,7 @@ index 24badb52b90a0251c7bd05078dcc2eadbbe7b7d2..d4a25505e4d80a32e5a0eac150b52f18
              return false;
          }
 diff --git a/io/papermc/paper/FeatureHooks.java b/io/papermc/paper/FeatureHooks.java
-index f943a67365d04b72002e88386d7a8d2291b4d48e..796cec724edc6785f785edf1a321cedeca07dd0f 100644
+index 3ea3d92e7ab4d521b2bb5a46f84dcaf5ffa88617..0e1808639eac3db13b5de8eb4e9a015386a8e5be 100644
 --- a/io/papermc/paper/FeatureHooks.java
 +++ b/io/papermc/paper/FeatureHooks.java
 @@ -37,10 +37,6 @@ public final class FeatureHooks {

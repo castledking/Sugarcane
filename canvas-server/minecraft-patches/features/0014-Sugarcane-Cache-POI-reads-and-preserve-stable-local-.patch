@@ -7,7 +7,7 @@ Subject: [PATCH] Sugarcane - Cache POI reads and preserve stable local sensor
 Port Sugarcane 0042, including ideas from Winds-Studio/Leaf. Retain Folia local player iteration and Canvas loop replacements.
 
 diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
-index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b2473e737 100644
+index 897800d7af5245c8a4ff3fe1ff1e52cc074ae2cb..ca64d4d7d6d7a5389e479631c583b5c2d32f3206 100644
 --- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 +++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 @@ -114,6 +114,7 @@ public final class PoiAccess {
@@ -27,7 +27,7 @@ index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b
  
              if (poiSectionOptional == null || !poiSectionOptional.isPresent()) {
                  continue;
-@@ -334,6 +335,7 @@ public final class PoiAccess {
+@@ -475,6 +476,7 @@ public final class PoiAccess {
          final int centerZ = sourcePosition.getZ() >> 4;
          final io.papermc.paper.sugarcane.PoiSearchQueue queue = new io.papermc.paper.sugarcane.PoiSearchQueue(lowerX, lowerY, lowerZ, upperX, upperY, upperZ); // Sugarcane - flat array search queue
          queue.enqueue(centerX, centerY, centerZ); // Sugarcane - flat array search queue
@@ -35,7 +35,7 @@ index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b
  
          while (!queue.isEmpty()) {
              final long key = queue.dequeue(); // Sugarcane - flat array search queue
-@@ -363,7 +365,7 @@ public final class PoiAccess {
+@@ -504,7 +506,7 @@ public final class PoiAccess {
              // queue all neighbours
              queue.enqueueNeighbours(sectionX, sectionY, sectionZ); // Sugarcane - flat array search queue
  
@@ -45,14 +45,16 @@ index 84c3e9ab738cd520abbefd7c274107431554723f..8ed0c4f625001c319c547e918caa597b
              if (poiSectionOptional == null || !poiSectionOptional.isPresent()) {
                  continue;
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..5cb701f42fefd1c5a347d1e34e97fe70acefbee1 100644
+index 29c9efc9d3b3a6c9f170beec285944c80af6f023..070d12ef8583129d16125dfc2cb53be074d11a50 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -3842,7 +3842,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -3854,8 +3854,14 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         }
  
          if (this.level() instanceof ServerLevel serverLevel) {
-             if ((!this.isInPowderSnow || !this.canFreeze()) && !this.freezeLocked) { // Paper - Freeze Tick Lock API
--                this.setTicksFrozen(Math.max(0, this.getTicksFrozen() - 2));
+-            if (!this.canFreeze() || !this.isInPowderSnow && !this.hasEffect(MobEffects.FREEZING)) {
+-                if (!this.freezeLocked) this.setTicksFrozen(Math.max(0, this.getTicksFrozen() - 2)); // Paper - Freeze Tick Lock API
++            if ((!this.canFreeze() || !this.isInPowderSnow && !this.hasEffect(MobEffects.FREEZING)) && !this.freezeLocked) { // Paper - Freeze Tick Lock API
 +                // Sugarcane start - Optimise villager AI - setting the value it already has does nothing, so skip the lookup and boxing
 +                final int ticksFrozen = this.getTicksFrozen();
 +                final int newTicksFrozen = Math.max(0, ticksFrozen - 2);
@@ -62,12 +64,12 @@ index 54938ed3d9a5ccf958b3bdbfd2c88cdd1be30755..5cb701f42fefd1c5a347d1e34e97fe70
 +                // Sugarcane end - Optimise villager AI
              }
  
-             this.removeFrost();
+             this.updateFrozenEffectMovementSpeedPenalty();
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 8580a8e43664275e4c66e9aa99c9668e74a17843..91245fb092445955ad50ee6787302f8c48b61a37 100644
+index e373b964e38da0217c5980a3fae5f610b6fdfd57..061a836c50d1e58dfcbacff5279a6f3f58dd7199 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -223,6 +223,13 @@ public class Brain<E extends LivingEntity> {
+@@ -226,6 +226,13 @@ public class Brain<E extends LivingEntity> {
          return (MemorySlot<T>)this.memories.get(memoryType);
      }
  
@@ -160,7 +162,7 @@ index 0e9349b2763f81f83fe1e09ea7e2ec86aa4810ce..355c4dcbc44b6815762aa8a92be06ccc
          Brain<?> brain = body.getBrain();
          brain.setMemory(MemoryModuleType.NEAREST_PLAYERS, players);
 diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-index 24a2995c1d66694a12700624b3447b22ae336a4d..f2402f4a7395d751e65e590acf825941e2fe6846 100644
+index ee05fddb50da0911a173769638ed25df20d7b9bd..f44db3a54ca3a2fe10b1e79ef6b15f5c4a61638c 100644
 --- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 +++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 @@ -106,6 +106,92 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
@@ -257,10 +259,10 @@ index 24a2995c1d66694a12700624b3447b22ae336a4d..f2402f4a7395d751e65e590acf825941
      protected PoiSection getOrCreate(final long pos) {
          final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(pos);
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 9c5e366ff8866b2065ac184b151a43e53493f1f8..dea222ce19984ae4e2c0524ceaf88f60753a995b 100644
+index af8d7bb507f00f923c5e0b6597c59fa799c82c95..3b294c200ac52c3ea38728bdd0b7bc78dbb427fb 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
-@@ -239,6 +239,25 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+@@ -238,6 +238,25 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
      }
      // Sugarcane end - Purpur - Lobotomize stuck villagers
  

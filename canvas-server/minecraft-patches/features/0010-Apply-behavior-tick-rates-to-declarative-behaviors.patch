@@ -10,13 +10,13 @@ villager acquirepoi and validatenearbypoi keys silently did nothing. Let
 OneShot factories register the key their old class used.
 
 diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-index 9581fc59ed09475eeb9e000053f2b28207a6d6fb..a4aa01cb260829f81b991a1952defdbeee415994 100644
+index ae0060717af747f904d2d1987536f7b14f713e05..87a4074577239e31bdad8bc702ae816fb29c73bc 100644
 --- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 +++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-@@ -139,9 +139,12 @@ public class AcquirePoi {
-                     }
-                 )
-         );
+@@ -133,9 +133,12 @@ public class AcquirePoi {
+ 
+                         return true;
+         }; final OneShot<PathfinderMob> acquirePoi = BehaviorBuilder.create(i -> i.group(i.absent(memoryToAcquire)).apply(i, (_) -> trigger)); // Canvas - reuse acquire poi trigger
 -        return memoryToAcquire == memoryToValidate
 +        // Sugarcane start - configurable tick rate for declarative behaviors
 +        OneShot<PathfinderMob> behavior = memoryToAcquire == memoryToValidate
@@ -68,7 +68,7 @@ index d7b97e35e1aa5264f191048cb448d18d28f75ea8..868ac153f7dc2ead515fdf6cc733ba8a
          } else {
              return false;
 diff --git a/net/minecraft/world/entity/ai/behavior/ValidateNearbyPoi.java b/net/minecraft/world/entity/ai/behavior/ValidateNearbyPoi.java
-index 7e498d61e367e1ef7ebac61f46d724cbcf2b0752..f6ec09dcda5f0cedec5d7951c4bf5455fbdb99a8 100644
+index a877997b20e6df78346ce6adca518a4145659580..c6c2162583e0f39e0196ef814b588ccbf868ab59 100644
 --- a/net/minecraft/world/entity/ai/behavior/ValidateNearbyPoi.java
 +++ b/net/minecraft/world/entity/ai/behavior/ValidateNearbyPoi.java
 @@ -20,7 +20,7 @@ public class ValidateNearbyPoi {

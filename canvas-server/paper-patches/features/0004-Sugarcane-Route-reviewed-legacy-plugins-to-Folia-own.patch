@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 12:16:07 -0800
+Subject: [PATCH] Sugarcane - Route reviewed legacy plugins to Folia owners
+
+
+diff --git a/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java b/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
+index 5c52b1563d20d7e977a5bb958c18b19dec5c365a..42db7d5ae95552fb30de359480182606e807468d 100644
+--- a/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
++++ b/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
+@@ -80,7 +80,7 @@ public class BukkitCommandNode extends LiteralCommandNode<CommandSourceStack> {
+             String[] args = org.apache.commons.lang3.StringUtils.split(content, ' '); // fix adjacent spaces (from console/plugins) causing empty array elements
+ 
+             // Note: we don't return the result of target.execute as thats success / failure, we return handled (true) or not handled (false)
+-            this.command.execute(sender, this.literal, Arrays.copyOfRange(args, 1, args.length));
++            io.papermc.paper.sugarcane.compat.LegacyCompat.command(this.command, sender, this.literal, Arrays.copyOfRange(args, 1, args.length));
+ 
+             // return true as command was handled
+             return 1;
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 1b996877c0ad1132ff5fdb1c4b938a878eec6049..f8d665e7d979f22a30637e2b4eb12bd44c5ff7b0 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -52,7 +52,7 @@ class PaperEventManager {
+             }
+ 
+             try {
+-                registration.callEvent(event);
++                io.papermc.paper.sugarcane.compat.LegacyCompat.event(registration, event);
+             } catch (AuthorNagException ex) {
+                 Plugin plugin = registration.getPlugin();
+ 
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
+index 455e8c24d98fcd0ae0a349737a0e709a05ed9170..86b954bb3f6b358e41050b2dae7dc3f1f905487b 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
+@@ -198,7 +198,7 @@ class PaperPluginInstanceManager {
+             } // Paper
+ 
+             try {
+-                jPlugin.setEnabled(true);
++                io.papermc.paper.sugarcane.compat.LegacyCompat.enable(jPlugin);
+             } catch (Throwable ex) {
+                 this.server.getLogger().log(Level.SEVERE, "Error occurred while enabling " + plugin.getPluginMeta().getDisplayName() + " (Is it up to date?)", ex);
+                 // Paper start - Disable plugins that fail to load
+@@ -236,6 +236,8 @@ class PaperPluginInstanceManager {
+                 javaPlugin.setEnabled(false);
+             } catch (Throwable ex) {
+                 this.server.getLogger().log(Level.SEVERE, "Error occurred while disabling " + pluginName, ex);
++            } finally {
++                io.papermc.paper.sugarcane.compat.LegacyCompat.close(plugin);
+             }
+ 
+             // Flush async appender before unloading, avoids issues when a log message with class context
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
+index 6369b13e1fcdbdb25dd9d6e4d3bffdedbee4f739..a8e820608c30eb3b0d180e2f7d5b2d95672e6e27 100644
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginProviderFactory.java
+@@ -25,7 +25,7 @@ class PaperPluginProviderFactory implements PluginTypeFactory<PaperPluginParent,
+     @Override
+     public PaperPluginParent build(JarFile file, PaperPluginMeta configuration, Path source) {
+         // Folia start - block plugins not marked as supported
+-        if (!configuration.isFoliaSupported()) {
++        if (!configuration.isFoliaSupported() && !io.papermc.paper.sugarcane.compat.LegacyProfiles.admit(file, configuration)) {
+             throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
+         }
+         // Folia end - block plugins not marked as supported
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
+index 58571a07c0cdc6c74ef46005c45ad4077046a9bf..4b9709383ea2b0c002185ad1af7f3936df510490 100644
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
+@@ -27,7 +27,7 @@ class SpigotPluginProviderFactory implements PluginTypeFactory<SpigotPluginProvi
+     @Override
+     public SpigotPluginProvider build(JarFile file, PluginDescriptionFile configuration, Path source) throws InvalidDescriptionException {
+         // Folia start - block plugins not marked as supported
+-        if (!configuration.isFoliaSupported()) {
++        if (!configuration.isFoliaSupported() && !io.papermc.paper.sugarcane.compat.LegacyProfiles.admit(file, configuration)) {
+             throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
+         }
+         // Folia end - block plugins not marked as supported
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 02a50e7d3ad415fd9bfd37f4bc624c6067cab9b1..f7054999388123ecd2741c64df4bad0266dc6ca4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -2774,6 +2774,8 @@ public final class CraftServer implements Server {
+ 
+     @Override
+     public long[] getTickTimes() {
++        long[] legacy = io.papermc.paper.sugarcane.compat.LegacyCompat.hudSamples();
++        if (legacy != null) return legacy;
+         final TickData.MSPTData reportData = this.getServer().getMSPTData5s();
+         return reportData == null ? new long[0] : reportData.rawData().clone();
+     }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+index 6ff7d59d096ad3a3adbc503377d1ac0e88803fa1..cea7c982b86fa6dab2c295e09f091c4ad679ba97 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+@@ -2340,6 +2340,7 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
+     @Override
+     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
+         StandardMessenger.validatePluginMessage(this.server.getMessenger(), source, channel, message);
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.routeMessage(this, source, channel, message)) return;
+         if (this.getHandle().connection == null) return;
+ 
+         if (this.channels().contains(channel)) {
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+index 8c6892ec60c1841cae45889da764cdd7d314d1f9..a7575afa6ee7c3869bfe180f95c0278b31ad4551 100644
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -224,6 +224,8 @@ public class CraftScheduler implements BukkitScheduler {
+         } else if (period < CraftTask.NO_REPEATING) {
+             period = CraftTask.NO_REPEATING;
+         }
++        BukkitTask bridged = io.papermc.paper.sugarcane.compat.LegacyCompat.schedule(plugin, runnable, delay, period);
++        if (bridged != null) return bridged;
+         return this.handle(new CraftTask(plugin, runnable, this.nextId(), period), delay);
+     }
+ 
+@@ -239,6 +241,7 @@ public class CraftScheduler implements BukkitScheduler {
+     }
+ 
+     public BukkitTask runTaskTimerAsynchronously(Plugin plugin, Object runnable, long delay, long period) {
++        io.papermc.paper.sugarcane.compat.LegacyCompat.unsupported(plugin, "async task");
+         CraftScheduler.validate(plugin, runnable);
+         if (delay < 0L) {
+             delay = 0;
+@@ -253,6 +256,7 @@ public class CraftScheduler implements BukkitScheduler {
+ 
+     @Override
+     public <T> Future<T> callSyncMethod(final Plugin plugin, final Callable<T> task) {
++        io.papermc.paper.sugarcane.compat.LegacyCompat.unsupported(plugin, "callSyncMethod");
+         CraftScheduler.validate(plugin, task);
+         final CraftFuture<T> future = new CraftFuture<T>(task, plugin, this.nextId());
+         this.handle(future, 0L);
+@@ -261,6 +265,7 @@ public class CraftScheduler implements BukkitScheduler {
+ 
+     @Override
+     public void cancelTask(final int taskId) {
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.cancelTask(taskId)) return;
+         if (taskId <= 0) {
+             return;
+         }
+@@ -311,6 +316,7 @@ public class CraftScheduler implements BukkitScheduler {
+     @Override
+     public void cancelTasks(final Plugin plugin) {
+         Preconditions.checkArgument(plugin != null, "Cannot cancel tasks of null plugin");
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.cancelTasks(plugin)) return;
+         // Paper start
+         if (!this.isAsyncScheduler) {
+             this.asyncScheduler.cancelTasks(plugin);
+@@ -355,6 +361,7 @@ public class CraftScheduler implements BukkitScheduler {
+ 
+     @Override
+     public boolean isCurrentlyRunning(final int taskId) {
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.running(taskId)) return true;
+         // Paper start
+         if (!this.isAsyncScheduler) {
+             if (this.asyncScheduler.isCurrentlyRunning(taskId)) {
+@@ -377,6 +384,7 @@ public class CraftScheduler implements BukkitScheduler {
+ 
+     @Override
+     public boolean isQueued(final int taskId) {
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.queued(taskId)) return true;
+         if (taskId <= 0) {
+             return false;
+         }
+@@ -444,6 +452,7 @@ public class CraftScheduler implements BukkitScheduler {
+             pending.addAll(this.asyncScheduler.getPendingTasks());
+         }
+         // Paper end
++        if (!this.isAsyncScheduler) io.papermc.paper.sugarcane.compat.LegacyCompat.pending(pending);
+         return pending;
+     }
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+index 6fc7298597e07f3fdf24ccd54dd755b83ccc5a7f..1ac6093d26e3a4d23c7e850d4781f05a25fdecde 100644
+--- a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+@@ -380,7 +380,7 @@ public final class CraftMagicNumbers implements UnsafeValues {
+         }
+ 
+         // Folia start - block plugins not marked as supported
+-        if (!descriptionFile.isFoliaSupported()) {
++        if (!descriptionFile.isFoliaSupported() && !io.papermc.paper.sugarcane.compat.LegacyProfiles.admitted(descriptionFile)) {
+             throw new InvalidPluginException("Plugin " + descriptionFile.getFullName() + " is not marked as supporting regionized multithreading");
+         }
+ 

@@ -7,10 +7,10 @@ Subject: [PATCH] Sugarcane - Shuffle eligible spawn chunks within the ticking
 Adapt Sugarcane 0027 / bf5930acd0. Keep Canvas chunk selection and use no shared world random. Guard hopper searches before touching an adjacent block.
 
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index b284aef3a28b5810ecc40660615ce44af8bd6e07..0edc2c1502aee89304e5548616034f47bf25e065 100644
+index 6571009944917cadd6958d97fb8075be59b2fba0..dfcc0c623b48b9253eb9919de29e85b7f8ff0b74 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -158,7 +158,6 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -159,7 +159,6 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      }
      // Paper end - rewrite chunk system
      // Paper start - chunk tick iteration optimisations
@@ -18,7 +18,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..0edc2c1502aee89304e5548616034f47
      private void iterateTickingChunksFaster() {
          final ServerLevel world = this.level;
          final int randomTickSpeed = world.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
-@@ -583,9 +582,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -582,9 +581,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
              // this.chunkMap.collectSpawningChunks(spawningChunks);
              // Canvas end - optimize collect spawning chunks
              // Paper start - chunk tick iteration optimisation
@@ -32,7 +32,7 @@ index b284aef3a28b5810ecc40660615ce44af8bd6e07..0edc2c1502aee89304e5548616034f47
              for (LevelChunk chunk : spawningChunks) {
                  this.tickSpawningChunk(chunk, spawningCategories, spawnCookie);
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-index 9ca168628c7f52dac026a0f228c3c03c480911fc..28fd96e4da1aba334a26b68ec6dac254b33c499c 100644
+index 3959c2b25c49f82a2ca62ffed49cecb97e14f852..ec5aa58c8856780b90fb01c1c2fe9105633a1c1a 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 @@ -705,6 +705,8 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen

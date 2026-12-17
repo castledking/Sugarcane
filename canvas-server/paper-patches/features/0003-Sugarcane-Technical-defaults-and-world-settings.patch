@@ -6,86 +6,121 @@ Subject: [PATCH] Sugarcane - Technical defaults and world settings
 Adapt Sugarcane 17d95bec94, 1b0d08ff2d, 02537ddda0 and adc12902df. Keep the Folia movement restriction. No global ticket timeout mutation or simulated Folia flag.
 
 diff --git a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
-index d8462fdb17248267720bbc2437007c975bee23e4..3a53849498549c8984380c1a332b4e4a1bad09cd 100644
+index bb0206a64866e131868b91e03c0bdb7983ce7bff..7f6b2608238c44adf581c7878264a5455d8247d7 100644
 --- a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
 +++ b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
-@@ -46,7 +46,7 @@ public class GlobalConfiguration extends ConfigurationPart {
-             "Note that this setting also affects chunk generations, since a chunk load is always first issued to test if a" +
-             "chunk is already generated. Set to -1 to disable this limit."
-         )
+@@ -98,7 +98,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+             The maximum rate at which chunks will load for any individual player. Note that this setting also affects
+             chunk generations, since a chunk load is always first issued to test if a chunk is already generated. Set to
+             -1 to disable this limit.""")
 -        public double playerMaxChunkLoadRate = 100.0;
 +        public double playerMaxChunkLoadRate = -1.0;
  
          @Comment("The maximum rate at which chunks will generate for any individual player. Set to -1 to disable this limit.")
          public double playerMaxChunkGenerateRate = -1.0;
-@@ -161,7 +161,7 @@ public class GlobalConfiguration extends ConfigurationPart {
-         public int tabSpamIncrement = 1;
-         public int tabSpamLimit = 500;
+@@ -302,7 +302,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+         @Comment("The number that the recipe spam counter increases by when a player presses a recipe.")
          public int recipeSpamIncrement = 1;
+         @Comment("The number that the recipe spam counter can reach until the server kicks the player for spam.")
 -        public int recipeSpamLimit = 20;
 +        public int recipeSpamLimit = 1000;
+         @Comment("Sets the threshold at which the server will consider incoming packets spam and ignore them.")
          public IntOr.Disabled incomingPacketThreshold = new IntOr.Disabled(OptionalInt.of(300));
-     }
  
-@@ -173,12 +173,12 @@ public class GlobalConfiguration extends ConfigurationPart {
-         @Comment("This setting controls the ability to enable dupes related to tripwires.")
-         public boolean skipTripwireHookPlacementValidation = false;
-         @Comment("This setting controls if players should be able to break bedrock, end portals and other intended to be permanent blocks.")
+@@ -335,9 +335,9 @@ public class GlobalConfiguration extends ConfigurationPart {
+         @Comment("""
+             Whether unbreakable blocks can be broken with Vanilla exploits. This includes bedrock, end portal frames, end
+             portal blocks, and more.""")
 -        public boolean allowPermanentBlockBreakExploits = false;
 +        public boolean allowPermanentBlockBreakExploits = true;
-         @Comment("This setting controls if player should be able to use TNT duplication, but this also allows duplicating carpet, rails and potentially other items")
+         @Comment("Whether to allow duplication of TNT, carpets, and rails. This does not control sand duplication.")
 -        public boolean allowPistonDuplication = false;
 +        public boolean allowPistonDuplication = true;
-         public boolean performUsernameValidation = true;
-         @Comment("This setting controls if players should be able to create headless pistons.")
+         @Comment("""
+             Whether the server should validate usernames. While this may allow users with special characters in their name
+             to join, it can also cause issues with commands and plugins.""")
+@@ -345,7 +345,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+         @Comment("""
+             Whether the server should allow the creation of headless pistons. These are often used to break permanent
+             blocks.""")
 -        public boolean allowHeadlessPistons = false;
 +        public boolean allowHeadlessPistons = true;
-         @Comment("This setting controls if the vanilla damage tick should be skipped if damage was blocked via a shield.")
-         public boolean skipVanillaDamageTickWhenShieldBlocked = false;
-         @Comment("This setting controls if equipment should be updated when handling certain player actions.")
-@@ -252,7 +252,7 @@ public class GlobalConfiguration extends ConfigurationPart {
-     public class PacketLimiter extends ConfigurationPart {
-         public Component kickMessage = Component.translatable("disconnect.exceeded_packet_rate", NamedTextColor.RED);
-         public PacketLimit allPackets = new PacketLimit(7.0, 500.0, PacketLimit.ViolateAction.KICK);
+         @Comment("""
+             Whether the server should skip damage ticks when entities are blocking damage via a shield. While Vanilla does
+             process a damage tick, this behavior was a long standing bug in Paper. Enabling this option means that the
+@@ -499,7 +499,7 @@ public class GlobalConfiguration extends ConfigurationPart {
+             Overrides `action`, `interval` and `max-packet-rate` for individual serverbound packets.
+             The identifiers of packets are listed on https://minecraft.wiki/w/Java_Edition_protocol/Packets.""")
+         @DocsCallout
 -        public Map<@WriteKeyBack Class<? extends Packet<?>>, PacketLimit> overrides = Map.of(ServerboundPlaceRecipePacket.class, new PacketLimit(4.0, 5.0, PacketLimit.ViolateAction.DROP));
 +        public Map<@WriteKeyBack Class<? extends Packet<?>>, PacketLimit> overrides = Map.of(ServerboundPlaceRecipePacket.class, new PacketLimit(4.0, 500.0, PacketLimit.ViolateAction.DROP));
  
          @ConfigSerializable
          public record PacketLimit(@Required double interval, @Required double maxPacketRate, ViolateAction action) {
 diff --git a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
-index 90e157cf1c0ae8d5dfe2549116dccb5e888f5488..178eae661f0590ee7a24c917c9fdaeb8fca445b2 100644
+index 4097410dccd851bf37e47bf869431ba2a069470b..fd39737a0db774f2817f9a4b893faa84f76b25f0 100644
 --- a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
 +++ b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
-@@ -178,7 +178,7 @@ public class WorldConfiguration extends ConfigurationPart {
-             public boolean filterBadTileEntityNbtFromFallingBlocks = true;
-             public List<NbtPathArgument.NbtPath> filteredEntityTagNbtPaths = NbtPathSerializer.fromString(List.of("Pos", "Motion", "sleeping_pos"));
-             public boolean disableMobSpawnerSpawnEggTransformation = false;
+@@ -331,7 +331,7 @@ public class WorldConfiguration extends ConfigurationPart {
+                 Determines whether the mob limit (`spawn-limits`) is counted per player or for the entire server. Enabling
+                 this setting results in roughly the same number of mobs, but with a more even distribution that prevents one
+                 player from using the entire mob cap and provides a more single-player like experience.""")
 -            public boolean perPlayerMobSpawns = true;
 +            public boolean perPlayerMobSpawns = false;
-             public boolean scanForLegacyEnderDragon = true;
-             @MergeMap
-             public Reference2IntMap<MobCategory> spawnLimits = Util.make(new Reference2IntOpenHashMap<>(NaturalSpawner.SPAWNING_CATEGORIES.length), map -> Arrays.stream(NaturalSpawner.SPAWNING_CATEGORIES).forEach(mobCategory -> map.put(mobCategory, -1)));
-@@ -523,7 +523,10 @@ public class WorldConfiguration extends ConfigurationPart {
-         public int minChunkUnloadCount = 50;
+             @Comment("""
+                 Determines if the server attempts to start the ender dragon fight. Setting this to `false` will make the ender
+                 dragon not spawn in the end, even with a new world.""")
+@@ -661,7 +661,7 @@ public class WorldConfiguration extends ConfigurationPart {
+             @Comment("""
+                 The activation range for miscellaneous entities, including dropped items. Outside of this range, items moving
+                 through water streams may appear to visually lag, rubber-band, or move backward.""")
+-            public int misc = 16;
++            public int misc = 128;
+             public int water = 16;
+             public int villagers = 32;
+             public int flyingMonsters = 32;
+@@ -1047,7 +1047,7 @@ public class WorldConfiguration extends ConfigurationPart {
+             through walls.""")
+         public boolean fixItemsMergingThroughWalls = false;
+         @Comment("The maximum number of primed TNT entities ticked per tick. Set to 0 or below to disable the limit.")
+-        public int maxTntPerTick = 100;
++        public int maxTntPerTick = 10000;
+         @Comment("Prevent enderpearls from storing the thrower when in an unloaded chunk.")
+         public boolean disableUnloadedChunkEnderpearlExploit = false;
+         @Comment("Instructs the server to keep Primed TNT entities from moving in flowing water.")
+@@ -1101,7 +1101,7 @@ public class WorldConfiguration extends ConfigurationPart {
+         @Comment("The number of items a hopper moves at a time, limited to the stack size.")
+         public int amount = 1;
+         @Comment("Whether hoppers may load chunks to pull from or push into containers across a chunk border.")
+-        public boolean canLoadChunks = false;
++        public boolean canLoadChunks = true;
+         @Comment("""
+             Completely disables the `InventoryMoveItemEvent` for hoppers. Dramatically improves hopper performance but
+             will break protection plugins and any others that depend on this event.""")
+@@ -1163,10 +1163,10 @@ public class WorldConfiguration extends ConfigurationPart {
          public double minChunkUnloadFraction = 0.05;
+         @Comment("Sets whether the server will prevent players from moving into unloaded chunks or not.")
          public boolean preventMovingIntoUnloadedChunks = false;
+-        @Comment("""
+-            Delays chunk unloads by the specified time. Formatted as a duration with a single unit e.g. `10h` or `25m`.
+-            Supports `d`, `h`, `m`, and `s`.""")
 -        public Duration delayChunkUnloadsBy = Duration.of("10s");
 +        @Comment("Retain simulation after a player leaves tick range. The default expires the ticking ticket on the next expiry pass.")
 +        public Duration delayChunkUnloadsBy = Duration.of("0s");
 +        @Comment("Retain non-ticking chunks after leaving view range. Independent of the simulation delay.")
 +        public Duration delayViewDistanceUnloadsBy = Duration.of("10s");
-         public Reference2IntMap<EntityType<?>> entityPerChunkSaveLimit = Util.make(new Reference2IntOpenHashMap<>(BuiltInRegistries.ENTITY_TYPE.size()), map -> {
-             map.defaultReturnValue(-1);
-             map.put(EntityTypes.EXPERIENCE_ORB, -1);
-@@ -538,7 +541,6 @@ public class WorldConfiguration extends ConfigurationPart {
-         @PostProcess
-         private void postProcess() {
+         @Comment("""
+             Limits the number of entities of each listed type that are saved and loaded per chunk. A value of -1 disables
+             the limit for that type.
+@@ -1186,7 +1186,6 @@ public class WorldConfiguration extends ConfigurationPart {
+         @SideEffect
+         private void apply() {
              this.preventMovingIntoUnloadedChunks = true; // Folia - region threading - force prevent moving into unloaded chunks
 -            FeatureHooks.setPlayerChunkUnloadDelay(this.delayChunkUnloadsBy.ticks());
          }
      }
  
-@@ -608,4 +610,57 @@ public class WorldConfiguration extends ConfigurationPart {
+@@ -1369,4 +1368,57 @@ public class WorldConfiguration extends ConfigurationPart {
          	HORIZONTAL_FIRST_OUTWARD, HORIZONTAL_FIRST_INWARD, VERTICAL_FIRST_OUTWARD, VERTICAL_FIRST_INWARD
          }
      }
@@ -143,37 +178,3 @@ index 90e157cf1c0ae8d5dfe2549116dccb5e888f5488..178eae661f0590ee7a24c917c9fdaeb8
 +        }
 +    }
  }
-diff --git a/src/main/java/org/spigotmc/SpigotWorldConfig.java b/src/main/java/org/spigotmc/SpigotWorldConfig.java
-index 03b415ddd95772dafcccd4dee24e26f8ff12b3ba..21f513fbc39cd585881a062bc288778b05941a71 100644
---- a/src/main/java/org/spigotmc/SpigotWorldConfig.java
-+++ b/src/main/java/org/spigotmc/SpigotWorldConfig.java
-@@ -200,7 +200,7 @@ public class SpigotWorldConfig {
-     public int animalActivationRange = 32;
-     public int monsterActivationRange = 32;
-     public int raiderActivationRange = 64;
--    public int miscActivationRange = 16;
-+    public int miscActivationRange = 128;
-     public int flyingMonsterActivationRange = 32;
-     public int waterActivationRange = 16;
-     public int villagerActivationRange = 32;
-@@ -284,7 +284,7 @@ public class SpigotWorldConfig {
-         }
-         this.hopperCheck = this.getInt("ticks-per.hopper-check", 1);
-         this.hopperAmount = this.getInt("hopper-amount", 1);
--        this.hopperCanLoadChunks = this.getBoolean("hopper-can-load-chunks", false);
-+        this.hopperCanLoadChunks = this.getBoolean("hopper-can-load-chunks", true);
-         this.log("Hopper Transfer: " + this.hopperTransfer + " Hopper Check: " + this.hopperCheck + " Hopper Amount: " + this.hopperAmount + " Hopper Can Load Chunks: " + this.hopperCanLoadChunks);
-     }
- 
-@@ -436,9 +436,9 @@ public class SpigotWorldConfig {
-     public int maxTntTicksPerTick;
-     private void maxTntPerTick() {
-         if (SpigotConfig.version < 7) {
--            this.set("max-tnt-per-tick", 100);
-+            this.set("max-tnt-per-tick", 10000);
-         }
--        this.maxTntTicksPerTick = this.getInt("max-tnt-per-tick", 100);
-+        this.maxTntTicksPerTick = this.getInt("max-tnt-per-tick", 10000);
-         this.log("Max TNT Explosions: " + this.maxTntTicksPerTick);
-     }
- 
