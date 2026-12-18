@@ -6,6 +6,7 @@ import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.block.BlockRedstoneEvent;
+import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.world.ChunkPopulateEvent;
@@ -90,6 +91,16 @@ public final class LegacyProbe extends JavaPlugin implements Listener {
             Bukkit.getPluginManager().callEvent(swap);
             check(swap.isCancelled() && this.dispatched, "WorldEditHotKey dispatch + cancellation");
             log("HOTKEY");
+            var menu = Bukkit.createInventory(null, 9);
+            var view = p.openInventory(menu);
+            check(view != null, "test view");
+            var manager = Bukkit.getPluginManager();
+            manager.callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER, 1,
+                ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY));
+            manager.callEvent(new InventoryDragEvent(view, null, new ItemStack(Material.WHEAT), false,
+                java.util.Map.of(0, new ItemStack(Material.WHEAT))));
+            manager.callEvent(new InventoryMoveItemEvent(menu, new ItemStack(Material.WHEAT), p.getInventory(), true));
+            p.closeInventory();
             var block = p.getLocation().getBlock().getRelative(1, 4, 1);
             block.setType(Material.STONE);
             Bukkit.getPluginManager().callEvent(new BlockRedstoneEvent(block, 0, 1));
@@ -140,6 +151,35 @@ public final class LegacyProbe extends JavaPlugin implements Listener {
             block.setType(Material.AIR);
             log("BLOCK");
         }, 6);
+    }
+
+    private void afterInventory(org.bukkit.entity.HumanEntity actor, String kind) {
+        if (!(actor instanceof Player player) || !player.getName().equals("Travel")) return;
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            check(Bukkit.isOwnedByCurrentRegion(player), kind + " player owner");
+            check(player.getLocation().getBlockX() == 4096, kind + " did not follow player");
+            log("INVENTORY " + kind);
+        }, 20L);
+    }
+
+    @EventHandler public void open(InventoryOpenEvent event) {
+        if (event.getInventory().getType() == InventoryType.CHEST) afterInventory(event.getPlayer(), "open");
+    }
+
+    @EventHandler public void click(InventoryClickEvent event) {
+        afterInventory(event.getWhoClicked(), "click");
+    }
+
+    @EventHandler public void drag(InventoryDragEvent event) {
+        afterInventory(event.getWhoClicked(), "drag");
+    }
+
+    @EventHandler public void close(InventoryCloseEvent event) {
+        if (event.getInventory().getType() == InventoryType.CHEST) afterInventory(event.getPlayer(), "close");
+    }
+
+    @EventHandler public void transfer(InventoryMoveItemEvent event) {
+        deny(() -> Bukkit.getScheduler().runTask(this, () -> log("FAIL ownerless inventory")), "missing owner");
     }
 
     @EventHandler public void chunk(ChunkPopulateEvent event) {

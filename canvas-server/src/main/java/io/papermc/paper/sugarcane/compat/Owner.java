@@ -5,9 +5,13 @@ import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockEvent;
 import org.bukkit.event.entity.EntityEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryInteractEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.world.ChunkEvent;
 import org.bukkit.plugin.Plugin;
@@ -22,6 +26,17 @@ sealed interface Owner {
         if (event.isAsynchronous()) return null;
         if (event instanceof PlayerEvent player) return new Following(player.getPlayer());
         if (event instanceof EntityEvent entity) return new Following(entity.getEntity());
+        // Schedule against the acting player. Containers and other viewers keep their own owners.
+        // Never infer a player from a holder or the viewers of an automated transfer.
+        if (event instanceof InventoryInteractEvent interaction && interaction.getWhoClicked() instanceof Player player) {
+            return new Following(player);
+        }
+        if (event instanceof InventoryOpenEvent open && open.getPlayer() instanceof Player player) {
+            return new Following(player);
+        }
+        if (event instanceof InventoryCloseEvent close && close.getPlayer() instanceof Player player) {
+            return new Following(player);
+        }
         if (event instanceof BlockEvent block) {
             var pos = block.getBlock();
             return new At(pos.getWorld(), pos.getX() >> 4, pos.getZ() >> 4);

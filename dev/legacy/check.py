@@ -132,7 +132,10 @@ class Check(Run):
         stay = await self.player("Stay")
         travel = await self.player("Travel")
         for marker in ("HOTKEY", "COMMAND", "BLOCK", "CHUNK", "ARRIVED 4096", "DENIED foreign callback",
-                       "DENIED async task", "DENIED callSyncMethod"):
+                       "DENIED async task", "DENIED callSyncMethod", "DENIED missing owner"):
+            await self.seen(marker)
+        inventory = ("INVENTORY open", "INVENTORY click", "INVENTORY drag", "INVENTORY close")
+        for marker in inventory:
             await self.seen(marker)
         await asyncio.sleep(3.3)
         require(any(abs(x - 4096.5) < 0.1 and abs(z - 4096.5) < 0.1 for x, y, z in travel.positions),
@@ -152,6 +155,8 @@ class Check(Run):
         await asyncio.sleep(1.4)
         require(counts == [len(c.payloads) for c in (stay, travel)], "HUD continued sending after disable")
         require(self.events.count("ROTATED") == 1, "repeating consumer did not self-cancel")
+        for marker in inventory:
+            require(self.events.count(marker) == 1, "repeated " + marker)
 
 
 if __name__ == "__main__":
