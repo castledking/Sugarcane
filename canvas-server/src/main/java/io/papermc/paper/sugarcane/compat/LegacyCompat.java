@@ -146,18 +146,37 @@ public final class LegacyCompat {
         }
         boolean correction = session.profile == Profile.MACE && frame.owner instanceof Owner.Following
             && frame.task == null && delay == 1 && period < 0;
-        if (session.profile != Profile.OWNER_TIMERS && session.profile != Profile.TPS_HUD && !correction) {
+        if (session.profile != Profile.OWNER_TIMERS && session.profile != Profile.OWNER_AND_ASYNC
+            && session.profile != Profile.TPS_HUD && !correction) {
             throw denied(session, "schedule", frame.owner, "profile does not permit timers");
         }
+        return submit(session, frame.owner, callback, Math.max(1, delay), period);
+    }
+
+    public static BukkitTask scheduleAsync(Plugin plugin, Object callback, long delay, long period) {
+        Session session = session(plugin);
+        if (session == null) return null;
+        if (session.profile != Profile.OWNER_AND_ASYNC) {
+            throw denied(session, "async task", null, "outside the supported timer API");
+        }
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        if (frame == null || frame.session != session
+            || plugin.getClass().getClassLoader() != callback.getClass().getClassLoader()) {
+            throw denied(session, "async task", null, "missing plugin context or foreign callback");
+        }
+        return submit(session, Owner.Async.INSTANCE, callback, delay, period);
+    }
+
+    private static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
         LegacyTask task;
         synchronized (session) {
-            if (!session.live()) throw denied(session, "schedule", frame.owner, "plugin disabled");
+            if (!session.live()) throw denied(session, "schedule", owner, "plugin disabled");
             do {
                 int id = IDS.updateAndGet(old -> old == Integer.MAX_VALUE ? ID_BASE + 1 : old + 1);
-                task = new LegacyTask(id, session, frame.owner, callback, period);
+                task = new LegacyTask(id, session, owner, callback, period);
             } while (TASKS.putIfAbsent(task.getTaskId(), task) != null);
         }
-        task.submit(Math.max(1, delay));
+        task.submit(delay);
         return task;
     }
 

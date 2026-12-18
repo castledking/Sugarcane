@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 /** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
 public final class LegacyProfiles {
-    enum Profile { OWNER_TIMERS, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
+    enum Profile { OWNER_TIMERS, OWNER_AND_ASYNC, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
 
     private record Reviewed(Profile profile, String fingerprint) {}
 
@@ -113,6 +113,9 @@ public final class LegacyProfiles {
         } else if (builtin == null && meta instanceof PluginDescriptionFile
             && setting.matches("owner-timers:[0-9a-f]{64}")) {
             rule = new Reviewed(Profile.OWNER_TIMERS, setting.substring("owner-timers:".length()));
+        } else if (builtin == null && meta instanceof PluginDescriptionFile
+            && setting.matches("owner-and-async:[0-9a-f]{64}")) {
+            rule = new Reviewed(Profile.OWNER_AND_ASYNC, setting.substring("owner-and-async:".length()));
         } else {
             LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
             return false;

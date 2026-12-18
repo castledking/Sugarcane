@@ -50,6 +50,9 @@ class Client:
         self.closed = True
         self.writer.close()
 
+    def observe_play(self, pid, data):
+        """Hook for command tests that inspect the messages received by this player."""
+
     async def read(self):
         try:
             while not self.closed:
@@ -62,6 +65,8 @@ class Client:
                 if not 0 < n <= 2 ** 24:
                     raise ValueError("bad packet length")
                 pid, data = take(await self.reader.readexactly(n))
+                if self.state == "play":
+                    self.observe_play(pid, data)
                 if self.state == "login":
                     if pid != 2:
                         raise ValueError(("login", pid, data[:150]))

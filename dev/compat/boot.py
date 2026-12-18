@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Two-boot compatibility evidence. Fresh worlds, no player data, network or installed overrides."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+from zipfile import ZipFile
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"region-tests"))
+from run import PROPERTIES, digest, configure_workers
+
+MC = {
+    "26.3": "d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64",
+    "26.4": "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d",
+}
+# Only the fresh test world is writable. Do not inherit credentials or proxy settings.
+BOX = """bwrap --unshare-all --die-with-parent --new-session --clearenv
+--ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin
+--proc /proc --dev /dev --tmpfs /tmp --setenv PATH /usr/lib/jvm/java-25-openjdk/bin:/usr/bin
+--setenv LANG C.UTF-8 --setenv HOME /lab/home --ro-bind /etc/java25-openjdk /etc/java25-openjdk
+--ro-bind /etc/ca-certificates /etc/ca-certificates --ro-bind /etc/fonts /etc/fonts
+--ro-bind /etc/hosts /etc/hosts --ro-bind /etc/ssl/certs /etc/ssl/certs --bind""".split()
+JAVA = """java -XX:ActiveProcessorCount=6 -Xms512M -Xmx2800M -Duser.home=/lab/home
+-Djava.awt.headless=true -Dterminal.ansi=false -Dterminal.jline=false -jar server.jar nogui""".split()
+
+
+def describe(path):
+    with ZipFile(path) as jar:
+        kind = next((name for name in ("paper-plugin.yml","plugin.yml") if name in jar.namelist()),None)
+        if not kind or jar.getinfo(kind).file_size>1_000_000:
+            raise ValueError("Expected a Paper/Bukkit descriptor for "+path.name)
+        meta=yaml.safe_load(jar.read(kind))
+        if not re.fullmatch(r"[A-Za-z0-9_ .-]+",str(meta["name"])):
+            raise ValueError("Unexpected plugin name")
+        return {"name":str(meta["name"]), "version":str(meta["version"]), "descriptor":kind,
+                "sha256":digest(path), "declares_folia":meta.get("folia-supported") is True,
+                "eligible":kind=="plugin.yml" and not any(key in meta for key in
+                      ("folia-supported","libraries","paper-plugin-loader"))}
+
+
+def assess(text,meta):
+    name=re.escape(meta["name"])
+    run,_,stop=text.partition("Stopping server")
+    enabled=bool(re.search(r"\] Enabling "+name+r"(?: v|$)",run,re.M|re.I))
+    disabled=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",run,re.M|re.I))
+    stopped=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",stop,re.M|re.I))
+    rejected=bool(re.search(r"Could not load plugin '"+name+r" v[^']+' as it is not marked as supporting Folia",run,re.I))
+    failed=bool(re.search(r"Error occurred while (?:loading|enabling|disabling) "+name+r"(?: v| )",text,re.I))
+    faults=bool(re.search(r"(?:Could not pass event .* to "+name+r" v|Plugin "+name+
+                          r" v\S+ generated an exception|Task .*? for "+name+r" v\S+ generated an exception)",text,re.I))
+    errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"\]",text,re.I))
+    denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))
+    missing=bool(re.search(r"Unknown/missing dependency plugins: .* to run '"+name+r"'",text,re.I))
+    if rejected:
+        status="rejected-folia"
+    elif missing and not enabled:
+        status="missing-dependency"
+    elif disabled or failed:
+        status="failed-or-disabled"
+    elif enabled and stopped:
+        status="started-with-errors" if errors or faults or denied else "started"
+    else:
+        status="unconfirmed"
+    return dict(status=status,enable_attempt=enabled,early_disable=disabled,disabled_at_stop=stopped,
+                lifecycle_error=failed,plugin_errors=errors,event_or_task_error=faults,owner_denied=denied)
+
+
+def boot(root,phase,jars,delay,players=False):
+    log=root.parent/(phase+".log")
+    cmd=BOX+[root,"/lab","--chdir","/lab"]+JAVA
+    if players:
+        here=Path(__file__).resolve().parent
+        cmd=BOX+[root,"/lab","--chdir","/lab",
+                 "--ro-bind",here/"stock_players.py","/test/stock_players.py",
+                 "--ro-bind",here.parent/"region-tests/client.py","/test/client.py",
+                 "python3","-Bu","/test/stock_players.py",phase]+JAVA
+    with log.open("xb") as stream, subprocess.Popen(cmd,cwd=root,stdin=subprocess.PIPE,
+           stdout=stream,stderr=subprocess.STDOUT) as proc:
+        try:
+            limit=time.monotonic()+200
+            if players:
+                proc.wait(timeout=260)
+            while proc.poll() is None and time.monotonic()<limit:
+                if b')! For help, type "help"' in log.read_bytes():
+                    time.sleep(delay)
+                    break
+                time.sleep(.5)
+            if proc.poll() is None:
+                proc.stdin.write(b"plugins\n")
+                proc.stdin.flush()
+                time.sleep(1)
+                proc.stdin.write(b"stop\n")
+                proc.stdin.flush()
+                proc.wait(timeout=100)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    text=log.read_text(errors="replace")
+    match=re.search(r"\[TickRegionScheduler\] Initialized \S+ scheduler entry with (\d+) target thread",text)
+    return dict(exit=proc.returncode,ready=')! For help, type "help"' in text,
+                stopped="Stopping server" in text,workers=int(match[1]) if match else None,
+                unsafe_diagnostics=sum(text.count(msg) for msg in ("Thread failed main thread check",
+                   "Unsupported in region threading","Cannot read world asynchronously","Cannot modify server settings off of the global region")),
+                jar_results={j["name"]:assess(text,j) for j in jars})
+
+
+def main(a):
+    mc=digest(a.mojang)
+    version=next(k for k,v in MC.items() if v==mc)
+    with ZipFile(a.server) as jar:
+        if jar.read("META-INF/download-context").decode().split()[0]!=mc:
+            raise ValueError("Mojang jar differs from the server pin")
+    if "eula=true" not in a.eula.read_text().splitlines():
+        raise ValueError("Need an accepted EULA file")
+    jars=[describe(path) for path in a.jars]
+    if len({row["name"].lower() for row in jars})!=len(jars):
+        raise ValueError("Run conflicting plugins in separate tests")
+    a.out.mkdir(mode=0o700,parents=True,exist_ok=False)
+    root=a.out/"world-copy"
+    root.mkdir()
+    for directory in ("cache","plugins","home"):
+        (root/directory).mkdir()
+    configure_workers(root)
+    if a.profiles:
+        if not a.region:
+            raise ValueError("Only the region build accepts a compatibility profile")
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"legacy"))
+        from fingerprint import fingerprint
+        rules=a.profiles.read_text().splitlines()
+        pins={row["name"]:p for row,p in zip(jars,a.jars) if row["eligible"]}
+        selected=set()
+        for rule in rules:
+            name,_,value=rule.partition("=")
+            mode,_,pin=value.partition(":")
+            if (name in selected or name not in pins or mode not in ("owner-timers","owner-and-async")
+                    or pin!=fingerprint(pins[name])):
+                raise ValueError("Profile must uniquely pin an eligible Bukkit jar in this run")
+            selected.add(name)
+        if not selected:
+            raise ValueError("Profile must pin a Bukkit jar in this run")
+        (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
+    players=getattr(a,"players",False)
+    props=PROPERTIES.replace("server-port=0","server-port=25566")
+    if players:
+        if version!="26.4": raise ValueError("Loopback clients require protocol 778")
+        from client import java_uuid
+        (root/"whitelist.json").write_text(json.dumps([
+            {"name":name,"uuid":str(java_uuid(("OfflinePlayer:"+name).encode()))}
+            for name in ("FieldTest","RidgeTest")]))
+        props=props.replace("online-mode=true","online-mode=false")
+        props+="network-compression-threshold=-1\nenforce-secure-profile=false\nwhite-list=true\nrate-limit=0\n"
+    (root/"server.properties").write_text(props)
+    shutil.copyfile(a.server,root/"server.jar")
+    shutil.copyfile(a.mojang,root/"cache"/f"mojang_{version}.jar")
+    shutil.copyfile(a.eula,root/"eula.txt")
+    for path,row in zip(a.jars,jars):
+        dest=root/"plugins"/path.name
+        if dest.exists(): raise ValueError("Duplicate filename")
+        shutil.copyfile(path,dest)
+        if digest(dest)!=row["sha256"]: raise ValueError("Jar changed")
+    result=dict(minecraft=version,java=25,network="isolated",plugins=jars,server=digest(a.server),
+                profiles=rules if a.profiles else [],players=2 if players else 0,post_start_seconds=None if players else a.delay)
+    for phase in ("first","restart"):
+        if any(digest(root/"plugins"/p.name)!=j["sha256"] for p,j in zip(a.jars,jars)):
+            raise RuntimeError("Input changed before restart")
+        run=boot(root,phase,jars,a.delay,players)
+        result[phase]=run
+        (a.out/"result.json").write_text(json.dumps(result,indent=2)+"\n")
+        print(phase,run["ready"],run["exit"],run["workers"],{n:r["status"] for n,r in run["jar_results"].items()},flush=True)
+        if not run["ready"] or run["exit"] or not run["stopped"]:
+            raise RuntimeError("Incomplete boot")
+        if a.region and run["workers"]!=4:
+            raise RuntimeError("Expected four region workers")
+
+
+if __name__=="__main__":
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description=__doc__)
+    for name in ("server","mojang","eula","out"):
+        parser.add_argument(name,type=lambda s:Path(s).resolve())
+    parser.add_argument("--region",action="store_true")
+    parser.add_argument("--players",action="store_true",help="Run the 26.4 stock EssentialsX and GP player scenario")
+    parser.add_argument("--profiles",type=Path,help="Explicit jar fingerprints for a separate opt-in experiment")
+    parser.add_argument("--delay",type=int,default=6)
+    parser.add_argument("jars",type=lambda s:Path(s).resolve(),nargs="+")
+    main(parser.parse_args())

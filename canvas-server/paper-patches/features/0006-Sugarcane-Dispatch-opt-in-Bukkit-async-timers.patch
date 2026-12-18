@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 21:51:25 -0800
+Subject: [PATCH] Sugarcane - Dispatch opt-in Bukkit async timers
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+index a7575afa6ee7c3869bfe180f95c0278b31ad4551..4032058e19e68bac3fd7e1b6d94fc79ea284f8ff 100644
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -243,3 +243,2 @@ public class CraftScheduler implements BukkitScheduler {
+     public BukkitTask runTaskTimerAsynchronously(Plugin plugin, Object runnable, long delay, long period) {
+-        io.papermc.paper.sugarcane.compat.LegacyCompat.unsupported(plugin, "async task");
+         CraftScheduler.validate(plugin, runnable);
+@@ -253,2 +252,4 @@ public class CraftScheduler implements BukkitScheduler {
+         }
++        BukkitTask bridged = io.papermc.paper.sugarcane.compat.LegacyCompat.scheduleAsync(plugin, runnable, delay, period);
++        if (bridged != null) return bridged;
+         return this.handle(new CraftAsyncTask(this.asyncScheduler.runners, plugin, runnable, this.nextId(), period), delay); // Paper

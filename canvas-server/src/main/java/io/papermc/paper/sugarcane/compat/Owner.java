@@ -1,6 +1,7 @@
 package io.papermc.paper.sugarcane.compat;
 
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
@@ -46,6 +47,25 @@ sealed interface Owner {
             return new At(chunk.getWorld(), chunk.getX(), chunk.getZ());
         }
         return null;
+    }
+
+    // A scheduling target only. Never expose it as a synchronous ownership address.
+    enum Async implements Owner {
+        INSTANCE;
+
+        @Override public boolean current() { return !Bukkit.isPrimaryThread() && !Bukkit.isGlobalTickThread(); }
+        @Override public String toString() { return "async"; }
+
+        @Override
+        public ScheduledTask submit(Plugin plugin, Consumer<ScheduledTask> work, Runnable retired, long delay, long period) {
+            var scheduler = Bukkit.getAsyncScheduler();
+            long millis = Math.multiplyExact(delay, 50L);
+            if (period > 0) {
+                return scheduler.runAtFixedRate(plugin, work, millis, Math.multiplyExact(period, 50L), TimeUnit.MILLISECONDS);
+            }
+            return millis == 0 ? scheduler.runNow(plugin, work)
+                : scheduler.runDelayed(plugin, work, millis, TimeUnit.MILLISECONDS);
+        }
     }
 
     enum Global implements Owner {
