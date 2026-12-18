@@ -2,11 +2,14 @@ package lab;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.Bukkit;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 /** Installed only in disposable worlds. The observer is a different, native plugin. */
-public final class AsyncProbe extends JavaPlugin {
+public final class AsyncProbe extends JavaPlugin implements Listener {
     private final AtomicInteger pulses = new AtomicInteger();
     private void check(boolean ok,String reason) {
         if (!ok) {
@@ -28,6 +31,15 @@ public final class AsyncProbe extends JavaPlugin {
         check(task.getOwner()==this && Bukkit.getScheduler().isCurrentlyRunning(task.getTaskId()),"task owner");
         check(isEnabled(),"disabled callback");
     }
+    @EventHandler public void disabling(PluginDisableEvent event) {
+        if (event.getPlugin() != this) return;
+        // Async timers run on wall time even while the global region is still starting.
+        // Arm the check while the plugin is enabled, immediately before scheduler cleanup.
+        var scheduler = Bukkit.getScheduler();
+        var pending = scheduler.runTaskLaterAsynchronously(this, () -> check(false, "survived disable"), 20);
+        check(isEnabled() && scheduler.isQueued(pending.getTaskId()), "missing task before disable");
+        getLogger().info("PROBE armed " + getName());
+    }
     @Override public void onEnable() {
         var scheduler = Bukkit.getScheduler();
         boolean nativePlugin = getName().startsWith("Native");
@@ -42,6 +54,9 @@ public final class AsyncProbe extends JavaPlugin {
             }
             return;
         }
+        if (getName().equals("AsyncProbe") || getName().equals("NativeAsync")) {
+            Bukkit.getPluginManager().registerEvents(this, this);
+        }
         if (nativePlugin) {
             denied(() -> scheduler.runTask(this, () -> {}),"schedule");
             scheduler.runTaskAsynchronously(this, task -> {
@@ -52,7 +67,6 @@ public final class AsyncProbe extends JavaPlugin {
                     getLogger().info("PROBE native async only");
                 }, 2);
             });
-            scheduler.runTaskLaterAsynchronously(this, () -> check(false,"native leak"), 50);
             return;
         }
         if (getName().equals("TimerProbe")) {
@@ -84,7 +98,6 @@ public final class AsyncProbe extends JavaPlugin {
                 getLogger().info("PROBE repeat cancelled");
             }
         }, 0, 1);
-        scheduler.runTaskLaterAsynchronously(this, () -> check(false,"survived disable"), 65);
         scheduler.runTaskLater(this, task -> {
             check(task.isSync() && Bukkit.isGlobalTickThread(),"lost original global owner");
             getLogger().info("PROBE synchronous owner preserved");

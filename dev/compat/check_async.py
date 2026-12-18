@@ -71,9 +71,12 @@ def check(a, chat=False):
         log=(a.out/(phase+".log")).read_text()
         for mark in ("old profile denied","immediate and owner boundaries","nested","repeat cancelled",
                      "synchronous owner preserved","foreign denied","disable cleanup",
-                     "native unchanged","native async only"):
+                     "native unchanged","native async only","armed AsyncProbe","armed NativeAsync"):
             if log.count("PROBE "+mark)!=1: raise AssertionError(mark)
-        if any(k in log for k in ("PROBE FAIL","generated an exception","Error occurred while","AssertionError")):
+        for name in ("AsyncProbe","NativeAsync"):
+            if not log.index("Disabling "+name+" v1") < log.index("PROBE armed "+name) < log.index("PROBE disable cleanup"):
+                raise AssertionError("Wrong disable order for "+name)
+        if any(k in log for k in ("PROBE FAIL","Could not pass event","generated an exception","Error occurred while","AssertionError")):
             raise AssertionError("probe failure")
     print("PASS asynchronous timer, cancellation and lifecycle checks")
     a.out=work/"chat"
