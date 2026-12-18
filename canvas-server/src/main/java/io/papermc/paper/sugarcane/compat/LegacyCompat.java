@@ -88,6 +88,10 @@ public final class LegacyCompat {
     }
 
     public static void event(RegisteredListener listener, Event event) throws EventException {
+        if (!TeleportMaterials.dispatch(listener, event)) deliver(listener, event);
+    }
+
+    static void deliver(RegisteredListener listener, Event event) throws EventException {
         Session session = session(listener.getPlugin());
         if (session == null) {
             listener.callEvent(event);

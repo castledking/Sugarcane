@@ -49,6 +49,21 @@ With `bridge.player-teleport-veto=true` in the same properties file, a Bukkit AP
 
 This opt-in changes listener behavior server-wide. Review **all** installed teleport listeners, including native plugins that already handle Canvas events. A listener can use the source player and destination coordinates. It cannot synchronously read destination blocks on a remote owner. No support for arbitrary event replay, portals, respawns or non-player teleports is implied. The flag defaults to off.
 
+### Destination materials for a reviewed listener
+
+This experimental option is off by default. Use it only after reviewing the listener and testing the exact build. It applies to a Folia-declaring Bukkit plugin with no external libraries in its descriptor. Strict admission, scheduler settings and anti-cheat settings stay in force. Obtain the ordered entry digest with `python3 dev/legacy/fingerprint.py plugin.jar`. Combine these settings in `config/sugarcane-legacy.properties`, replacing the example name and digest.
+
+```properties
+bridge.player-teleport-veto=true
+bridge.teleport-materials.ExamplePlugin=<64 lowercase hexadecimal digits>
+```
+
+When a matching listener is enabled, a player API transfer to a different region can asynchronously load or generate up to four destination chunks **before** Canvas or Bukkit listeners veto the transfer. The destination region must own the complete area. It copies 36 materials, one block in each horizontal direction, from one below the target through two above. Temporary chunk tickets last through sampling, including failure or timeout. No region waits for another. The source player scheduler rechecks the player, world and reader set before starting the normal Canvas path. Competing requests during preparation, a changed target block, an expired observation or a failed pinned listener can deny the transfer. Check the returned future.
+
+Only direct `Block.getType()` calls from the pinned plugin's class loader inside that veto listener can read the copied materials. Other listeners including nested events, block data, inventory access, unrelated coordinates and writes still take the normal checked paths. The observation is historical and cannot guarantee a safe landing or detect a later block change. It expires after one second, and the load and copy have a ten-second timeout. No observation is cached across events. A mismatched digest leaves native admission unchanged and logs that the option was denied. Use `-Dsugarcane.traceTeleportMaterials=true` in an isolated test to count reads. These logs describe listener dispatch. Verify the final destination separately.
+
+Run the [transfer tests](../compat/README.md#teleport-material-tests) before considering an opt-in. There is no bundled production pin.
+
 ## Execution model
 
 - Native Bukkit plugins keep their normal Folia event and command dispatch. An exact, optional [async-only profile](../compat/README.md#scheduler-profile) enables asynchronous Bukkit tasks in a tracked plugin callback. It never infers an owner for synchronous timers. It confers no region access, no shared-state protection and no permission to submit from arbitrary background threads. The owner of any game state must still handle the work.

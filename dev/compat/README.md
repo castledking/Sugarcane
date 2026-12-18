@@ -67,3 +67,16 @@ done
 ```
 
 The generic two-boot test on defaults reached shutdown twice per server but final backup failed every time with no repository URL. With a disposable file URL, both servers committed a synthetic configuration manually and on shutdown twice each. The first tag restored to a separate folder, the active file stayed unchanged and the sample password was masked. Reload and doctor ran on both starts. The `offline` case disables auto-push. The `push` case supplies a dummy token for the local file remote. The `missing` case expects the local commits to succeed and push to fail with the remote still empty. The checks do not cover GitHub, online authentication, player actions, update checks or network coordination.
+
+## Teleport material tests
+
+Use Java 25 and fresh output directories. The [snapshot option](../legacy/README.md#destination-materials-for-a-reviewed-listener) uses the digest of the exact native listener. The first command compiles two small native plugins and runs a synthetic visitor on a disposable flat world twice. Its error log **intentionally** includes one failing pinned event and refused remote actions. The harness checks the outcome of each rejection, a changed destination block, player retirement and actual client arrival.
+
+```sh
+python3 -B dev/compat/check_teleport.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/transfer"
+for mode in off mismatch on; do
+    python3 -B dev/compat/check_reader.py "$mode" "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/reader-$mode" "$PLUGIN" "$DEPENDENCY"
+done
+```
+
+The second command tests one supplied native Bukkit listener with optional dependencies in isolated copies. The `off` and `mismatch` runs are negative controls. Inspect `first.transfer` and `restart.transfer` in each `run/result.json`. Require client and server arrival, the intended listener enabled, positive material reads and zero ownership or listener errors before crediting that listener path. A zero-read transfer does not exercise the snapshot. The script records failures without relaxing any server checks. It does not certify unrelated plugin features.

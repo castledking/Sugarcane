@@ -42,7 +42,35 @@ public final class LegacyProfiles {
     // Both supported descriptor types use identity equality. Failed discovery must not retain a loader.
     private static final Map<PluginMeta, Profile> ADMITTED = Collections.synchronizedMap(new WeakHashMap<>());
 
+    // Native plugins opt into a read-only teleport view independently of the task scheduler.
+    private static final Map<PluginMeta, Boolean> TELEPORT_READERS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final String TELEPORT_PREFIX = "bridge.teleport-materials.";
+
     private LegacyProfiles() {}
+
+    static boolean hasTeleportReaders() {
+        return !TELEPORT_READERS.isEmpty();
+    }
+
+    static boolean teleportReader(final PluginMeta meta) {
+        return TELEPORT_READERS.containsKey(meta);
+    }
+
+    private static void checkTeleportPin(final JarFile file, final PluginDescriptionFile meta) {
+        final String pin = CONFIG.getProperty(TELEPORT_PREFIX + meta.getName());
+        if (pin == null) return;
+        try {
+            if (playerTeleportVeto() && meta.getLibraries().isEmpty() && pin.trim().matches("[0-9a-f]{64}")
+                    && pin.trim().equals(fingerprint(file))) {
+                TELEPORT_READERS.put(meta, Boolean.TRUE);
+                LOGGER.info("Enabled destination material snapshots for {}", meta.getDisplayName());
+                return;
+            }
+        } catch (IOException | SecurityException ex) {
+            LOGGER.warn("Cannot verify teleport reader {}", meta.getName(), ex);
+        }
+        LOGGER.warn("Denied destination snapshot profile for {}. Check veto option, dependencies and exact jar pin.", meta.getName());
+    }
 
     static boolean playerTeleportVeto() {
         return "true".equals(CONFIG.getProperty("bridge.player-teleport-veto", "").trim());
@@ -105,6 +133,7 @@ public final class LegacyProfiles {
     /** Native Bukkit plugins keep their normal admission, even if an optional async pin is stale. */
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
+        checkTeleportPin(file, meta);
         if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
             admit(file, meta);
         }

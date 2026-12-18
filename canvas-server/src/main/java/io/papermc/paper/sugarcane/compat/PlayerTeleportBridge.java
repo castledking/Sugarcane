@@ -29,7 +29,7 @@ public final class PlayerTeleportBridge {
             return false;
         }
         PlayerTeleportEvent veto = new PlayerTeleportEvent(player, player.getLocation(), proposed.clone(), canvas.getCause());
-        if (!veto.callEvent()) return false;
+        if (!TeleportMaterials.call(veto)) return false;
         // A new destination has not passed the native listeners. Never send it without their approval.
         if (!proposed.equals(veto.getTo()) || !proposed.equals(canvas.getTo())) {
             LOGGER.warn("Denied redirected PlayerTeleportEvent for {}. Cancel and request a separate teleportAsync on the player owner.",

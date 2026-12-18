@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 18 Dec 2026 04:18:24 -0800
+Subject: [PATCH] Sugarcane - Read scoped teleport material snapshots
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+index 05462623010056ad4bc04800b67768ca9a6fe7dd..816822c870a7c7c41e065240e0912b78107441c8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+@@ -221,6 +221,9 @@ public class CraftBlock implements Block {
+ 
+     @Override
+     public Material getType() {
++        // Sugarcane - a pinned veto listener can read a value already copied by the destination owner.
++        final Material captured = io.papermc.paper.sugarcane.compat.TeleportMaterials.lookup(this.level, this.position);
++        if (captured != null) return captured;
+         return this.getBlockState().getBukkitMaterial();
+     }
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+index b2401c5bae7e5efdbad6935aae7286249543db2f..2f6e36e4973def2dd11ae7875fb0100780e9fac7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -1244,20 +1244,25 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+             );
+         // Canvas end - region threading
+ 
++        // Sugarcane - only install Canvas transfer state after the optional owner round trip.
++        final java.util.function.Consumer<Entity> begin = current -> {
++            setPluginTransferState(transferState);
++            run.accept(current);
++        };
++        final java.util.function.Consumer<Entity> prepare = current -> {
++            if (!io.papermc.paper.sugarcane.compat.TeleportMaterials.defer(this, current, locationClone, ret, begin)) {
++                begin.accept(current);
++            }
++        };
+         if (org.bukkit.Bukkit.isOwnedByCurrentRegion(this)) {
+-            setPluginTransferState(transferState); // Canvas - region threading
+-            run.accept(this.getHandle());
++            prepare.accept(this.getHandle());
+             return ret;
+         }
+ 
+         final boolean scheduled = this.taskScheduler.schedule(
+             // success
+             // Canvas start - region threading
+-            (newEntity) -> {
+-                // set the transfer state first, then teleport
+-                setPluginTransferState(transferState);
+-                run.accept(newEntity);
+-            },
++            prepare, // Sugarcane - same preflight after a scheduled handoff
+             // Canvas end - region threading
+             // retired
+             (_) -> ret.complete(Boolean.FALSE),
