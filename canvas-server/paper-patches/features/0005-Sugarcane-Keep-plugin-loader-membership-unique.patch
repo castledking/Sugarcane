@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 17 Dec 2026 17:09:52 -0800
+Subject: [PATCH] Sugarcane - Keep plugin loader membership unique
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/PaperPluginClassLoaderStorage.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/PaperPluginClassLoaderStorage.java
+index e6fcdeb96356ff4713627b1458ac8bbfad1866b1..a68effd872638e8c78b092173587c923671ec86b 100644
+--- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/PaperPluginClassLoaderStorage.java
++++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/PaperPluginClassLoaderStorage.java
+@@ -44,7 +44,8 @@ public final class PaperPluginClassLoaderStorage implements PaperClassLoaderStor
+             }
+         }
+ 
+-        return this.registerGroup(classLoader, new StaticPluginClassLoaderGroup(allowedLoaders, access, classLoader));
++        // Sugarcane - regional lookups can iterate while a plugin leaves this group.
++        return this.registerGroup(classLoader, new StaticPluginClassLoaderGroup(new CopyOnWriteArrayList<>(allowedLoaders), access, classLoader));
+     }
+ 
+     private PluginClassLoaderGroup registerGroup(ConfiguredPluginClassLoader classLoader, PluginClassLoaderGroup group) {
+@@ -55,9 +56,14 @@ public final class PaperPluginClassLoaderStorage implements PaperClassLoaderStor
+             }
+         }
+ 
+-        group = new LockingClassLoaderGroup(group);
+-        this.groups.add(group);
+-        return group;
++        // Sugarcane start - open plugins have independent lookup locks over the same global list.
++        // Registering each wrapper as a writer duplicates every later loader in dependency snapshots.
++        PluginClassLoaderGroup lockingGroup = new LockingClassLoaderGroup(group);
++        if (group != this.globalGroup) {
++            this.groups.add(lockingGroup);
++        }
++        return lockingGroup;
++        // Sugarcane end
+     }
+ 
+     @Override

@@ -2,6 +2,19 @@
 
 The default is strict Folia admission. A green plugin list only describes plugins that made it through discovery. Inspect the startup log for rejected plugins and test real gameplay before updating a server.
 
+## Plugin loader lifetime
+
+An open Paper plugin shares the global provider list. Registering its locking wrapper as another writer to that list allowed later dependencies to appear multiple times. A restricted reader could retain a copy after disable and hit a closed jar while resolving an unrelated class. Patch 0005 registers each provider once and uses a copy-on-write list for restricted groups. Existing access rules still apply.
+
+The [four-plugin regression](check_loaders.py) needs an unused directory, an accepted EULA file and local 26.4 inputs. It creates all plugins from source. From the repository root on Linux, with the four paths exported, run
+
+```sh
+unshare -Urn -- sh -ec 'ip link set lo up
+python3 -B dev/legacy/check_loaders.py "$SERVER" "$MOJANG" "$EULA" "$OUT"'
+```
+
+With the original Paper control and the earlier Sugarcane build, append `--expect-failure` to the Python invocation to require the specific closed-jar failure. The patched jar has to disable the dependency, resolve a missing class normally and find the surviving provider. The test covers lookups that start after disable. In-flight lookups, general plugin reload and safe cleanup of plugin-owned resources need separate tests.
+
 ## Select reviewed builds
 
 On a disposable instance, put only the entries you need in `config/sugarcane-legacy.properties` and restart. Remove an entry and restart to return it to Folia's default policy. The server never edits plugin descriptors. An absent file admits no legacy jars.
