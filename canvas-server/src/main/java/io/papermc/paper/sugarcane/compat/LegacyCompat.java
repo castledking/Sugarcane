@@ -17,6 +17,7 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventException;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -33,7 +34,11 @@ public final class LegacyCompat {
 
     private LegacyCompat() {}
 
-    private record Frame(Session session, Owner owner, LegacyTask task) {}
+    private record Frame(Session session, Owner owner, LegacyTask task, Player chatSender) {
+        Frame(Session session, Owner owner, LegacyTask task) {
+            this(session, owner, task, null);
+        }
+    }
 
     static final class Session {
         final JavaPlugin plugin;
@@ -88,7 +93,8 @@ public final class LegacyCompat {
             listener.callEvent(event);
             return;
         }
-        Owner owner = Owner.from(event);
+        // Preserve native listener dispatch. An async-only session never infers a synchronous owner.
+        Owner owner = session.profile == Profile.ASYNC_ONLY ? null : Owner.from(event);
         checkOwner(session, event.getEventName(), owner);
         Owner target = owner;
         if (session.profile == Profile.MACE) {
@@ -101,7 +107,12 @@ public final class LegacyCompat {
                 checkOwner(session, "placement sender", target);
             }
         }
-        ScopedValue.where(CURRENT, new Frame(session, target, null)).call(() -> {
+        // Legacy conversations forward a chat reply with runTask. The chat
+        // thread owns no entity. Retain only the scheduler target for this
+        // listener call, never for a subsequent background job.
+        Player chatSender = session.profile == Profile.OWNER_AND_ASYNC
+            && event instanceof AsyncPlayerChatEvent chat && chat.isAsynchronous() ? chat.getPlayer() : null;
+        ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender)).call(() -> {
             listener.callEvent(event);
             return null;
         });
@@ -113,7 +124,8 @@ public final class LegacyCompat {
             command.execute(sender, label, args);
             return;
         }
-        Owner owner = sender instanceof Entity entity ? new Owner.Following(entity)
+        Owner owner = session.profile == Profile.ASYNC_ONLY ? null
+            : sender instanceof Entity entity ? new Owner.Following(entity)
             : sender instanceof ConsoleCommandSender && Bukkit.isGlobalTickThread() ? Owner.Global.INSTANCE : null;
         checkOwner(session, "/" + label, owner);
         ScopedValue.where(CURRENT, new Frame(session, owner, null)).run(() -> command.execute(sender, label, args));
@@ -140,8 +152,14 @@ public final class LegacyCompat {
         Session session = session(plugin);
         if (session == null) return null;
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
-        if (frame == null || frame.session != session || frame.owner == null
+        if (frame == null || frame.session != session
             || plugin.getClass().getClassLoader() != callback.getClass().getClassLoader()) {
+            throw denied(session, "schedule", null, "missing owner or foreign callback");
+        }
+        if (frame.owner == null) {
+            if (frame.chatSender != null && delay == 0 && period < 0) {
+                return submit(session, new Owner.Following(frame.chatSender), callback, 1, period);
+            }
             throw denied(session, "schedule", null, "missing owner or foreign callback");
         }
         boolean correction = session.profile == Profile.MACE && frame.owner instanceof Owner.Following
@@ -156,7 +174,7 @@ public final class LegacyCompat {
     public static BukkitTask scheduleAsync(Plugin plugin, Object callback, long delay, long period) {
         Session session = session(plugin);
         if (session == null) return null;
-        if (session.profile != Profile.OWNER_AND_ASYNC) {
+        if (session.profile != Profile.OWNER_AND_ASYNC && session.profile != Profile.ASYNC_ONLY) {
             throw denied(session, "async task", null, "outside the supported timer API");
         }
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;

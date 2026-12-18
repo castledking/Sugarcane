@@ -37,13 +37,21 @@ def describe(path):
         kind = next((name for name in ("paper-plugin.yml","plugin.yml") if name in jar.namelist()),None)
         if not kind or jar.getinfo(kind).file_size>1_000_000:
             raise ValueError("Expected a Paper/Bukkit descriptor for "+path.name)
-        meta=yaml.safe_load(jar.read(kind))
+        raw=jar.read(kind)
+        meta=yaml.safe_load(raw)
+        # Numeric-looking versions such as 2.20 and 2026.50 must keep trailing zeros.
+        version=yaml.load(raw,Loader=yaml.BaseLoader)["version"]
         if not re.fullmatch(r"[A-Za-z0-9_ .-]+",str(meta["name"])):
             raise ValueError("Unexpected plugin name")
-        return {"name":str(meta["name"]), "version":str(meta["version"]), "descriptor":kind,
+        return {"name":str(meta["name"]), "version":str(version), "descriptor":kind,
                 "sha256":digest(path), "declares_folia":meta.get("folia-supported") is True,
-                "eligible":kind=="plugin.yml" and not any(key in meta for key in
-                      ("folia-supported","libraries","paper-plugin-loader"))}
+                "async_only_eligible":kind=="plugin.yml" and meta.get("folia-supported") is True
+                    and meta.get("libraries",[]) == [] and "paper-plugin-loader" not in meta,
+                # LegacyProfiles checks getLibraries().isEmpty(). Treat an explicit
+                # empty list exactly like an absent list, without accepting nulls,
+                # malformed values, external dependencies or custom loaders.
+                "eligible":kind=="plugin.yml" and meta.get("libraries",[]) == []
+                    and "folia-supported" not in meta and "paper-plugin-loader" not in meta}
 
 
 def assess(text,meta):
@@ -54,8 +62,13 @@ def assess(text,meta):
     stopped=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",stop,re.M|re.I))
     rejected=bool(re.search(r"Could not load plugin '"+name+r" v[^']+' as it is not marked as supporting Folia",run,re.I))
     failed=bool(re.search(r"Error occurred while (?:loading|enabling|disabling) "+name+r"(?: v| )",text,re.I))
-    faults=bool(re.search(r"(?:Could not pass event .* to "+name+r" v|Plugin "+name+
-                          r" v\S+ generated an exception|Task .*? for "+name+r" v\S+ generated an exception)",text,re.I))
+    # Folia reports "Async task for ..." without a task ID. Paper can include
+    # an ID between "Task" and "for". Restrict attribution to the named plugin.
+    faults=bool(re.search(
+        r"(?:Could not pass event .* to "+name+r" v|"
+        r"(?:Plugin |\bTask(?: #\d+)? for )"+name+r" v\S+"
+        r"(?: in world [^\r\n]+? at -?\d+, -?\d+)? generated an exception|"
+        r"Unhandled exception executing command .* in plugin "+name+r" v\S+)",text,re.I))
     errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"\]",text,re.I))
     denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))
     missing=bool(re.search(r"Unknown/missing dependency plugins: .* to run '"+name+r"'",text,re.I))
@@ -78,10 +91,11 @@ def boot(root,phase,jars,delay,players=False):
     cmd=BOX+[root,"/lab","--chdir","/lab"]+JAVA
     if players:
         here=Path(__file__).resolve().parent
+        driver="rtp_players.py" if players=="rtp" else "stock_players.py"
         cmd=BOX+[root,"/lab","--chdir","/lab",
-                 "--ro-bind",here/"stock_players.py","/test/stock_players.py",
+                 "--ro-bind",here/driver,"/test/stock_players.py",
                  "--ro-bind",here.parent/"region-tests/client.py","/test/client.py",
-                 "python3","-Bu","/test/stock_players.py",phase]+JAVA
+                 "python3","-Bu","/test/stock_players.py",phase]+(["--chat"] if players=="chat" else [])+JAVA
     with log.open("xb") as stream, subprocess.Popen(cmd,cwd=root,stdin=subprocess.PIPE,
            stdout=stream,stderr=subprocess.STDOUT) as proc:
         try:
@@ -104,16 +118,20 @@ def boot(root,phase,jars,delay,players=False):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+    return summarize(log,proc.returncode,jars)
+
+
+def summarize(log,exit_code,jars):
     text=log.read_text(errors="replace")
     match=re.search(r"\[TickRegionScheduler\] Initialized \S+ scheduler entry with (\d+) target thread",text)
-    return dict(exit=proc.returncode,ready=')! For help, type "help"' in text,
+    return dict(exit=exit_code,ready=')! For help, type "help"' in text,
                 stopped="Stopping server" in text,workers=int(match[1]) if match else None,
                 unsafe_diagnostics=sum(text.count(msg) for msg in ("Thread failed main thread check",
                    "Unsupported in region threading","Cannot read world asynchronously","Cannot modify server settings off of the global region")),
                 jar_results={j["name"]:assess(text,j) for j in jars})
 
 
-def main(a):
+def main(a, *, runner=None):
     mc=digest(a.mojang)
     version=next(k for k,v in MC.items() if v==mc)
     with ZipFile(a.server) as jar:
@@ -137,12 +155,14 @@ def main(a):
         from fingerprint import fingerprint
         rules=a.profiles.read_text().splitlines()
         pins={row["name"]:p for row,p in zip(jars,a.jars) if row["eligible"]}
+        native={row["name"]:p for row,p in zip(jars,a.jars) if row["async_only_eligible"]}
         selected=set()
         for rule in rules:
             name,_,value=rule.partition("=")
             mode,_,pin=value.partition(":")
-            if (name in selected or name not in pins or mode not in ("owner-timers","owner-and-async")
-                    or pin!=fingerprint(pins[name])):
+            choices=native if mode=="async-only" else pins
+            if (name in selected or name not in choices or mode not in ("owner-timers","owner-and-async","async-only")
+                    or pin!=fingerprint(choices[name])):
                 raise ValueError("Profile must uniquely pin an eligible Bukkit jar in this run")
             selected.add(name)
         if not selected:
@@ -150,6 +170,22 @@ def main(a):
         (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
     players=getattr(a,"players",False)
     props=PROPERTIES.replace("server-port=0","server-port=25566")
+    rtp=getattr(a,"rtp_config",None)
+    if getattr(a,"rtp_no_queue",False) and not rtp:
+        raise ValueError("Provide the measured BetterRTP config")
+    if rtp:
+        if (players or len(jars)!=1 or jars[0]["name"]!="BetterRTP" or (a.region and not a.profiles)
+                or jars[0]["sha256"]!="aa85636dfd82bf53d336b67e713beb865aee4be00140f15bcfddcfecf23376b0"
+                or digest(rtp)!="8fb92ecc7046ad52d82500421919f60bfcf49200df803a0ab8890b21ebe5c098"):
+            raise ValueError("Use the reviewed BetterRTP 3.4.2-1 fixture alone")
+        players="rtp"
+        props=props.split("generator-settings=")[0].replace("minecraft:flat","minecraft:normal")
+        directory=root/"plugins/BetterRTP"
+        (directory/"data").mkdir(parents=True)
+        cfg=rtp.read_text()
+        if a.rtp_no_queue:
+            cfg=cfg.replace("  Queue:\n    Enabled: true","  Queue:\n    Enabled: false")
+        (directory/"config.yml").write_text(cfg)
     if players:
         if version!="26.4": raise ValueError("Loopback clients require protocol 778")
         from client import java_uuid
@@ -172,7 +208,12 @@ def main(a):
     for phase in ("first","restart"):
         if any(digest(root/"plugins"/p.name)!=j["sha256"] for p,j in zip(a.jars,jars)):
             raise RuntimeError("Input changed before restart")
-        run=boot(root,phase,jars,a.delay,players)
+        run=(runner or boot)(root,phase,jars,a.delay,players)
+        if rtp:
+            observation=json.loads((root/(phase+"-rtp.json")).read_text())
+            if not observation.get("origin_ok") or observation.get("connected")!=[True,True]:
+                raise RuntimeError("Invalid BetterRTP player fixture")
+            run["rtp"]=dict(**observation,queue_configured=not a.rtp_no_queue)
         result[phase]=run
         (a.out/"result.json").write_text(json.dumps(result,indent=2)+"\n")
         print(phase,run["ready"],run["exit"],run["workers"],{n:r["status"] for n,r in run["jar_results"].items()},flush=True)
@@ -189,6 +230,8 @@ if __name__=="__main__":
         parser.add_argument(name,type=lambda s:Path(s).resolve())
     parser.add_argument("--region",action="store_true")
     parser.add_argument("--players",action="store_true",help="Run the 26.4 stock EssentialsX and GP player scenario")
+    parser.add_argument("--rtp-config",type=Path,help="Run the private two-client BetterRTP probe with its generated config")
+    parser.add_argument("--rtp-no-queue",action="store_true",help="Turn off background queuing only in the disposable copy")
     parser.add_argument("--profiles",type=Path,help="Explicit jar fingerprints for a separate opt-in experiment")
     parser.add_argument("--delay",type=int,default=6)
     parser.add_argument("jars",type=lambda s:Path(s).resolve(),nargs="+")

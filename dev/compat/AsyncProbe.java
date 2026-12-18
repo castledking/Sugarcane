@@ -30,7 +30,31 @@ public final class AsyncProbe extends JavaPlugin {
     }
     @Override public void onEnable() {
         var scheduler = Bukkit.getScheduler();
-        check(!getPluginMeta().isFoliaSupported(),"descriptor mutation");
+        boolean nativePlugin = getName().startsWith("Native");
+        check(getPluginMeta().isFoliaSupported()==nativePlugin,"descriptor mutation");
+        if (getName().equals("NativeControl")) {
+            try {
+                scheduler.runTaskAsynchronously(this, () -> check(false,"native control ran"));
+                check(false,"unconfigured native plugin received bridge");
+            } catch (UnsupportedOperationException expected) {
+                check(!expected.getMessage().contains("[SugarcaneLegacy]"),"control received session");
+                getLogger().info("PROBE native unchanged");
+            }
+            return;
+        }
+        if (nativePlugin) {
+            denied(() -> scheduler.runTask(this, () -> {}),"schedule");
+            scheduler.runTaskAsynchronously(this, task -> {
+                async(task);
+                denied(() -> scheduler.runTask(this, () -> {}),"schedule");
+                scheduler.runTaskLaterAsynchronously(this, nested -> {
+                    async(nested);
+                    getLogger().info("PROBE native async only");
+                }, 2);
+            });
+            scheduler.runTaskLaterAsynchronously(this, () -> check(false,"native leak"), 50);
+            return;
+        }
         if (getName().equals("TimerProbe")) {
             denied(() -> scheduler.runTaskAsynchronously(this, () -> {}),"async task");
             getLogger().info("PROBE old profile denied");

@@ -6,6 +6,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class AsyncObserver extends JavaPlugin {
     @Override public void onEnable() {
         var plugin = Bukkit.getPluginManager().getPlugin("AsyncProbe");
+        var nativePlugin = Bukkit.getPluginManager().getPlugin("NativeAsync");
         Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
             if (plugin==null || !plugin.isEnabled()) throw new AssertionError("missing probe");
             try {
@@ -16,9 +17,12 @@ public final class AsyncObserver extends JavaPlugin {
                 getLogger().info("PROBE foreign denied");
             }
             Bukkit.getPluginManager().disablePlugin(plugin);
+            if (nativePlugin==null || !nativePlugin.isEnabled()) throw new AssertionError("missing native probe");
+            Bukkit.getPluginManager().disablePlugin(nativePlugin);
             Bukkit.getGlobalRegionScheduler().runDelayed(this, end -> {
-                if (plugin.isEnabled() || Bukkit.getScheduler().getPendingTasks().stream()
-                    .anyMatch(pending -> pending.getOwner()==plugin)) throw new AssertionError("leaked callback");
+                if (plugin.isEnabled() || nativePlugin.isEnabled() || Bukkit.getScheduler().getPendingTasks().stream()
+                    .anyMatch(pending -> pending.getOwner()==plugin || pending.getOwner()==nativePlugin))
+                    throw new AssertionError("leaked callback");
                 getLogger().info("PROBE disable cleanup");
             },50);
         },25);

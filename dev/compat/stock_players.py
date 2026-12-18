@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import time
 
 from client import Client, string, take, var
 
@@ -96,8 +97,34 @@ async def exercise(server, phase):
         await asyncio.sleep(1)
 
 
+async def exercise_chat(server):
+    clients = [Visitor("FieldTest"), Visitor("RidgeTest")]
+    try:
+        for c, x in zip(clients, (4104.5, 12296.5)):
+            await c.connect()
+            async with asyncio.timeout(20):
+                while not c.positions:
+                    if c.task.done():
+                        raise RuntimeError("No spawn")
+                    await asyncio.sleep(.1)
+            server.stdin.write(f"minecraft:tp {c.name} {x} -60 8.5\n".encode())
+            await server.stdin.drain()
+            async with asyncio.timeout(20):
+                while abs(c.positions[-1][0]-x) > 1:
+                    await asyncio.sleep(.1)
+        for c in clients:
+            c.send(9, string("test reply")+struct.pack(">qq", int(time.time()*1000), 0)+bytes(6))
+        await asyncio.sleep(3)
+    finally:
+        for c in clients:
+            if hasattr(c, "task"):
+                c.close()
+                await asyncio.gather(c.task, return_exceptions=True)
+
+
 async def main():
-    server = await asyncio.create_subprocess_exec(*sys.argv[2:], stdin=asyncio.subprocess.PIPE,
+    chat = sys.argv[2]=="--chat"
+    server = await asyncio.create_subprocess_exec(*sys.argv[3 if chat else 2:], stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     ready = asyncio.Event()
 
@@ -110,7 +137,10 @@ async def main():
     log = asyncio.create_task(relay())
     try:
         await asyncio.wait_for(ready.wait(), 110)
-        await exercise(server, sys.argv[1])
+        if chat:
+            await exercise_chat(server)
+        else:
+            await exercise(server, sys.argv[1])
     finally:
         if server.returncode is None:
             server.stdin.write(b"stop\n")

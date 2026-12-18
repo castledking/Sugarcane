@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 /** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
 public final class LegacyProfiles {
-    enum Profile { OWNER_TIMERS, OWNER_AND_ASYNC, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
+    enum Profile { OWNER_TIMERS, OWNER_AND_ASYNC, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
 
     private record Reviewed(Profile profile, String fingerprint) {}
 
@@ -102,13 +102,28 @@ public final class LegacyProfiles {
         return HexFormat.of().formatHex(digest.digest());
     }
 
+    /** Native Bukkit plugins keep their normal admission, even if an optional async pin is stale. */
+    public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
+        if (!meta.isFoliaSupported()) return admit(file, meta);
+        if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
+            admit(file, meta);
+        }
+        return true;
+    }
+
     public static boolean admit(final JarFile file, final PluginMeta meta) {
         final String name = meta.getName();
         final String setting = CONFIG.getProperty(name, "").trim();
         if (setting.isEmpty()) return false;
         final Reviewed builtin = REVIEWED.get(name);
         final Reviewed rule;
-        if (builtin != null && setting.equals("reviewed")) {
+        if (meta.isFoliaSupported()) {
+            if (!(meta instanceof PluginDescriptionFile) || !setting.matches("async-only:[0-9a-f]{64}")) {
+                LOGGER.warn("Denied async bridge for {}. Expected an exact native Bukkit pin.", name);
+                return false;
+            }
+            rule = new Reviewed(Profile.ASYNC_ONLY, setting.substring("async-only:".length()));
+        } else if (builtin != null && setting.equals("reviewed")) {
             rule = builtin;
         } else if (builtin == null && meta instanceof PluginDescriptionFile
             && setting.matches("owner-timers:[0-9a-f]{64}")) {
