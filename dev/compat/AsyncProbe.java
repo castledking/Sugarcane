@@ -40,6 +40,27 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
         check(isEnabled() && scheduler.isQueued(pending.getTaskId()), "missing task before disable");
         getLogger().info("PROBE armed " + getName());
     }
+    public Runnable workerCallback() {
+        return () -> check(false, "foreign caller borrowed a callback");
+    }
+    private void probeWorker(boolean optedIn) {
+        var scheduler = Bukkit.getScheduler();
+        Thread.ofPlatform().name("private-persistence-queue").start(() -> {
+            if (!optedIn) {
+                denied(() -> scheduler.runTaskAsynchronously(this, workerCallback()), "missing plugin context");
+                getLogger().info("PROBE worker default denied");
+                return;
+            }
+            denied(() -> scheduler.runTask(this, () -> {}), "missing owner");
+            denied(() -> scheduler.runTaskLaterAsynchronously(this, () -> {}, 1), "missing plugin context");
+            denied(() -> scheduler.runTaskTimerAsynchronously(this, () -> {}, 0, 1), "missing plugin context");
+            scheduler.runTaskAsynchronously(this, task -> {
+                async(task);
+                denied(() -> scheduler.runTask(this, () -> {}), "missing owner");
+                getLogger().info("PROBE worker async only");
+            });
+        });
+    }
     @Override public void onEnable() {
         var scheduler = Bukkit.getScheduler();
         boolean nativePlugin = getName().startsWith("Native");
@@ -57,6 +78,12 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
         if (getName().equals("AsyncProbe") || getName().equals("NativeAsync")) {
             Bukkit.getPluginManager().registerEvents(this, this);
         }
+        if (getName().equals("WorkerProbe")) {
+            Bukkit.getPluginManager().registerEvents(this, this);
+            probeWorker(true);
+            return;
+        }
+        if (getName().equals("AsyncProbe")) probeWorker(false);
         if (nativePlugin) {
             denied(() -> scheduler.runTask(this, () -> {}),"schedule");
             scheduler.runTaskAsynchronously(this, task -> {

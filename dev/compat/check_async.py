@@ -17,7 +17,7 @@ def check(a, chat=False):
     rules=[]
     cp=os.pathsep.join(map(str,sorted(a.libraries.rglob("*.jar"))))
     probes = (("ChatProbe","owner-and-async"),("ChatTimers","owner-timers"),("NativeChat","async-only")) if chat else (
-        ("AsyncProbe","owner-and-async"),("TimerProbe","owner-timers"),
+        ("AsyncProbe","owner-and-async"),("TimerProbe","owner-timers"),("WorkerProbe","owner-and-async-worker"),
         ("NativeAsync","async-only"),("NativeControl",None),("AsyncObserver",None))
     for name,profile in probes:
         cls="ChatProbe" if chat else "AsyncObserver" if name=="AsyncObserver" else "AsyncProbe"
@@ -27,7 +27,7 @@ def check(a, chat=False):
         if name.startswith("Native"):
             desc+="folia-supported: true\n"
         if name=="AsyncObserver":
-            desc+="folia-supported: true\ndepend: [AsyncProbe, TimerProbe, NativeAsync, NativeControl]\n"
+            desc+="folia-supported: true\ndepend: [AsyncProbe, WorkerProbe, TimerProbe, NativeAsync, NativeControl]\n"
         (classes/"plugin.yml").write_text(desc)
         jar=work/(name+".jar")
         subprocess.run(["jar","--create","--file",jar,"--date=2026-01-01T00:00:00Z","-C",classes,"."],check=True)
@@ -69,11 +69,12 @@ def check(a, chat=False):
         raise AssertionError("invalid async profile changed admission")
     for phase in ("first","restart","invalid"):
         log=(a.out/(phase+".log")).read_text()
-        for mark in ("old profile denied","immediate and owner boundaries","nested","repeat cancelled",
+        for mark in ("worker default denied","worker async only","worker foreign caller denied","armed WorkerProbe",
+                     "old profile denied","immediate and owner boundaries","nested","repeat cancelled",
                      "synchronous owner preserved","foreign denied","disable cleanup",
                      "native unchanged","native async only","armed AsyncProbe","armed NativeAsync"):
             if log.count("PROBE "+mark)!=1: raise AssertionError(mark)
-        for name in ("AsyncProbe","NativeAsync"):
+        for name in ("AsyncProbe","NativeAsync","WorkerProbe"):
             if not log.index("Disabling "+name+" v1") < log.index("PROBE armed "+name) < log.index("PROBE disable cleanup"):
                 raise AssertionError("Wrong disable order for "+name)
         if any(k in log for k in ("PROBE FAIL","Could not pass event","generated an exception","Error occurred while","AssertionError")):

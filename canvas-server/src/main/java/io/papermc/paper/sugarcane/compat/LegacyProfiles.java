@@ -12,6 +12,7 @@ import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
@@ -24,19 +25,25 @@ import org.slf4j.LoggerFactory;
 
 /** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
 public final class LegacyProfiles {
-    enum Profile { OWNER_TIMERS, OWNER_AND_ASYNC, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY }
+    enum Profile {
+        OWNER_TIMERS, OWNER_AND_ASYNC, OWNER_AND_ASYNC_WORKER, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY;
+
+        boolean ownerAndAsync() {
+            return this == OWNER_AND_ASYNC || this == OWNER_AND_ASYNC_WORKER;
+        }
+    }
 
     private record Reviewed(Profile profile, String fingerprint) {}
 
     private static final Map<String, Reviewed> REVIEWED = Map.of(
         "tps-hud", new Reviewed(Profile.TPS_HUD, "2c6991456c4cbda89e48de40e98c88dfdd6819e27ff0450a3951a16775e7f3f6"),
-        "no-enderman-grief", new Reviewed(Profile.PACK_ONLY, "20ad66ffe352bb1131a08b148cb5839d870651c7c655fb7be1c6040c65b69822"),
         "mace-glitch-fix", new Reviewed(Profile.MACE, "3d79c5abb0fa0d6e827e1001df4d73ab0a1c02285961e497475b4ed5cc8c5c5f"),
         "ImageMOTD", new Reviewed(Profile.EVENT_ONLY, "9431252263c326e8d3348cdd7e556af588bec9dda225a59e7dc4c8133ac6bb9c"),
         "TradableClaimBlocks", new Reviewed(Profile.EVENT_ONLY, "883c8d674ed19d6e678d07b340984e1c06ecfe6719e21f45c88c89f062f2327f"),
         "WorldEditHotKey", new Reviewed(Profile.EVENT_ONLY, "1f90f72e042c23021b62f0ca5b6dde8738280f8930e4a46e5a58185c5a3c140e")
     );
     private static final Logger LOGGER = LoggerFactory.getLogger("SugarcaneLegacy");
+    private static final Map<String, Reviewed> PACKS = reviewedPacks();
     private static final Path FILE = Path.of("config", "sugarcane-legacy.properties");
     private static final Properties CONFIG = readConfig();
     // Both supported descriptor types use identity equality. Failed discovery must not retain a loader.
@@ -74,6 +81,27 @@ public final class LegacyProfiles {
 
     static boolean playerTeleportVeto() {
         return "true".equals(CONFIG.getProperty("bridge.player-teleport-veto", "").trim());
+    }
+
+    // These pins are bundled with Sugarcane. A local setting cannot supply a Paper bootstrapper.
+    private static Map<String, Reviewed> reviewedPacks() {
+        try (var input = LegacyProfiles.class.getResourceAsStream("reviewed-packs.properties")) {
+            if (input == null) throw new IOException("Missing pack reviews");
+            final Properties pins = new Properties();
+            pins.load(input);
+            final Map<String, Reviewed> result = new HashMap<>();
+            for (final String name : pins.stringPropertyNames()) {
+                final String pin = pins.getProperty(name);
+                if (REVIEWED.containsKey(name) || !name.matches("[a-z0-9-]+") || !pin.matches("[0-9a-f]{64}")) {
+                    throw new IOException("Invalid pack review for " + name);
+                }
+                result.put(name, new Reviewed(Profile.PACK_ONLY, pin));
+            }
+            return Map.copyOf(result);
+        } catch (IOException | IllegalArgumentException ex) {
+            LOGGER.error("Cannot read bundled datapack reviews. Legacy pack admission is disabled.", ex);
+            return Map.of();
+        }
     }
 
     private static Properties readConfig() {
@@ -144,7 +172,7 @@ public final class LegacyProfiles {
         final String name = meta.getName();
         final String setting = CONFIG.getProperty(name, "").trim();
         if (setting.isEmpty()) return false;
-        final Reviewed builtin = REVIEWED.get(name);
+        final Reviewed builtin = REVIEWED.getOrDefault(name, PACKS.get(name));
         final Reviewed rule;
         if (meta.isFoliaSupported()) {
             if (!(meta instanceof PluginDescriptionFile) || !setting.matches("async-only:[0-9a-f]{64}")) {
@@ -160,6 +188,9 @@ public final class LegacyProfiles {
         } else if (builtin == null && meta instanceof PluginDescriptionFile
             && setting.matches("owner-and-async:[0-9a-f]{64}")) {
             rule = new Reviewed(Profile.OWNER_AND_ASYNC, setting.substring("owner-and-async:".length()));
+        } else if (builtin == null && meta instanceof PluginDescriptionFile
+            && setting.matches("owner-and-async-worker:[0-9a-f]{64}")) {
+            rule = new Reviewed(Profile.OWNER_AND_ASYNC_WORKER, setting.substring("owner-and-async-worker:".length()));
         } else {
             LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
             return false;

@@ -18,6 +18,24 @@ python3 -B dev/compat/check_async.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 
 Use the extracted server library tree for `LIBRARIES`. The test covers nested and repeated async callbacks, cancellation by ID and consumer, cleanup on disable, refusal of cross-plugin callbacks, refusal of implicit sync work from an async task, `callSyncMethod` and the existing synchronous profile. A separate native observer disables both the legacy and pinned native probes. Each queues a delayed callback in its own disable event, so slow startup cannot let the timer expire before the test begins. The observer checks for leftover tasks after the deadline. The test fails on a missing marker, even if Java exited cleanly.
 
+### Asynchronous submissions from a plugin worker
+
+The 26.4 probe uses a separate plugin thread to submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The observer also tries to reuse the other plugin's own callback. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
+
+### Datapack discovery
+
+Use one line per exact [reviewed pack](../legacy/README.md#reviewed-paper-datapacks) in a separate test file. For example, to check two previously reviewed jars on 26.4, run the following from the fork root with private paths and an unused work directory.
+
+```sh
+printf '%s\n' craft-elytras=reviewed mine-glass-without-silk-touch=reviewed > "$TEMP/packs.properties"
+python3 -B dev/compat/boot.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/packs-strict" \
+  --region "$ELYTRA" "$GLASS"
+python3 -B dev/compat/boot.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/packs-review" \
+  --region --profiles "$TEMP/packs.properties" "$ELYTRA" "$GLASS"
+```
+
+Compare the two starts and the enabled pack IDs in the stopped world's `level.dat`. Check for parser errors independently of plugin startup. The separate player exercise grants and removes `craft_elytra:elytra` across a restart and compares bare-hand glass drops with both strict mode and the Paper control. Tests use fresh worlds. The helper does not install anything on a live server.
+
 ## Stock GriefPrevention and EssentialsX
 
 Supply [GriefPrevention 16.18.8](https://github.com/GriefPrevention/GriefPrevention/releases/tag/16.18.8) and [EssentialsX 2.22.0](https://github.com/EssentialsX/Essentials/releases/tag/2.22.0). `upstream-core.properties` is for these two lab inputs only. Use ordinary Paper-based Sugarcane and the 26.4 Canvas build with the same 26.4 Mojang input. New output directories are required.
@@ -51,9 +69,28 @@ Repeat the second command in a new directory without `--rtp-no-queue` for the de
 
 The [log tests](test_boot.py) cover numbered Bukkit tasks, unnumbered Folia tasks and command exceptions. Attribute a failure only to the named plugin. A grouped run can include both working and failing plugins.
 
+## Command rewards and menus on 26.4
+
+[check_rewards.py](check_rewards.py) uses two [non-operator clients](reward_players.py) 8,192 blocks apart. It repeats each reward twice per boot and reads both saved inventories after each shutdown. Each server gets a fresh world and one restart. Install Python `nbtlib` in the test environment.
+
+Prepare a private `INPUTS` directory with the following files. Keep all licensed builds and caches outside this repository.
+
+- Under `plugins/`, provide the pinned AdvancedKits 1.25.20, DailyRewardsPlus 1.4.8 and EcoSkills 2026.50 builds. Include Vault, ProtocolLib, PacketEvents, PlaceholderAPI, EssentialsX, LuckPerms, a 26.4-compatible eco and EcoEnchants. The original experiment used a private eco port. Compare the helper digests in both result files.
+- Include unedited generated defaults at `plugins/AdvancedKits/kits.yml` and `plugins/DailyRewardsPlus/Rewards.yml`. The script verifies their hashes before adding a one-snowball console reward with a one-hour cooldown and a day-one diamond in slot zero.
+- Stage the dependency caches under `plugins/AdvancedKits/libraries`, `plugins/LuckPerms/libs` and `libraries`. Include eco's Maven POMs and transitive JARs. Use reviewed `owner-and-async` fingerprints for DailyRewardsPlus and Essentials in the fork's private profile file.
+
+```sh
+python3 -B dev/compat/check_rewards.py "$PAPER" "$MOJANG" "$EULA" "$INPUTS" "$TEMP/paper-rewards"
+python3 -B dev/compat/check_rewards.py "$CANVAS" "$MOJANG" "$EULA" "$INPUTS" "$TEMP/fork-rewards" --profiles "$PROFILES"
+```
+
+Inspect `first.rewards` and `restart.rewards` in each `result.json`. A successful run requires exactly one kit use, a saved cooldown, one snowball, one diamond, both daily clicks and a populated skills screen on each start. The original fork run exited 1 after both boots. The kit consumed a use before console dispatch failed, and unowned callbacks prevented the daily menu from opening. Paper retained both items exactly once. The skills screen opened on both servers. Skill progression, kit item files and the wider helper feature set are outside this test.
+
 ## Reading the results
 
 An enable line plus a disable line during normal shutdown is evidence of lifecycle progress. A jar can still have failed initialization, a missing service or a command error. Review both logs and run behavior checks. The comparison input in `flamemc.tsv` is the supplied advertised list. Keep the category repeats visible, compare version pins separately and keep adapted builds distinct. No third-party jars or server data are distributed here.
+
+If a plugin explicitly logs its own `Name | Status: Disabled` banner before shutdown, the assessor records `reported_disabled` and counts the service as failed even if Bukkit retained the plugin container.
 
 ## McGit 1.1.0
 

@@ -11,6 +11,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.craftbukkit.scheduler.CraftScheduler;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -30,6 +31,7 @@ public final class LegacyCompat {
     private static final ConcurrentMap<Integer, LegacyTask> TASKS = new ConcurrentHashMap<>();
     private static final int ID_BASE = 1_000_000_000;
     private static final AtomicInteger IDS = new AtomicInteger(ID_BASE);
+    private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static final ScopedValue<Frame> CURRENT = ScopedValue.newInstance();
 
     private LegacyCompat() {}
@@ -114,7 +116,7 @@ public final class LegacyCompat {
         // Legacy conversations forward a chat reply with runTask. The chat
         // thread owns no entity. Retain only the scheduler target for this
         // listener call, never for a subsequent background job.
-        Player chatSender = session.profile == Profile.OWNER_AND_ASYNC
+        Player chatSender = session.profile.ownerAndAsync()
             && event instanceof AsyncPlayerChatEvent chat && chat.isAsynchronous() ? chat.getPlayer() : null;
         ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender)).call(() -> {
             listener.callEvent(event);
@@ -168,7 +170,7 @@ public final class LegacyCompat {
         }
         boolean correction = session.profile == Profile.MACE && frame.owner instanceof Owner.Following
             && frame.task == null && delay == 1 && period < 0;
-        if (session.profile != Profile.OWNER_TIMERS && session.profile != Profile.OWNER_AND_ASYNC
+        if (session.profile != Profile.OWNER_TIMERS && !session.profile.ownerAndAsync()
             && session.profile != Profile.TPS_HUD && !correction) {
             throw denied(session, "schedule", frame.owner, "profile does not permit timers");
         }
@@ -178,15 +180,34 @@ public final class LegacyCompat {
     public static BukkitTask scheduleAsync(Plugin plugin, Object callback, long delay, long period) {
         Session session = session(plugin);
         if (session == null) return null;
-        if (session.profile != Profile.OWNER_AND_ASYNC && session.profile != Profile.ASYNC_ONLY) {
+        if (!session.profile.ownerAndAsync() && session.profile != Profile.ASYNC_ONLY) {
             throw denied(session, "async task", null, "outside the supported timer API");
         }
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
-        if (frame == null || frame.session != session
-            || plugin.getClass().getClassLoader() != callback.getClass().getClassLoader()) {
+        ClassLoader loader = plugin.getClass().getClassLoader();
+        if (callback.getClass().getClassLoader() != loader || (frame != null && frame.session != session)) {
+            throw denied(session, "async task", null, "foreign callback or plugin context");
+        }
+        if (frame == null && (session.profile != Profile.OWNER_AND_ASYNC_WORKER || delay != 0 || period != -1
+            || Bukkit.isPrimaryThread() || !directWorkerCaller(loader))) {
             throw denied(session, "async task", null, "missing plugin context or foreign callback");
         }
         return submit(session, Owner.Async.INSTANCE, callback, delay, period);
+    }
+
+    // A detached worker may enqueue only its own immediate async callback. Never infer a tick owner.
+    // Look at the direct scheduler caller, not an arbitrary plugin lower down the stack.
+    private static boolean directWorkerCaller(ClassLoader loader) {
+        return CALLERS.walk(frames -> {
+            var callers = frames.map(StackWalker.StackFrame::getDeclaringClass)
+                .dropWhile(type -> type == LegacyCompat.class).iterator();
+            if (!callers.hasNext() || callers.next() != CraftScheduler.class) return false;
+            while (callers.hasNext()) {
+                Class<?> type = callers.next();
+                if (type != CraftScheduler.class) return type.getClassLoader() == loader;
+            }
+            return false;
+        });
     }
 
     private static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {

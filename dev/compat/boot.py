@@ -54,11 +54,36 @@ def describe(path):
                     and "folia-supported" not in meta and "paper-plugin-loader" not in meta}
 
 
+def reviewed_packs():
+    resource = (Path(__file__).resolve().parents[2] / "canvas-server/src/main/resources"
+                / "io/papermc/paper/sugarcane/compat/reviewed-packs.properties")
+    pins = {}
+    for line in resource.read_text().splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        name, _, pin = line.partition("=")
+        if name in pins or not re.fullmatch(r"[a-z0-9-]+",name) or not re.fullmatch(r"[a-f0-9]{64}",pin):
+            raise ValueError("Invalid bundled pack review")
+        pins[name] = pin
+    return pins
+
+
+def is_reviewed_pack(path, row, fingerprint):
+    if row["descriptor"] != "paper-plugin.yml" or row["declares_folia"]:
+        return False
+    expected = reviewed_packs().get(row["name"])
+    return expected is not None and fingerprint(path) == expected
+
+
 def assess(text,meta):
     name=re.escape(meta["name"])
     run,_,stop=text.partition("Stopping server")
     enabled=bool(re.search(r"\] Enabling "+name+r"(?: v|$)",run,re.M|re.I))
     disabled=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",run,re.M|re.I))
+    # Some plugins leave the Bukkit container enabled while disabling the
+    # service. Only accept the plugin's own, named banner before shutdown.
+    inactive=bool(re.search(r"^\[[^\]\r\n]*INFO\]: "+name+r" \| Status: Disabled[ \t]*\r?$",
+                            run,re.M|re.I))
     stopped=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",stop,re.M|re.I))
     rejected=bool(re.search(r"Could not load plugin '"+name+r" v[^']+' as it is not marked as supporting Folia",run,re.I))
     failed=bool(re.search(r"Error occurred while (?:loading|enabling|disabling) "+name+r"(?: v| )",text,re.I))
@@ -76,14 +101,17 @@ def assess(text,meta):
         status="rejected-folia"
     elif missing and not enabled:
         status="missing-dependency"
-    elif disabled or failed:
+    elif disabled or failed or inactive:
         status="failed-or-disabled"
     elif enabled and stopped:
         status="started-with-errors" if errors or faults or denied else "started"
     else:
         status="unconfirmed"
-    return dict(status=status,enable_attempt=enabled,early_disable=disabled,disabled_at_stop=stopped,
+    result=dict(status=status,enable_attempt=enabled,early_disable=disabled,disabled_at_stop=stopped,
                 lifecycle_error=failed,plugin_errors=errors,event_or_task_error=faults,owner_denied=denied)
+    if inactive:
+        result["reported_disabled"]=True
+    return result
 
 
 def boot(root,phase,jars,delay,players=False):
@@ -91,8 +119,10 @@ def boot(root,phase,jars,delay,players=False):
     cmd=BOX+[root,"/lab","--chdir","/lab"]+JAVA
     if players:
         here=Path(__file__).resolve().parent
-        driver="rtp_players.py" if players=="rtp" else "stock_players.py"
-        cmd=BOX+[root,"/lab","--chdir","/lab",
+        driver={"rtp":"rtp_players.py", "rewards":"reward_players.py"}.get(players, "stock_players.py")
+        # The offline Maven resolver needs a host name resolvable inside the namespace.
+        box=BOX[:-1]+["--hostname","localhost",BOX[-1]] if players=="rewards" else BOX
+        cmd=box+[root,"/lab","--chdir","/lab",
                  "--ro-bind",here/driver,"/test/stock_players.py",
                  "--ro-bind",here.parent/"region-tests/client.py","/test/client.py",
                  "python3","-Bu","/test/stock_players.py",phase]+(["--chat"] if players=="chat" else [])+JAVA
@@ -156,17 +186,23 @@ def main(a, *, runner=None):
         rules=a.profiles.read_text().splitlines()
         pins={row["name"]:p for row,p in zip(jars,a.jars) if row["eligible"]}
         native={row["name"]:p for row,p in zip(jars,a.jars) if row["async_only_eligible"]}
+        inputs={row["name"]:(p,row) for row,p in zip(jars,a.jars)}
         selected=set()
         for rule in rules:
             name,_,value=rule.partition("=")
+            if value=="reviewed" and name in inputs and name not in selected:
+                if not is_reviewed_pack(*inputs[name],fingerprint):
+                    raise ValueError("Profile must pin an exact reviewed Paper datapack")
+                selected.add(name)
+                continue
             mode,_,pin=value.partition(":")
             choices=native if mode=="async-only" else pins
-            if (name in selected or name not in choices or mode not in ("owner-timers","owner-and-async","async-only")
+            if (name in selected or name not in choices or mode not in ("owner-timers","owner-and-async","owner-and-async-worker","async-only")
                     or pin!=fingerprint(choices[name])):
                 raise ValueError("Profile must uniquely pin an eligible Bukkit jar in this run")
             selected.add(name)
         if not selected:
-            raise ValueError("Profile must pin a Bukkit jar in this run")
+            raise ValueError("Profile must pin a jar in this run")
         (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
     players=getattr(a,"players",False)
     props=PROPERTIES.replace("server-port=0","server-port=25566")

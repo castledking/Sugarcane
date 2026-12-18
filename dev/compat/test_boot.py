@@ -1,6 +1,6 @@
 """Regression tests for plugin attribution in the paired boot ledger."""
 import unittest
-from boot import assess
+from boot import assess, is_reviewed_pack, reviewed_packs
 
 
 class SchedulerMessages(unittest.TestCase):
@@ -39,6 +39,39 @@ class SchedulerMessages(unittest.TestCase):
     def test_task_cannot_span_log_lines(self):
         record=self.status("[INFO]: Task initialized\n[INFO]: Waiting for Example v1.2 generated an exception")
         self.assertEqual(record["status"],"started")
+
+    def test_named_disabled_banner_overrides_bukkit_lifecycle(self):
+        record=self.status("[12:18:17 INFO]: Example | Status: Disabled")
+        self.assertFalse(record["early_disable"])
+        self.assertTrue(record["reported_disabled"] and record["disabled_at_stop"])
+        self.assertEqual(record["status"],"failed-or-disabled")
+
+    def test_banner_must_belong_to_this_plugin_before_shutdown(self):
+        for message in ("[INFO]: ExampleX | Status: Disabled",
+                        "[INFO]: [Chat] Example | Status: Disabled",
+                        "[INFO]: Example | Status: Disabled for one command",
+                        "[INFO]: Stopping server\n[INFO]: Example | Status: Disabled"):
+            with self.subTest(message=message):
+                self.assertEqual(self.status(message)["status"],"started")
+
+
+class ReviewedPacks(unittest.TestCase):
+    def test_exact_pack_only(self):
+        pins=reviewed_packs()
+        self.assertEqual(len(pins),19)
+        name="no-enderman-grief"
+        self.assertEqual(pins[name],"20ad66ffe352bb1131a08b148cb5839d870651c7c655fb7be1c6040c65b69822")
+        self.assertNotIn("afk-announcer",pins)
+        self.assertNotIn("sleep",pins)
+        pack=dict(name=name,descriptor="paper-plugin.yml",declares_folia=False)
+        def valid(_):
+            return pins[name]
+        self.assertTrue(is_reviewed_pack(None,pack,valid))
+        self.assertFalse(is_reviewed_pack(None,pack,lambda _:"0"*64))
+        for change in (dict(name="other"),dict(name="craft-elytras"),dict(descriptor="plugin.yml"),
+                       dict(declares_folia=True)):
+            with self.subTest(change=change):
+                self.assertFalse(is_reviewed_pack(None,pack|change,valid))
 
 
 if __name__=="__main__":
