@@ -2,6 +2,7 @@ package lab;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 public final class AsyncObserver extends JavaPlugin {
     @Override public void onEnable() {
@@ -10,6 +11,14 @@ public final class AsyncObserver extends JavaPlugin {
         if (worker==null || !worker.isEnabled()) throw new AssertionError("missing worker");
         Thread.ofPlatform().start(() -> {
             try {
+                var wrapper = (BukkitRunnable) worker.getClass().getMethod("workerRunnable").invoke(worker);
+                try {
+                    wrapper.runTaskAsynchronously(worker);
+                    throw new AssertionError("borrowed BukkitRunnable accepted");
+                } catch (UnsupportedOperationException expected) {
+                    if (!expected.getMessage().contains("missing plugin context")) throw expected;
+                    getLogger().info("PROBE worker foreign wrapper denied");
+                }
                 Runnable borrowed = (Runnable) worker.getClass().getMethod("workerCallback").invoke(worker);
                 Bukkit.getScheduler().runTaskAsynchronously(worker, borrowed);
                 throw new AssertionError("borrowed callback accepted");

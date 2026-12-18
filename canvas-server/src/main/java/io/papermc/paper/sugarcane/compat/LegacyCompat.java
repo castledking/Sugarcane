@@ -22,6 +22,7 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 /** Bridges audited Bukkit entry points without changing any Folia thread checks. */
@@ -199,12 +200,17 @@ public final class LegacyCompat {
     // Look at the direct scheduler caller, not an arbitrary plugin lower down the stack.
     private static boolean directWorkerCaller(ClassLoader loader) {
         return CALLERS.walk(frames -> {
-            var callers = frames.map(StackWalker.StackFrame::getDeclaringClass)
-                .dropWhile(type -> type == LegacyCompat.class).iterator();
-            if (!callers.hasNext() || callers.next() != CraftScheduler.class) return false;
+            var callers = frames.dropWhile(frame -> frame.getDeclaringClass() == LegacyCompat.class).iterator();
+            if (!callers.hasNext() || callers.next().getDeclaringClass() != CraftScheduler.class) return false;
             while (callers.hasNext()) {
-                Class<?> type = callers.next();
-                if (type != CraftScheduler.class) return type.getClassLoader() == loader;
+                var frame = callers.next();
+                Class<?> type = frame.getDeclaringClass();
+                if (type == CraftScheduler.class) continue;
+                // BukkitRunnable passes itself to the scheduler. Its caller must still own the plugin.
+                if (type == BukkitRunnable.class && frame.getMethodName().equals("runTaskAsynchronously")) {
+                    return callers.hasNext() && callers.next().getDeclaringClass().getClassLoader() == loader;
+                }
+                return type.getClassLoader() == loader;
             }
             return false;
         });

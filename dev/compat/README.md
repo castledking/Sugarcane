@@ -20,7 +20,7 @@ Use the extracted server library tree for `LIBRARIES`. The test covers nested an
 
 ### Asynchronous submissions from a plugin worker
 
-The 26.4 probe uses a separate plugin thread to submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The observer also tries to reuse the other plugin's own callback. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
+The 26.4 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
 
 ### Datapack discovery
 

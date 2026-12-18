@@ -70,6 +70,8 @@ def check(a, chat=False):
     for phase in ("first","restart","invalid"):
         log=(a.out/(phase+".log")).read_text()
         for mark in ("worker default denied","worker async only","worker foreign caller denied","armed WorkerProbe",
+                     "worker BukkitRunnable","worker foreign wrapper denied",
+                     "worker pre-enable denied","worker cancel all",
                      "old profile denied","immediate and owner boundaries","nested","repeat cancelled",
                      "synchronous owner preserved","foreign denied","disable cleanup",
                      "native unchanged","native async only","armed AsyncProbe","armed NativeAsync"):

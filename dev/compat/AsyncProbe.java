@@ -5,7 +5,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 /** Installed only in disposable worlds. The observer is a different, native plugin. */
@@ -43,11 +45,20 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
     public Runnable workerCallback() {
         return () -> check(false, "foreign caller borrowed a callback");
     }
+    public BukkitRunnable workerRunnable() {
+        return new BukkitRunnable() {
+            @Override public void run() {
+                check(isEnabled() && !Bukkit.isPrimaryThread() && !Bukkit.isGlobalTickThread(), "worker runnable owner");
+                getLogger().info("PROBE worker BukkitRunnable");
+            }
+        };
+    }
     private void probeWorker(boolean optedIn) {
         var scheduler = Bukkit.getScheduler();
         Thread.ofPlatform().name("private-persistence-queue").start(() -> {
             if (!optedIn) {
                 denied(() -> scheduler.runTaskAsynchronously(this, workerCallback()), "missing plugin context");
+                denied(() -> workerRunnable().runTaskAsynchronously(this), "missing plugin context");
                 getLogger().info("PROBE worker default denied");
                 return;
             }
@@ -59,7 +70,21 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
                 denied(() -> scheduler.runTask(this, () -> {}), "missing owner");
                 getLogger().info("PROBE worker async only");
             });
+            denied(() -> workerRunnable().runTaskLaterAsynchronously(this, 1), "missing plugin context");
+            denied(() -> workerRunnable().runTaskTimerAsynchronously(this, 0, 1), "missing plugin context");
+            BukkitTask immediate = workerRunnable().runTaskAsynchronously(this);
+            check(!immediate.isSync() && immediate.getOwner() == this, "worker runnable handle");
         });
+    }
+    @Override public void onLoad() {
+        if (!getName().equals("WorkerProbe")) return;
+        check(!isEnabled(), "fixture enabled during load");
+        try {
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> check(false, "pre-enable callback"));
+            check(false, "pre-enable submission accepted");
+        } catch (IllegalPluginAccessException expected) {
+            getLogger().info("PROBE worker pre-enable denied");
+        }
     }
     @Override public void onEnable() {
         var scheduler = Bukkit.getScheduler();
@@ -80,6 +105,11 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
         }
         if (getName().equals("WorkerProbe")) {
             Bukkit.getPluginManager().registerEvents(this, this);
+            var pending = scheduler.runTaskLaterAsynchronously(this, () -> check(false, "bulk cancellation"), 30);
+            check(scheduler.isQueued(pending.getTaskId()), "worker missing before cancellation");
+            scheduler.cancelTasks(this);
+            check(pending.isCancelled() && !scheduler.isQueued(pending.getTaskId()), "worker cancellation");
+            getLogger().info("PROBE worker cancel all");
             probeWorker(true);
             return;
         }
