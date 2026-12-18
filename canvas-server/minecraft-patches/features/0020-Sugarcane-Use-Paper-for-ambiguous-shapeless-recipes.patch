@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 18 Dec 2026 00:41:07 -0800
+Subject: [PATCH] Sugarcane - Use Paper for ambiguous shapeless recipes
+
+
+diff --git a/net/minecraft/world/item/crafting/ShapelessRecipe.java b/net/minecraft/world/item/crafting/ShapelessRecipe.java
+index 3d3bad73d6be81c46c494170794f1a6ded3c82d0..ae98a6b9dcefe25199a38d4437027ecb436c8cf7 100644
+--- a/net/minecraft/world/item/crafting/ShapelessRecipe.java
++++ b/net/minecraft/world/item/crafting/ShapelessRecipe.java
+@@ -80,10 +80,21 @@ public class ShapelessRecipe extends NormalCraftingRecipe {
+         return PlacementInfo.create(this.ingredients);
+     }
+ 
++    // Sugarcane - a greedy choice is safe only when each slot accepts one plain item type.
++    // Tags may change on a data pack reload. Inspect the bound choices when matching.
++    private boolean sugarcane$canMatchGreedily() {
++        if (this.isBukkit) return false;
++        for (int i = 0; i < this.ingredients.size(); ++i) {
++            Ingredient choice = this.ingredients.get(i);
++            if (choice.stackPredicate != null || choice.isExact() || choice.values.size() != 1) return false;
++        }
++        return true;
++    }
++
+     @Override
+     public boolean matches(final CraftingInput input, final Level level) {
+         // Pufferfish start
+-        if (!this.isBukkit) {
++        if (this.sugarcane$canMatchGreedily()) {
+             java.util.List<Ingredient> ingredients = com.google.common.collect.Lists.newArrayList(this.ingredients.toArray(new Ingredient[0]));
+ 
+             inventory: for (int index = 0; index < input.size(); index++) {

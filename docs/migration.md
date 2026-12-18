@@ -26,7 +26,7 @@ The numbers below refer to [Minecraft features](../canvas-server/minecraft-patch
 | 0019 | Original Sugarcane work, extending Canvas respawn and Folia's entity scheduler | [Owner-side respawn proposals](../dev/legacy/README.md#respawn-destinations). Keep the existing player on its owner during bounded death checks, preserve the final native redirect and report the selected position after placement. Only consume an anchor for its original landing coordinates. |
 | 0015 | 0043, `c42edf6b89`, Taiyou06 / Leaf `fde840e` | Share detached Moonrise light snapshots only. Copy other readers and preserve the vanilla packet format. |
 | 0016 | `1b1d6c415b` | Recover duplicate pearl UUIDs at both imported player NBT and Canvas save-store entry points. Check identity before decoding and on add, issue tickets on the pearl owner, then recheck the login and live UUID before tracking on the player owner. Retired or replaced entities can lose the callback. |
-
+| 0020 | Sugarcane fix for the upstream Pufferfish shortcut | Use greedy matching only for simple, single-item ingredients. Delegate overlapping choices, exact items, custom predicates and Bukkit recipes to Paper. |
 
 The [helper classes](../canvas-server/src/main/java/io/papermc/paper/sugarcane) and [tests](../canvas-server/src/test/java/io/papermc/paper/sugarcane) live in the tracked server source set. Run `./gradlew :canvas-server:rebuildAllServerFeaturePatches` after committing feature edits inside the generated Minecraft and Paper repositories. Review the regenerated patches in the outer repository before reapplying. The generated sources themselves are disposable.
 
