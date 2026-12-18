@@ -4,6 +4,12 @@
 
 ## Scheduler profile
 
+The [chat test](ChatProbe.java) opens two protocol 778 clients 8,192 blocks apart in a disposable world. It checks the owner of each immediate reply on first boot and restart. It also requires refusal of delayed and repeating replies, attempts to inherit a sender through a detached async job and the same forwarding attempts under the other profiles. The test runs as part of `check_async.py`.
+
+Paper feature 0007 adds an optional bridge for a Bukkit plugin that already declares `folia-supported: true` but still calls asynchronous Bukkit timers. Set `PluginName=async-only:<fingerprint>` in `config/sugarcane-legacy.properties` on a disposable copy. Use the exact plugin name and the output of `dev/legacy/fingerprint.py`. This is a separate opt-in from the profiles for unmarked plugins. External library lists and custom loaders are excluded. A stale pin leaves normal native admission intact and grants no bridge.
+
+The [probe](check_async.py) checks a native plugin with and without an exact pin. It verifies startup, nested asynchronous scheduling, refusal of synchronous scheduling, cleanup on disable and restart. A third boot deliberately supplies a mismatched native pin and an exact async-only pin for an unmarked plugin. The first remains native and the second must fail admission.
+
 Paper feature 0006 extends Sugarcane's existing Bukkit scheduler hook. The [execution model](../legacy/README.md#execution-model) explains the boundaries. No profile is installed by default. The opt-in test rules pin the ordered, uncompressed loader contents. The JSON evidence also records the whole-file SHA-256 for artifact comparisons. Never use a passing boot as an automatic admission rule.
 
 ```sh
@@ -28,6 +34,36 @@ The last check currently returns 1 for incomplete parity. Two protocol 778 clien
 
 Run the four Essentials add-ons separately from the core comparison. AntiBuild blocks the unprivileged visitor even outside the claim on both servers. EssentialsSpawn requested work against another plugin's session during join on Canvas. No reload, combat or arbitrary integrations are certified.
 
+## BetterRTP player comparison
+
+The [position probe](rtp_players.py) requires the exact BetterRTP 3.4.2-1 archive alone. Use `RTP` for that JAR and `CONFIG` for its unmodified `plugins/BetterRTP/config.yml` generated in a warmed, isolated Paper copy. The runner verifies both hashes and creates an empty data directory in a new disposable world. Use a private profile for this reproduction only. This plugin still attempts a synchronous remote chunk read.
+
+```sh
+printf '%s\n' 'BetterRTP=owner-and-async:8323e439394c4f6d086fd00feeef42d135d2c401ac2c7bb7ddaa0449a981c22a' > "$TEMP/rtp.properties"
+python3 -B dev/compat/boot.py --rtp-config "$CONFIG" \
+  "$PAPER" "$MOJANG" "$EULA" "$TEMP/rtp-paper" "$RTP"
+python3 -B dev/compat/boot.py --region --profiles "$TEMP/rtp.properties" \
+  --rtp-config "$CONFIG" --rtp-no-queue "$CANVAS" "$MOJANG" "$EULA" "$TEMP/rtp-review" "$RTP"
+python3 -B -m unittest discover -s dev/compat -p 'test_boot.py'
+```
+
+Repeat the second command in a new directory without `--rtp-no-queue` for the default queue. Two operator clients start 8,192 blocks apart and issue `/betterrtp:rtp`. Check `first.rtp` and `restart.rtp` in `result.json`. Require both clients connected and both `landed` values true after each command. The runner preserves failed arrivals for comparison. Check saved positions, task errors and SQLite warnings separately even after a clean shutdown. This probe does not test permissions, fees or landing safety.
+
+The [log tests](test_boot.py) cover numbered Bukkit tasks, unnumbered Folia tasks and command exceptions. Attribute a failure only to the named plugin. A grouped run can include both working and failing plugins.
+
 ## Reading the results
 
 An enable line plus a disable line during normal shutdown is evidence of lifecycle progress. A jar can still have failed initialization, a missing service or a command error. Review both logs and run behavior checks. The comparison input in `flamemc.tsv` is the supplied advertised list. Keep the category repeats visible, compare version pins separately and keep adapted builds distinct. No third-party jars or server data are distributed here.
+
+## McGit 1.1.0
+
+The [McGit harness](check_mcgit.py) runs the exact native-Folia JAR alone on 26.4. Use fresh directories. The server only sees a temporary file remote inside the same isolated namespace. No real credentials, player files, existing repositories or external pushes are used.
+
+```sh
+for mode in offline push missing; do
+    python3 -B dev/compat/check_mcgit.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/mcgit-fork-$mode" "$MCGIT" --region --mode "$mode"
+    python3 -B dev/compat/check_mcgit.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/mcgit-paper-$mode" "$MCGIT" --mode "$mode"
+done
+```
+
+The generic two-boot test on defaults reached shutdown twice per server but final backup failed every time with no repository URL. With a disposable file URL, both servers committed a synthetic configuration manually and on shutdown twice each. The first tag restored to a separate folder, the active file stayed unchanged and the sample password was masked. Reload and doctor ran on both starts. The `offline` case disables auto-push. The `push` case supplies a dummy token for the local file remote. The `missing` case expects the local commits to succeed and push to fail with the remote still empty. The checks do not cover GitHub, online authentication, player actions, update checks or network coordination.
