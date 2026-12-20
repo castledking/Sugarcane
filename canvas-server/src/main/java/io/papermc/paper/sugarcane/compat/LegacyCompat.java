@@ -3,6 +3,7 @@ package io.papermc.paper.sugarcane.compat;
 import io.papermc.paper.sugarcane.compat.LegacyProfiles.Profile;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,10 +37,12 @@ public final class LegacyCompat {
     static final class Session {
         final JavaPlugin plugin;
         final Profile profile;
+        final HmcStorage cosmetics;
 
         Session(JavaPlugin plugin, Profile profile) {
             this.plugin = plugin;
             this.profile = profile;
+            this.cosmetics = HmcAdapter.reviewed(plugin.getPluginMeta()) ? new HmcStorage(plugin.getLogger()) : null;
         }
 
         boolean live() {
@@ -60,6 +63,7 @@ public final class LegacyCompat {
             return;
         }
         Session session = new Session(plugin, profile);
+        if (session.cosmetics != null) HmcAdapter.checkSettings(plugin);
         if (ACTIVE.putIfAbsent(plugin.getName(), session) != null) {
             throw new IllegalStateException("Duplicate compatibility session for " + plugin.getName());
         }
@@ -77,7 +81,11 @@ public final class LegacyCompat {
 
     public static void close(Plugin plugin) {
         Session session = session(plugin);
-        if (session != null) cancelAll(session, true);
+        if (session == null) return;
+        cancelAll(session, true);
+        if (session.cosmetics != null) {
+            session.cosmetics.shutdown(Bukkit.isStopping() && ca.spottedleaf.moonrise.common.util.TickThread.isShutdownThread());
+        }
     }
 
     public static void event(RegisteredListener listener, Event event) throws EventException {
@@ -152,7 +160,35 @@ public final class LegacyCompat {
         return submit(session, Owner.Async.INSTANCE, callback, delay, period);
     }
 
-    private static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
+    // A continuation may capture only the exact player from this plugin's owning callback.
+    static Session playerSession(Plugin plugin, UUID id) {
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        if (frame == null || frame.session.plugin != plugin || !frame.session.live()
+                || !(frame.owner instanceof Owner.Following following)
+                || !(following.entity() instanceof Player player) || !following.current()
+                || !player.getUniqueId().equals(id)) {
+            throw new UnsupportedOperationException("[SugarcaneLegacy] Missing player owner for " + plugin.getName());
+        }
+        return frame.session;
+    }
+
+    // HMC's onEnd snapshots the in-memory user records before Canvas disconnects the players.
+    // This exception is private to serializing data after a complete halt, never to scheduling or world access.
+    static HmcStorage cosmeticWriter(Plugin plugin, UUID id) {
+        Session current;
+        if (ca.spottedleaf.moonrise.common.util.TickThread.isShutdownThread() && Bukkit.isStopping()
+                && !plugin.isEnabled() && io.papermc.paper.threadedregions.TickRegions.getScheduler().getTotalThreadCount() == 0) {
+            current = session(plugin);
+        } else {
+            current = playerSession(plugin, id);
+        }
+        if (current == null || current.cosmetics == null) {
+            throw new UnsupportedOperationException("[SugarcaneLegacy] Unreviewed cosmetics save");
+        }
+        return current.cosmetics;
+    }
+
+    static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
         LegacyTask task;
         synchronized (session) {
             if (!session.live()) throw denied(session, "schedule", owner, "plugin disabled");

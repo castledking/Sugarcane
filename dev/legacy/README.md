@@ -78,3 +78,18 @@ OldCombatMechanics=owner-and-async:5e7614b4001ba851e7101e89209cd78ad29e78de3bbf9
 ```
 
 The two-player trial in `dev/compat/check_combat.py` on `canvas/26.4.1` uses protocol 777 and the unchanged 26.3 plugin. It measures damage from actual attack packets with the target guarding and after release. Update checks cannot reach remote services during these tests. This does not establish compatibility with the later packet and item components in Minecraft 26.4 or 26.4.1.
+
+## HMCCosmetics 2.9.3 on 26.3
+
+This experiment targets a local assembly of the [HibiscusMC common module](https://repo.hibiscusmc.com/releases/com/hibiscusmc/HMCCosmetics/2.9.3/) at [4bfdc527](https://github.com/HibiscusMC/HMCCosmetics/tree/4bfdc5277e2cfe38bbbacbfb0f2c3a07cfae76bd) with HibiscusCommons 0.9.4. The published module has no descriptor. The lab used the upstream descriptor settings and relocated Triumph GUI as specified in the upstream build. The test assembly SHA-256 is `94afb3248b99342d59aa1d1b746442ef41b9884245d94cfbb0044002be108378`. The adapter checks the fingerprint of the complete loaded contents. A matching version string on another package is insufficient.
+
+```properties
+admission.default=strict
+HMCCosmetics=owner-and-async:84bf441b5a4d69fa2580e4ab86561148d24ab7a130546c0c1998d25c1729c215
+```
+
+[Patch 0008](../../canvas-server/paper-patches/features/0008-Sugarcane-Apply-reviewed-HMCCosmetics-owner-adapter.patch) runs the [adapter](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/HmcAdapter.java) in the plugin loader. It leaves the input JAR unchanged. The original database completion tried to submit an ownerless Bukkit task from a worker and swallowed the exception. The adapter captures the joining player and the current enable session at that call site, runs the initialization on the player's scheduler, and drops stale completions. It synchronizes the three cooldown accesses and queues reads and immutable save snapshots in order on one SQLite worker. A failed query cannot initialize an empty profile. At a normal stop Canvas disables plugins after the scheduler halts and before removing online users. Only the in-memory record snapshot is permitted on that shutdown thread. The database has up to five seconds to flush during shutdown.
+
+Keep SQLite and the default Bukkit viewer search. The scope is self-service menus and hats. Runtime reload, cross-player commands, wardrobe commands, bulk state edits and database resets are refused. The sender receives an explanation. Viewers are filtered to the current owner. Packet hooks on network threads pass through without looking up inventories. A vanilla inventory resync may therefore show the real item until the next cosmetic update. Do not rely on off-region viewer delivery, packs, backpacks, wardrobe actions, third-party hooks, hot reload or database error recovery. Source-level API calls outside the reviewed paths are unverified.
+
+The paired tests in `dev/compat/check_hmc.py` on `canvas/26.4.1` exercise both permission outcomes, actual equipment packets and saved SQLite rows on 26.3. Use `--stop-online` to stop while both clients still have the menu open.

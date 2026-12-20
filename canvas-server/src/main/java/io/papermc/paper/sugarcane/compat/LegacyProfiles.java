@@ -132,6 +132,9 @@ public final class LegacyProfiles {
             LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);
             return false;
         }
+        if (rule.profile() == Profile.OWNER_AND_ASYNC && "HMCCosmetics".equals(name)) {
+            HmcAdapter.review(meta, rule.fingerprint());
+        }
         ADMITTED.put(meta, rule.profile());
         LOGGER.info("Admitted {} using experimental {} compatibility", meta.getDisplayName(), rule.profile());
         return true;
