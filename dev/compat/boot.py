@@ -145,6 +145,15 @@ def assess(text,meta):
             r"com\.sk89q\.worldedit\.bukkit\.adapter\.impl\.fawe\.", text, re.M))
     # ItemJoin, among others, uses [Plugin_ERROR] for failures while staying enabled.
     errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"(?:_ERROR)?\]",text,re.I))
+    # Skript logs parse errors at INFO and attributes failed triggers to the script
+    # in its own error dump. Require the exact bundled script, even on shutdown.
+    if meta["name"] == "EssentialsLite":
+        faults |= bool(re.search(
+            r"^\[[^\]\r\n]*ERROR\]: #!#! Current trigger: [^\r\n]*"
+            r"\(EssentialsLite/EssentialsLite\.sk, line \d+\)[ \t]*\r?$", text, re.M))
+        errors += len(re.findall(
+            r"^\[[^\]\r\n]*INFO\]: \[Skript\] Line \d+: \(EssentialsLite/EssentialsLite\.sk\)\r?\n"
+            r"\[[^\]\r\n]*INFO\]: +Can't understand this structure:", text, re.M))
     # A failed legacy class conversion can fall back to the original bytecode and still enable.
     errors += len(re.findall(r"ERROR\]: Fatal error trying to convert "+name+r" v[^: \r\n]+:", text, re.I))
     denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))

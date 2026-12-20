@@ -42,6 +42,22 @@ class SchedulerMessages(unittest.TestCase):
         self.assertEqual(self.status(msg)["status"], "started-with-errors")
         self.assertEqual(self.status(msg.replace("Example v", "ExampleX v"))["status"], "started")
 
+    def test_essentialslite_blames_only_the_bundled_script(self):
+        def check(message):
+            log = ("[INFO]: [EssentialsLite] Enabling EssentialsLite v5.0.4\n"
+                   "[INFO]: Stopping server\n[INFO]: [EssentialsLite] Disabling EssentialsLite v5.0.4\n" + message)
+            return assess(log, {"name": "EssentialsLite"})
+
+        unload = "[ERROR]: #!#! Current trigger: unload (script unload) (EssentialsLite/EssentialsLite.sk, line 71)"
+        parse = ("[INFO]: [Skript] Line 808: (EssentialsLite/EssentialsLite.sk)\r\n"
+                 "[INFO]:     Can't understand this structure: on tab complete")
+        self.assertTrue(check(unload)["event_or_task_error"])
+        self.assertEqual(check(parse)["plugin_errors"], 1)
+        for message in (parse, unload):
+            self.assertEqual(check(message)["status"], "started-with-errors")
+            self.assertEqual(check(message.replace("EssentialsLite/", "Other/"))["status"], "started")
+        self.assertEqual(check(parse.replace("Can't understand this structure", "Warning"))["status"], "started")
+
     def test_fawe_async_command_and_linkage_failures(self):
         banner = "[ERROR]: Error occurred executing player action\n"
         cause = "java.lang.NoSuchFieldError: currentTick\n"
