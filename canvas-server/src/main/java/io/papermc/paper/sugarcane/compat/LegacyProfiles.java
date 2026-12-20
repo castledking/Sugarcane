@@ -286,7 +286,7 @@ public final class LegacyProfiles {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
-            } else if (rule.profile().ownerAndAsync() && name.equals("PrimeSeller-Fork")) {
+            } else if (rule.profile().ownerAndAsync() && (name.equals("PrimeSeller-Fork") || name.equals("PrimeSeller"))) {
                 PrimeSellerAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("GriefPrevention")) {
                 ClaimAccrual.review(meta, actual);

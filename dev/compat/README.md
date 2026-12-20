@@ -754,6 +754,50 @@ The reviewed seller build requires `understating-price.enable=false` in config.y
 
 Scope is limited to the tested setup. Limited stock, price reduction, simultaneous settings edits, shop refreshes, in-flight disconnects and failed payments need separate work. The test does not certify transaction atomicity or recovery after a crash.
 
+### Original PrimeSeller 3.0.1 on 26.4.1
+
+This profile is for a local build of the [original upstream revision](https://github.com/destroydevs/primeseller/tree/e38de220640e4a6c05477095da4a728d896e0613). The original descriptor has no Folia declaration. A marketplace build with different bytecode needs its own review. Use the [source archive](https://codeload.github.com/destroydevs/primeseller/tar.gz/e38de220640e4a6c05477095da4a728d896e0613) and JDK 25. The fixture builder checks the archive and both output JARs. It uses javac with the Java 21 target for the plugin and expands the three properties in plugin.yml from the original project.
+
+The plugin compile path contains CoinsEngine 2.5.0, Paper API 1.21.8, PlaceholderAPI 2.11.6, VaultAPI 1.7, Adventure API, Key and MiniMessage 4.24.0, Examination API and String 1.3.0, SnakeYAML 2.3, Gson 2.11.0, JetBrains annotations 26.0.2, bungeecord-chat 1.21-R0.2-deprecated+build.21 and Guava 33.3.1-jre. Compile the observer against the runtime CoinsEngine and nightcore builds from the PrimeSeller-Fork test plus the 26.4.1 server libraries.
+
+```sh
+python3 -B build_prime.py "$ARCHIVE" "$FIXTURES" "$COMPILE_PATH" "$OBSERVER_PATH"
+python3 -B check_prime.py "$SERVER" "$MOJANG" "$EULA" "$CACHE" "$ASSETS" "$OUT/original" \
+    "$NIGHTCORE" "$VAULT" "$COINS" "$FIXTURES/PrimeSeller-3.0.1.jar" "$FIXTURES/PrimeOwner.jar" --original --auto
+```
+
+Use the same strict, economy and formatter settings as the fork fixture. Replace its seller line with the original's pin.
+
+```properties
+PrimeSeller=owner-and-async:77584874de0261771f27befeb1fffd584312a07165be7c1c410cfe6fab560b1e
+```
+
+The same three pricing flags apply. The automatic sale runs on the player's scheduler. The adapter also isolates the original plugin's shared indexes, locks its number formatter during use and serializes its YAML load and save methods. The catalog stays fixed until restart. Sugarcane rejects admin edits and reloads, and cancels the scheduled rotation on its first attempt. An empty-player check alone would race a new join. The test forces a five-second rotation, requests a reload before join and an update during play, and requires all three refusals on both boots.
+
+The passive [lab observer](PrimeOwner.java) checks CoinsEngine balance events from the seller. An earlier control paid the right amounts while all four automatic sales ran on the global thread. Each boot must produce two manual payments, two empty attempts with zero change and two automatic payments, all on the corresponding player owner. The final balances must be $58 and $104. Claims extend only to this fixed-price Vault setup. The original seller removes items before submitting the deposit and ignores a failed response. Provider failures, interrupted transactions and recovery remain unsafe to assume.
+
+### OldCombatMechanics 2.8.1 on 26.3
+
+```sh
+python3 -B check_combat.py "$SERVER_263" "$MOJANG_263" "$EULA" "$OUT/combat" "$OCM"
+```
+
+Use [2.8.1](https://hangar.papermc.io/kernitus/OldCombatMechanics/versions/2.8.1) and the 26.3 launcher. The fixture writes a strict profile with the following exception.
+
+```properties
+OldCombatMechanics=owner-and-async:5e7614b4001ba851e7101e89209cd78ad29e78de3bbf95aa48ef845a7a2f0b7a
+```
+
+Owner-only scheduling refused the plugin's asynchronous save on join. Two protocol 777 clients now exercise a diamond sword against a raised and then released sword before and after restart. The test requires attack speed 37.6, 4.5 damage while blocking, 8 after release, the blocking component and no substituted shield. PacketEvents must load. Remote update checks cannot complete in this isolated environment. This result covers the tested combat behavior on 26.3 only.
+
+### ShopGUIPlus 1.115.0 on 26.4.1
+
+Run `python3 -B check_shop.py SERVER MOJANG EULA CACHE NIGHTCORE_ASSETS NEW_DIR NIGHTCORE VAULT COINSENGINE LUCKPERMS SHOPGUIPLUS` with the private original builds. Use the CoinsEngine test cache plus the LuckPerms 5.5.96 dependency JARs under `plugins/LuckPerms/libs`. The checker records hashes of those libraries. The five plugin builds are pinned. The fixture uses strict admission, the reviewed CoinsEngine 2.7.0 profile, the nightcore 2.15.1 formatter bridge, Vault 2.21.0, and unmodified ShopGUIPlus and LuckPerms. ShopGUIPlus declares Folia support. The test includes no HeadDatabase.
+
+Two non-operators 8,192 blocks apart open `/shop ores`. The default group receives `shopguiplus.shops.ores` once. On each boot, both players click the diamond offer and confirm, then right-click the same offer to sell and confirm. FieldTest buys eight diamonds for $1,000 and sells them for $100. The checker compares the menu screens, chat responses, item counts, transaction log and saved SQLite balances. FieldTest starts at $2,000 and finishes the two runs at $1,100 and $200. RidgeTest starts at $0, receives insufficient funds and missing item messages, and retains no diamonds or money. The first shutdown must preserve the balance and permission for restart.
+
+The result covers the default diamond trade only. It does not establish support for custom items, HeadDatabase integration or other economy providers. The original grouped run with a failed HeadDatabase dependency remains a known failure. CoinsEngine reports that the platform is newer than its stated 26.2 range.
+
 ### Two-player regressions
 
 ```sh

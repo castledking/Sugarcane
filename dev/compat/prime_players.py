@@ -76,6 +76,8 @@ async def exercise(server, phase):
 
     try:
         await asyncio.sleep(2)
+        if Path("test-original").is_file():
+            await console("primeseller reload")
         for p, x in zip(players, (4104.5, -4087.5) if phase == "first" else (-4087.5, 4104.5)):
             await p.connect()
             async with asyncio.timeout(20):
@@ -87,6 +89,8 @@ async def exercise(server, phase):
                 while p.positions[-1] != (x, -60, 8.5):
                     await asyncio.sleep(.1)
         await asyncio.sleep(1)
+        if Path("test-original").is_file():
+            await console("primeseller update")
         if phase == "restart":
             await count("persisted")
         for p, amount, sticks in zip(players, (3, 7) if phase == "first" else (2, 1), (2, 4)):
