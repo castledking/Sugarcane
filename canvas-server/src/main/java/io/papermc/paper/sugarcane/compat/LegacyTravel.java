@@ -138,6 +138,14 @@ public final class LegacyTravel {
         return writer.toByteArray();
     }
 
+    // Backup.startTask() passes the Backup instance itself and the same minute
+    // interval for both arguments. Its save commands use the global console.
+    static boolean backupTimer(PluginMeta plugin, Object callback, long delay, long period) {
+        return delay >= 1200 && delay == period && delay % 1200 == 0
+            && callback.getClass().getName().equals("com.earth2me.essentials.Backup")
+            && ESSENTIALS.containsKey(plugin);
+    }
+
     static boolean spawnPair(PluginMeta spawn, PluginMeta core) {
         return SPAWN.containsKey(spawn) && ESSENTIALS.containsKey(core);
     }

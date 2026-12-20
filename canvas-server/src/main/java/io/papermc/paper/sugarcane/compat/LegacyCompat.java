@@ -331,9 +331,10 @@ public final class LegacyCompat {
             if (frame.chatSender != null && delay == 0 && period < 0) {
                 return submit(session, new Owner.Following(frame.chatSender), callback, 1, period);
             }
-            // Only the reviewed TradePro configuration worker may queue a global continuation.
-            // Ordinary async tasks and chat callbacks cannot infer an owner.
-            if (frame.startupWorker && session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()) {
+            // Only reviewed global work may cross from an ownerless callback.
+            // The session and callback loader were checked above.
+            if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()
+                    && (frame.startupWorker || LegacyTravel.backupTimer(plugin.getPluginMeta(), callback, delay, period))) {
                 return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
             throw denied(session, "schedule", null, "missing owner or foreign callback");
