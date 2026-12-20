@@ -1036,3 +1036,38 @@ EasyCommandBlocker=owner-and-async:b5bc554701f4a5ec4637b0ba24d9582d9f6acfa29472b
 LPC needs no plugin-specific transformation in this test. The EasyCommandBlocker
 adapter recognizes only the exact bundled kick template. A changed console action
 stays blocked and produces one diagnostic per plugin instance.
+
+## OpenInv 5.3.5 on Canvas 26.3
+
+Use Java 25, a fresh output path, the 26.3 server libraries and the unmodified
+[OpenInv 5.3.5 release](https://github.com/Jikoo/OpenInv/releases/tag/5.3.5).
+The SQLite directory contains both `sqlite-jdbc-3.49.1.0.jar` and its matching
+`.pom`. The runner verifies the input hashes and uses the isolated boot harness.
+
+```sh
+python3 -B dev/compat/check_openinv.py "$SERVER263" "$MOJANG263" "$EULA" \
+  "$LIBRARIES263" "$TEMP/openinv" "$OPENINV" "$SQLITE"
+```
+
+OpenInv declares Folia support and runs with strict admission. The test helper
+grants inventory access to just one of two non-operators. Both clients use
+protocol 777 and stand two blocks apart. The observer requires both players
+to belong to the current region at every command and inventory click. The
+unauthorized player must see an unknown command and no window. The viewer
+takes three emeralds, then returns the same stack after restart. The test
+checks the server inventories, both clients' slot updates and both shutdowns.
+
+This checks a shared region owner only. The observer does not protect a live
+inventory shared across owners. Moving targets, remote or offline inventory
+edits and cross-world transfers remain untested. The previous 26.4 trial
+reported an unsupported server version. This result covers only 26.3.
+
+## OkTreasures 1.0.2-beta on Canvas 26.4.1
+
+Keep this build off the passing list. In isolated trials, four searches failed
+to return a location. An observer traced the beach search worker to a Bukkit
+main-thread executor callback with no region owner. Across two boots ordinary
+chests opened, but all four shipwreck map attempts stalled with the loot tables
+intact. No treasure was saved. A fix needs to capture chunk data on its owner,
+coordinate shared search state and place the distant chest on its own region.
+Retest both the map and the destination chest before claiming success.
