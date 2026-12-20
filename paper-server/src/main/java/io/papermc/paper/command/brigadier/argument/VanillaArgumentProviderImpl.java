@@ -449,6 +449,14 @@ public class VanillaArgumentProviderImpl implements VanillaArgumentProvider {
 
         @Override
         public P parse(final StringReader reader) throws CommandSyntaxException {
+            // Plugins also parse item literals during enable, outside command dispatch.
+            // Use CraftItemFactory's parser there. Keep any active command context intact.
+            if (this.nmsBase instanceof net.minecraft.commands.arguments.SerializableArgument.ContextfulBrigadierWrapper<?> wrapper
+                    && wrapper.argument() instanceof ItemArgument && !net.minecraft.commands.CommandBox.hasParseContext()) {
+                @SuppressWarnings("unchecked")
+                M item = (M) new net.minecraft.commands.arguments.item.ItemParser(CraftRegistry.getMinecraftRegistry()).parse(reader);
+                return this.converter.convert(item);
+            }
             return this.converter.convert(this.nmsBase.parse(reader));
         }
 
