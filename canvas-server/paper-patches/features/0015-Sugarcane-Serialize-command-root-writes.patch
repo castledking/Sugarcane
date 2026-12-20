@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 01:41:18 -0800
+Subject: [PATCH] Sugarcane - Coordinate command root writes with async snapshots
+
+
+diff --git a/src/main/java/io/papermc/paper/command/brigadier/UpstreamRootNode.java b/src/main/java/io/papermc/paper/command/brigadier/UpstreamRootNode.java
+index 5ae9d70891cbffe9baebeefc8bfc81250dea1e4a..6261278972a7d3a48b9d1ef3518492910a75a95f 100644
+--- a/src/main/java/io/papermc/paper/command/brigadier/UpstreamRootNode.java
++++ b/src/main/java/io/papermc/paper/command/brigadier/UpstreamRootNode.java
+@@ -52,7 +52,10 @@ public class UpstreamRootNode extends RootCommandNode<CommandSourceStack> {
+
+         for (final DownstreamRootNode downstreamNode : this.downstreamNodes) {
+             final CommandNode converted = downstreamNode.converter().convertSubtree(node);
+-            downstreamNode.downstreamNode().addChild(converted);
++            // Sugarcane - pair with the short root snapshot taken by the async command builder.
++            synchronized (downstreamNode.downstreamNode()) {
++                downstreamNode.downstreamNode().addChild(converted);
++            }
+             if (merged) {
+                 downstreamNode.converter().removeNodeMapping(node);
+             }
+@@ -64,7 +67,10 @@ public class UpstreamRootNode extends RootCommandNode<CommandSourceStack> {
+         final CommandNode<CommandSourceStack> existing = this.sourceOfTruth.getChild(name);
+         this.sourceOfTruth.removeCommand(name);
+         for (final DownstreamRootNode<?> downstreamNode : this.downstreamNodes) {
+-            downstreamNode.downstreamNode().removeCommand(name);
++            // Sugarcane - pair with the short root snapshot taken by the async command builder.
++            synchronized (downstreamNode.downstreamNode()) {
++                downstreamNode.downstreamNode().removeCommand(name);
++            }
+             if (existing != null) {
+                 downstreamNode.converter().removeSubtreeMapping(existing);
+             }
+@@ -75,7 +81,10 @@ public class UpstreamRootNode extends RootCommandNode<CommandSourceStack> {
+     public void clearAll() {
+         this.sourceOfTruth.clearAll();
+         for (final DownstreamRootNode downstreamNode : this.downstreamNodes) {
+-            downstreamNode.downstreamNode().clearAll();
++            // Sugarcane - pair with the short root snapshot taken by the async command builder.
++            synchronized (downstreamNode.downstreamNode()) {
++                downstreamNode.downstreamNode().clearAll();
++            }
+             downstreamNode.converter().clearAndReset(this.sourceOfTruth, downstreamNode.downstreamNode());
+         }
+     }

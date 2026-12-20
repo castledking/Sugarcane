@@ -564,3 +564,38 @@ python3 -B dev/compat/check_auth.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$C
 **Default registration remains unreliable.** In three fresh two-client trials, the account persisted every time. Only one trial automatically signed the player in after registration. The other two correctly failed the default check. In all three trials, the returning player signed in through the pre-join dialog after restart, used the probe command, logged out and lost access. A second player cancelled registration and never reached the command handler. The probe checks both clients' attempts, the server's execution log and the replies.
 
 The `--explicit` run sets `settings.registration.forceLoginAfterRegister` in the disposable copy. It requires the new account to remain signed out until a separate sign-in after restart. The `--flags` run uses no clients and tests BungeeCord alone, then Velocity alone. The player tests have both flags off. WorldGuard reported all three combinations correctly. These checks exclude real proxy traffic, premium accounts, GeoIP, permissions providers, inventory protection and production authentication. PacketEvents 2.15.1 was present. Keep the disposable output private.
+
+## ServerManager and Allium development reloads on Canvas 26.4.1
+
+This check replaces a **single development JAR** using `/sm pm reload Allium`. The global server reload and datapack reload guards stay in place. Minecraft patch 0023 takes a snapshot of the suggestion root and rejects stale command packets. Paper patch 0015 coordinates the corresponding root writes. Permission checks and plugin events run outside the snapshot lock.
+
+Use the standalone ServerManager 1.0.3 with the regional Allium reload path and Allium 1.0.6 with the disabled-host chat cleanup guard. Use an empty test server without addons or service consumers. The manager schedules inventory preparation on player owners, runs the swap on the global scheduler and sends command refreshes back to each player. This is a development convenience. It cannot guarantee that arbitrary plugin workers, listeners, custom GUI state or retained service references are safe across a reload.
+
+Build a normal `Allium.jar` first. For the second build, add a command named `sugarhotprobe` under `commands` in the test copy of plugin.yml, and add this handler at the end of `AlliumBootstrap.onEnable` after successful startup. Keep this build out of production.
+
+```java
+getCommand("sugarhotprobe").setExecutor((sender, command, label, args) -> {
+    sender.sendMessage("AlliumRevisionB-" + sender.getName());
+    getLogger().info("HOTPROBE " + sender.getName());
+    return true;
+});
+```
+
+```sh
+python3 -B dev/compat/check_swaps.py hotswap "$CANVAS" "$MOJANG" "$EULA" "$TEMP/swap" \
+    "$MANAGER" "$ALLIUM" --replacement "$SECOND_ALLIUM"
+python3 -B dev/compat/check_swaps.py reload "$CANVAS" "$MOJANG" "$EULA" "$TEMP/scripts" "$SKRIPT"
+```
+
+The test uses two synthetic players 8,192 blocks apart. It checks the original, replacement and restored builds in order, first from the operator's command and then from the console on a second boot. It checks command packet contents, one execution per player, both connections and the restored JAR digest. The ordinary boot summary flags the two planned disables. The dedicated verifier requires those transitions and rejects lifecycle errors. The separate script check uses Skript 2.17.2 and reloads a named script twice per boot, checking both players' identities after each edit.
+
+## Legacy recipe and GUI materials on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_swaps.py material "$CANVAS" "$MOJANG" "$EULA" "$TEMP/items" \
+    "$TOME" "$BARS" "$MENDING" --libraries "$LIBRARIES"
+```
+
+The unmodified archives are pinned in [check_swaps.py](check_swaps.py). ExperienceTome 1.2.0 documents AIR as an empty recipe slot. Its adapter translates those keys into spaces while preserving surrounding ingredients. PurpurBars 4.0.0 deliberately omits its API version. Only its two GUI icon methods get modern material references. Other recipe and class conversions keep normal Bukkit rules.
+
+On two fresh accounts, the fixture checks a rejected occupied corner, a valid recipe through Bukkit's crafting API, real sneak/use and use packets, and exact stored and player XP through restart. It also checks the two PurpurBars menu icons and matching boss bar add/remove IDs. It checks MendingBeGone 1.3.2 on a pickaxe and enchanted book in a disposable inventory, including retention of Efficiency II. No villager trades, transfer between players, or boss bar metric accuracy were tested.

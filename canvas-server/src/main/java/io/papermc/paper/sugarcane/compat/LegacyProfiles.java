@@ -192,6 +192,7 @@ public final class LegacyProfiles {
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
         SpigotProxyConfig.inspect(meta, file);
+        LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
         if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
@@ -262,6 +263,8 @@ public final class LegacyProfiles {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("ExperienceTome")) {
+                LegacyMaterials.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
                 SkriptInventory.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("PlayerKits2") || name.equals("Codex"))) {

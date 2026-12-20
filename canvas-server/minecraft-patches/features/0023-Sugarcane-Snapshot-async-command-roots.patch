@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 01:41:18 -0800
+Subject: [PATCH] Sugarcane - Snapshot async command roots and reject stale refreshes
+
+
+diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
+index eca9172cb4ab431c58b994ae6da277076bd385a1..b19e8c29fcdf29d2b38051c6b15d9831045bda6c 100644
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -460,6 +460,9 @@ public class Commands {
+     // Paper end - Perf: Async command map building
+
+     public void sendCommands(final ServerPlayer player) {
++        // Sugarcane - several refreshes may race on the async command pool during a plugin swap.
++        final var connection = player.connection;
++        final long revision = connection.sugarcaneCommandRevision.incrementAndGet();
+         // Paper start - Send empty commands if tab completion is disabled
+         if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.tabCompletion) {
+             player.connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(new com.mojang.brigadier.tree.RootCommandNode<>(), SuggestionBox.COMMAND_NODE_INSPECTOR));
+@@ -468,6 +471,7 @@ public class Commands {
+         // Paper end - Send empty commands if tab completion is disabled
+         // Paper start - Perf: Async command map building
+         COMMAND_SENDING_POOL.execute(() -> {
++            if (connection.sugarcaneCommandRevision.get() != revision) return;
+             final com.mojang.brigadier.tree.RootCommandNode<net.minecraft.commands.suggestions.SuggestionContext> usableCommandRoot = this.suggestionBox.buildUsableCommandRoot(player);
+
+             final java.util.Collection<String> bukkit = new java.util.LinkedHashSet<>();
+@@ -492,7 +496,9 @@ public class Commands {
+                 }
+
+             // Canvas start - region threading
+-                updatedPlayer.connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(usableCommandRoot, SuggestionBox.COMMAND_NODE_INSPECTOR));
++                if (updatedPlayer.connection == connection && connection.sugarcaneCommandRevision.get() == revision) {
++                    connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(usableCommandRoot, SuggestionBox.COMMAND_NODE_INSPECTOR));
++                }
+             }, null, 1L);
+             // Canvas end - region threading
+         });
+diff --git a/net/minecraft/commands/SuggestionBox.java b/net/minecraft/commands/SuggestionBox.java
+index 358f8d4a7a31a8ce35e111fa54dac70b38b329d5..2bb4da3db8a76f29cf2f65715dba550703fbdc64 100644
+--- a/net/minecraft/commands/SuggestionBox.java
++++ b/net/minecraft/commands/SuggestionBox.java
+@@ -128,7 +128,8 @@ public class SuggestionBox extends CommandBox<SuggestionContext> {
+     }
+
+     public RootCommandNode<SuggestionContext> buildUsableCommandRoot(final ServerPlayer player) { // Paper - Perf: Async command map building
+-        Map<CommandNode<SuggestionContext>, CommandNode<SuggestionContext>> playerCommands = new HashMap<>();
++        // Sugarcane - node equality and hash codes can traverse mutable children during registration.
++        Map<CommandNode<SuggestionContext>, CommandNode<SuggestionContext>> playerCommands = new java.util.IdentityHashMap<>();
+         RootCommandNode<SuggestionContext> root = new RootCommandNode<>();
+         playerCommands.put(this.dispatcher.getRoot(), root);
+         fillUsableCommands(this.dispatcher.getRoot(), root, new ServerPlayerSuggestionContext(player), playerCommands);
+@@ -143,7 +144,17 @@ public class SuggestionBox extends CommandBox<SuggestionContext> {
+     private static <S> void fillUsableCommands(
+         final CommandNode<S> source, final CommandNode<S> target, final S commandFilter, final Map<CommandNode<S>, CommandNode<S>> converted
+     ) {
+-        for (CommandNode<S> child : source.getChildren()) {
++        // Sugarcane - only snapshot the mutable dispatcher root. Never run permission predicates
++        // or plugin code under the monitor used by UpstreamRootNode.
++        final java.util.Collection<CommandNode<S>> children;
++        if (source instanceof RootCommandNode<?>) {
++            synchronized (source) {
++                children = java.util.List.copyOf(source.getChildren());
++            }
++        } else {
++            children = source.getChildren();
++        }
++        for (CommandNode<S> child : children) {
+             // Paper start - Brigadier API
+             if (child.clientNode != null) {
+                 child = child.clientNode;
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index df39a7d942883c557f4caf09900b522839fd300c..8148da5a7cfd4babbfd0ea1645d038ef39c90437 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -274,6 +274,7 @@ public class ServerGamePacketListenerImpl
+     private static final Component CHAT_VALIDATION_FAILED = Component.translatable("multiplayer.disconnect.chat_validation_failed");
+     private static final Component INVALID_COMMAND_SIGNATURE = Component.translatable("chat.disabled.invalid_command_signature").withStyle(ChatFormatting.RED);
+     public ServerPlayer player;
++    public final java.util.concurrent.atomic.AtomicLong sugarcaneCommandRevision = new java.util.concurrent.atomic.AtomicLong();
+     public final PlayerChunkSender chunkSender;
+     private int tickCount;
+     private int ackBlockChangesUpTo = -1;
