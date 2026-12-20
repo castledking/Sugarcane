@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 03:39:24 -0800
+Subject: [PATCH] Sugarcane - Detach plugin loaders before closing archives
+
+---
+ .../group/SimpleListPluginClassLoaderGroup.java   |  7 +++++++
+ .../manager/PaperPluginInstanceManager.java       | 15 +++++++++------
+ 2 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/SimpleListPluginClassLoaderGroup.java b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/SimpleListPluginClassLoaderGroup.java
+index 23b6cb297f46c9c2b2944a3ab4031c31414620ad..36dc159c2a290628f1e796d5f56c827a0e5b919f 100644
+--- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/SimpleListPluginClassLoaderGroup.java
++++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/group/SimpleListPluginClassLoaderGroup.java
+@@ -35,8 +35,15 @@ public abstract class SimpleListPluginClassLoaderGroup implements PluginClassLoa
+         for (ConfiguredPluginClassLoader loader : this.classloaders) {
+             try {
+                 return this.lookupClass(name, resolve, loader);
+             } catch (ClassNotFoundException ignored) {
++            } catch (IllegalStateException failure) {
++                // Sugarcane - an iterator can still see a peer removed during this lookup.
++                // Ignore only PluginClassLoader's closed ZIP failure from that stale peer.
++                if (loader == requester || !(failure.getCause() instanceof IllegalStateException cause)
++                        || !"zip file closed".equals(cause.getMessage()) || this.classloaders.contains(loader)) {
++                    throw failure;
++                }
+             }
+         }
+
+         return null;
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
+index 86b954bb3f6b358e41050b2dae7dc3f1f905487b..35ce543346a1db97a5727543a50e5769b64f7974 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
+@@ -245,16 +245,19 @@ class PaperPluginInstanceManager {
+             FeatureHooks.flushAsyncAppenders();
+
+             ClassLoader classLoader = plugin.getClass().getClassLoader();
+             if (classLoader instanceof ConfiguredPluginClassLoader configuredPluginClassLoader) {
++                // Sugarcane - stop publishing the loader before closing its archive.
++                // A concurrent lookup may already hold an older group snapshot.
+                 try {
+-                    configuredPluginClassLoader.close();
+-                } catch (IOException ex) {
+-                    this.server.getLogger().log(Level.WARNING, "Error closing the classloader for '" + pluginName + "'", ex); // Paper - log exception
++                    PaperClassLoaderStorage.instance().unregisterClassloader(configuredPluginClassLoader);
++                } finally {
++                    try {
++                        configuredPluginClassLoader.close();
++                    } catch (IOException ex) {
++                        this.server.getLogger().log(Level.WARNING, "Error closing the classloader for '" + pluginName + "'", ex);
++                    }
+                 }
+-                // Remove from the classloader pool inorder to prevent plugins from trying
+-                // to access classes
+-                PaperClassLoaderStorage.instance().unregisterClassloader(configuredPluginClassLoader);
+             }
+
+         } catch (Throwable ex) {
+             this.handlePluginException("Error occurred (in the plugin loader) while disabling "
