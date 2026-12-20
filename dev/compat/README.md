@@ -107,6 +107,30 @@ python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" 
 python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
 ```
 
+## InventoryRollbackPlus on 26.4
+
+The adapter matches InventoryRollbackPlus 1.8.6 by normalized fingerprint under an owner-and-async profile. It transforms the reviewed classes during loading. The archived JAR and its descriptor stay unchanged. The isolated fixture uses the following entries in `config/sugarcane-legacy.properties`.
+
+```properties
+admission.default=strict
+InventoryRollbackPlus=owner-and-async:58dbab0962c48730241fe7bd2d235a296cc41fa0fdb99f0249cb1fe1d0f7bc85
+```
+
+* The plugin checks command permissions and arguments. Forced snapshots follow the target player. The all-player command schedules each snapshot individually and uses per-player feedback. The backup message still means that the plugin requested a save. Only a subsequent read confirms persistence.
+* Backup reads stay on a worker. The menu follows the staff player. The main preview renders in one owner tick and delayed slot updates skip closed menus. Item decoding in the continuation can cost owner time on large inventories.
+* Main and Ender Chest restores run on the original online target's scheduler. Ender Chest feedback and sound follow the write. The adapter only resolves the plugin's selected synchronous calls while on the required owner. Arbitrary worker calls to `callSyncMethod` remain unsupported.
+
+[The two-client test](check_rollback.py) starts the players 8,192 blocks apart. Staff force a backup of the second player. The fixture empties the inventory, checks counts, shuts down, restarts and clicks through the stock menus. It checks both clients' feedback and saved slots, including the previous empty save. The main case expects seven diamonds in slot zero and an equipped iron helmet. The Ender Chest case places a chest and deposits seven diamonds, takes the backup, withdraws and clears them, then verifies that the restore only affects the chest. Disconnect cases remove the target after preview and before the last click. They require an offline refusal, zero restored items and no success message.
+
+```sh
+python3 -B dev/compat/check_rollback.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/irp-main" "$IRP"
+python3 -B dev/compat/check_rollback.py --disconnect "$CANVAS" "$MOJANG" "$EULA" "$TEMP/irp-left" "$IRP"
+python3 -B dev/compat/check_rollback.py --ender "$CANVAS" "$MOJANG" "$EULA" "$TEMP/irp-ender" "$IRP"
+python3 -B dev/compat/check_rollback.py --ender --disconnect "$CANVAS" "$MOJANG" "$EULA" "$TEMP/irp-ender-left" "$IRP"
+```
+
+For each control, add `--paper`, use the Paper 26.4 server archive and provide a fresh output directory. The tests use default YAML storage. They do not establish behavior for MySQL, disconnects during a write, mass backups, other restore buttons, shulker delivery, teleports or simultaneous restores to one target.
+
 ## PlayerKits2 and Codex on 26.4
 
 [The paired test](check_ajneb.py) uses unmodified PlayerKits2 1.25.2 and Codex 2.13.2 with generated YAML data. The server matches each JAR separately. Under an owner-and-async profile, the adapter moves the local-file join callback and first-join setup to the original player's scheduler. It coordinates overlapping additions, lookups and removals in the menu list. The kit timer schedules a refresh for each viewer and checks that the window is still tracked on arrival.
