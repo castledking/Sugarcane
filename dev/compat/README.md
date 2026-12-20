@@ -2,6 +2,16 @@
 
 `boot.py` runs two boots of a fresh world. It keeps the same world for the second boot and verifies the plugin files before each start. It uses Linux Bubblewrap with a separate network namespace, a minimal filesystem, a clean environment and disposable server data. Do not mount a running server or copy credentials into the lab. Use Python 3.11+, PyYAML, OpenJDK 25 and an already accepted EULA. The local Java paths in `BOX` match the Arch Linux lab. Adjust the runtime paths for other distributions. The four region workers are checked for each Canvas run.
 
+## Inventory ownership
+
+Paper feature 0010 checks the viewer's tick owner on entry to both synchronous `openInventory` overloads. On 26.4, an off-owner call from DonutOrders 1.0.3 reached `initMenu` after the client had received a window, two other plugins had received an off-owner inventory event and the server had assigned the new container. The earlier check leaves the previous view in place. The plugin still needs to open its menu on the viewer's entity scheduler. The server cannot promise the synchronous return value of a deferred open.
+
+[The isolated probe](check_menus.py) opens a nine-slot chest on the owner and attempts both overloads from the global thread and a region 8,192 blocks away. It checks the original view, open and close event counts, and the two real windows received by the viewer. The second window uses the next container ID. The remote client must receive none. The four specific thread refusals per boot are deliberate. Any additional ownership diagnostic fails the test. Never install the [probe](MenuProbe.java) on a live server.
+
+```sh
+python3 -B dev/compat/check_menus.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/menus"
+```
+
 ## Scheduler profile
 
 The [chat test](ChatProbe.java) opens two protocol 778 clients 8,192 blocks apart in a disposable world. It checks the owner of each immediate reply on first boot and restart. It also requires refusal of delayed and repeating replies, attempts to inherit a sender through a detached async job and the same forwarding attempts under the other profiles. The test runs as part of `check_async.py`.
@@ -10,7 +20,7 @@ Paper feature 0007 adds an optional bridge for a Bukkit plugin that already decl
 
 The [probe](check_async.py) checks a native plugin with and without an exact pin. It verifies startup, nested asynchronous scheduling, refusal of synchronous scheduling, cleanup on disable and restart. A third boot deliberately supplies a mismatched native pin and an exact async-only pin for an unmarked plugin. The first remains native and the second must fail admission.
 
-Paper feature 0006 extends Sugarcane's existing Bukkit scheduler hook. The [execution model](../legacy/README.md#execution-model) explains the boundaries. No profile is installed by default. The opt-in test rules pin the ordered, uncompressed loader contents. The JSON evidence also records the whole-file SHA-256 for artifact comparisons. Never use a passing boot as an automatic admission rule.
+Paper feature 0006 extends Sugarcane's existing Bukkit scheduler hook. The [execution model](../legacy/README.md#execution-model) explains the boundaries. Unconfigured legacy Bukkit jars are auto-admitted under bridged `owner-and-async` routing with a warning that prints the jar fingerprint. Pin `Name=owner-and-async:<fingerprint>` to review an exact build, use `Name=deny` to block one, or set `admission.default=strict` for opt-in-only admission (this harness does that for its strict columns). Paper plugins, custom loaders and external library lists are never auto-admitted. The opt-in test rules pin the ordered, uncompressed loader contents. The JSON evidence also records the whole-file SHA-256 for artifact comparisons. Never use a passing boot as an automatic admission rule.
 
 ```sh
 python3 -B dev/compat/check_async.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/async"
@@ -48,9 +58,54 @@ python3 -B dev/compat/boot.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/profile" "$GP" 
 python3 -B dev/compat/check_stock.py "$TEMP/control" "$TEMP/profile"
 ```
 
-The last check currently returns 1 for incomplete parity. Two protocol 778 clients verify a 121-block claim, a successful break outside it, a denied break and restored block inside it, a saved balance of 37 and arrival after `/home` across 8,192 blocks. Both starts passed the claim and balance checks. Canvas refused a synchronous backup timer from an async connection event. The home command tried to retrieve a distant chunk synchronously and the client never arrived. The same Paper player did arrive. Both servers logged the EssentialsX unsupported-version diagnostic.
+The last check returns 0 with complete parity on both starts. Two protocol 778 clients verify a 121-block claim, a successful break outside it, a denied break and restored block inside it, a saved balance of 37 and arrival after `/home` across 8,192 blocks. Feature patch 0011 limits synchronous remote chunk, material, biome and height reads to off-thread callers. Time and weather changes can be queued to the global owner. Feature 0012 handles the reviewed EssentialsX teleport paths. The scenario also verifies `/tpr` arrival and `/day`. Ownerless synchronous timers scheduled from async callbacks (such as the Essentials backup timer during connection configuration) run on the global tick. Both servers logged the EssentialsX unsupported-version diagnostic.
 
 Run the four Essentials add-ons separately from the core comparison. AntiBuild blocks the unprivileged visitor even outside the claim on both servers. EssentialsSpawn requested work against another plugin's session during join on Canvas. No reload, combat or arbitrary integrations are certified.
+
+## End portal claim protection
+
+Sugarcane 26.4 accepts the reviewed GPDupeFix 1.0.0 build only when explicitly enabled. Its Bukkit descriptor has no Folia declaration. With the upstream GriefPrevention 16.18.8 pair, use the two entries below in `config/sugarcane-legacy.properties`. The existing GP profile remains experimental. Skip both entries and the addon when using the native GP3D 19.3.2 build tested here.
+
+```properties
+GriefPrevention=owner-and-async:60ed1a49a6afeae4531f56d7462f2417f62fda624a260ea0f6c4a2b5664b6df8
+GPDupeFix=reviewed
+```
+
+The addon registered a synchronous interaction listener. It scans nearby frames and calls GP's build check on the player owner. `EVENT_ONLY` grants no timers. The server rejected both an unlisted addon and a private copy with an extra resource on first start and restart. The descriptor stayed unchanged.
+
+[The two-client test](check_portals.py) creates a real claim with the appropriate command for each GP provider. A non-operator guest uses a real Eye of Ender. The [fixture](PortalProbe.java) prepares a ring and inspects the world four ticks after the interaction. Each of these outcomes held on the Paper-based control and the four-worker fork with the unchanged GP and addon pair. The private GP3D build also matched without the addon. Each server ran the same checks after a cold restart.
+
+| Guest action | Eyes remaining from two | Portal blocks | Protected test block |
+| --- | ---: | ---: | --- |
+| Attempt final eye without build trust | 2 | 0 | Preserved |
+| Add an eye to an incomplete ring | 1 | 0 | Preserved |
+| Complete a wilderness ring | 1 | 9 | Replaced |
+| Complete the ring with build trust | 1 | 9 | Replaced |
+| Attempt again after revocation | 2 | 0 | Preserved |
+
+The scope is one loaded ring orientation per setup and these exact artifacts. Unloaded borders, unusual claim shapes, concurrent edits and other GP versions remain unverified. Profile selection leaves Folia's ownership checks intact.
+
+```sh
+python3 -B dev/compat/check_portals.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/paper" "$GP" --addon "$ADDON"
+python3 -B dev/compat/check_portals.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/fork" "$GP" --region --addon "$ADDON"
+python3 -B dev/compat/check_portals.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/native" "$GP3D" --region
+```
+
+## AdvancedBan 2.3.0
+
+**Blocked on the four-worker fork.** The unmodified release bundle fails strict admission. Both the offline 26.4 Paper control and the fork with a per-build profile enabled the plugin on a fresh world and after restart. Running a real moderation command exposed a failure those lifecycle checks missed.
+
+The console banned one of two unprivileged, whitelisted test guests using the plugin's namespaced command. Paper disconnected the target with the test reason. On the fork the player stayed connected for the entire eight-second observation window and had to disconnect voluntarily. Both servers refused the retry before and after restart and allowed a new session following unban. The other guest stayed online throughout each boot.
+
+On the fork, creation and revocation both tried to use `BukkitMethods.runSync` from an asynchronous callback with no known owner. Revocation reached `callRevokePunishmentEvent` even though login enforcement had already changed. A database write or a successful next login cannot establish that all moderation events ran. Keep the scheduler refusal and test the target's actual connection before approving any adapter. This trial does not exercise authenticated logins, proxy bans, third-party listeners or an external database.
+
+Use an accepted EULA, a fresh output directory per run and a temporary profile file outside the server. The fork regression exits nonzero for the known failure after recording both sessions in `result.json`. The Paper run must pass.
+
+```sh
+echo 'AdvancedBan=owner-and-async:3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be41b48acdaec6c0ac7aa' > "$TEMP/ban.properties"
+python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" "$ADVANCEDBAN"
+python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
+```
 
 ## BetterRTP player comparison
 
@@ -117,3 +172,110 @@ done
 ```
 
 The second command tests one supplied native Bukkit listener with optional dependencies in isolated copies. The `off` and `mismatch` runs are negative controls. Inspect `first.transfer` and `restart.transfer` in each `run/result.json`. Require client and server arrival, the intended listener enabled, positive material reads and zero ownership or listener errors before crediting that listener path. A zero-read transfer does not exercise the snapshot. The script records failures without relaxing any server checks. It does not certify unrelated plugin features.
+
+### Multiverse first import on 26.4
+
+A first import of a world without a configured spawn triggers a synchronous
+terrain check during Multiverse-Core enable. The region scheduler starts after
+that enable returns. Waiting on a region task there prevents the server from
+ever reaching the console. Sugarcane rejects compatibility reads that would
+enqueue a chunk wait during bootstrap. This does not weaken Folia ownership
+checks or make arbitrary synchronous cross-region calls safe.
+
+The first-import adapter in feature 0012 targets the admitted owner-and-async Multiverse-Core 5.9.0
+fingerprint in `MultiverseSpawn`. It changes the initial spawn lookup in
+memory, leaving the plugin file and descriptor intact. New imports start with
+the world's saved spawn. The region owner runs Multiverse's terrain search,
+then the global scheduler saves a correction only if the world, Multiverse
+entry and spawn are still current. Existing configured spawns are left alone.
+A search beyond the owned region is refused with a diagnostic. This test
+covers boot and restart, not portal travel or inventory isolation.
+
+Run the existing isolated harness with the stock Core 5.9.0, Inventories 5.3.7
+and Portals 5.3.0 jars, a fresh output directory and an accepted EULA. Use a
+private profile file containing the following lines.
+
+```properties
+admission.default=auto
+Multiverse-Core=owner-and-async:07a092b12b3ddf77e34324604105692e9dfecbe878676b9860636562b044afdd
+```
+
+```sh
+python3 dev/compat/boot.py --region --profiles "$profiles" --delay 6 \
+  "$server" "$mojang" "$eula" "$out" "$core" "$inventories" "$portals"
+python3 dev/compat/check_multiverse.py "$out"
+```
+
+### Player world commands on 26.4
+
+Feature 0012 also adapts two command paths in memory for admitted
+`owner-and-async` builds. The stock JARs stay unchanged. See `LegacyTravel`
+for the call sites and `check_travel.py` for the exact input hashes.
+
+* For EssentialsX 2.22.0, the immediate teleport path snapshots a player
+  destination on its owner, runs the pre-event on the mover, checks terrain
+  on the destination region and completes from native teleportAsync. An
+  immediate charge follows arrival. Off-owner terrain checks use the ordinary
+  safe-ground search instead of reading or changing flight state. A search
+  that would wait on a different region can fail with a diagnostic.
+* For Multiverse-Core 5.9.0, the plugin checks the sender and parses options.
+  Only the prepared create operation runs on the global scheduler. Player
+  feedback runs on the sender's owner. This does not grant extra permissions.
+
+Use a sanitized, stopped, disposable 26.4 fixture with an accepted EULA,
+cached server dependencies and API, the stock plugins, English messages,
+default world names, zero teleport delay, empty ops and no prior test players
+or worlds named `test` or `forbidden`. Choose a spawn near End island terrain.
+The test copies the fixture and runs both boots in an isolated network.
+Never install the invulnerable test listener or launch the output on a public
+server. It is deliberately offline with synthetic players.
+
+```sh
+python3 dev/compat/check_travel.py "$fixture" "$server" "$fresh_output"
+```
+
+The probe checks actual positions for `/world world_the_end` and `/s RidgeTest`,
+owner context, pre-event cancellation, non-op denial, player feedback for
+`/mv create test normal -t flat` and the flat world's type after restart.
+The test does not certify timed teleports, nonzero economy transactions,
+disconnect races, inventory isolation or other plugin releases. Essentials
+can still print its unsupported server version warning at startup.
+
+### Skript and InvSee++ on 26.4
+
+Paper patch 0013 and Minecraft patch 0021 let Paper parse standalone item
+literals using the registry when no command context is bound. The ordinary
+dispatcher still supplies its own context. Paper patch 0014 identifies
+legacy plugins registering commands after enable so that their callbacks
+can submit global work. Patch 0012 applies these additional, fingerprinted
+class adaptations in memory through `LegacyClasses`.
+
+* Skript 2.16.2 and 2.17.2 normally use one repeating task to refresh all
+  player inventories. Coalesce requests per player and use one tick on that
+  player's scheduler. A retired player drops the pending update.
+* InvSee++ 0.31.25 normally requests a zero-tick initial delay for its global
+  permission refresh. Use one tick and retain the 1,200-tick period. After
+  the plugin's save event, persist an online inventory only when the backing
+  object still belongs to the same connected player on the executing region.
+  Refuse detached or offline saves. Never load a fake player's data into a
+  live session.
+* EssentialsX 2.22.0 can initialize a random teleport center from the first
+  world's border. The player command samples its height on the center region.
+  Destination chunk loading and the height search follow the destination,
+  and the completion handler follows the target player.
+
+Use each original Skript JAR separately, plus matching InvSee++, Clear and
+Give 0.31.25 JARs. The fixture uses automatic admission for the explicitly
+non-Folia InvSee++ build, an exact Skript profile and two native add-ons.
+
+```sh
+python3 -B dev/compat/check_commands.py "$server" "$mojang" "$eula" "$fresh_output" \
+  "$skript" "$invsee" "$clear" "$give"
+```
+
+Two loopback clients stand 8,192 blocks apart. Both run a script, receive
+its message and get two diamonds. The test counts the remote grant and
+clear, checks the two viewer windows and verifies the cleared item stays
+absent while unrelated emeralds survive restart. Ender chest commands have
+feedback checks only. Dragging, trading, simultaneous edits, offline player
+files, arbitrary scripts and plugin reloads remain outside this result.

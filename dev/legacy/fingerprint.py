@@ -10,7 +10,7 @@ def fingerprint(path):
     result = sha256()
     with ZipFile(path) as jar:
         entries = [entry for entry in jar.infolist() if not entry.is_dir()]
-        if not entries or len(entries) > 16384 or len({entry.filename for entry in entries}) != len(entries):
+        if not entries or len(entries) > 32768 or len({entry.filename for entry in entries}) != len(entries):
             raise ValueError("empty, duplicate or excessive jar entries")
         if sum(entry.file_size for entry in entries) > 128 << 20:
             raise ValueError("uncompressed jar exceeds 128 MiB")

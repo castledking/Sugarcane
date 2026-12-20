@@ -40,6 +40,7 @@ public final class LegacyProfiles {
         "mace-glitch-fix", new Reviewed(Profile.MACE, "3d79c5abb0fa0d6e827e1001df4d73ab0a1c02285961e497475b4ed5cc8c5c5f"),
         "ImageMOTD", new Reviewed(Profile.EVENT_ONLY, "9431252263c326e8d3348cdd7e556af588bec9dda225a59e7dc4c8133ac6bb9c"),
         "TradableClaimBlocks", new Reviewed(Profile.EVENT_ONLY, "883c8d674ed19d6e678d07b340984e1c06ecfe6719e21f45c88c89f062f2327f"),
+        "GPDupeFix", new Reviewed(Profile.EVENT_ONLY, "658b836a6b69a875f86d2fd5f790b8421f74d34c51a81bf8499d978a930dcecd"),
         "WorldEditHotKey", new Reviewed(Profile.EVENT_ONLY, "1f90f72e042c23021b62f0ca5b6dde8738280f8930e4a46e5a58185c5a3c140e")
     );
     private static final Logger LOGGER = LoggerFactory.getLogger("SugarcaneLegacy");
@@ -51,6 +52,29 @@ public final class LegacyProfiles {
 
     // Native plugins opt into a read-only teleport view independently of the task scheduler.
     private static final Map<PluginMeta, Boolean> TELEPORT_READERS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<PluginMeta, Boolean> WORLD_ROUTERS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    static boolean worldRouter(PluginMeta meta) {
+        return WORLD_ROUTERS.containsKey(meta);
+    }
+
+    private static void checkRouterPin(JarFile file, PluginDescriptionFile meta) {
+        String pin = CONFIG.getProperty("bridge.world-router", "").trim();
+        String prefix = meta.getName() + ":";
+        if (!pin.startsWith(prefix)) return;
+        try {
+            if (meta.getPaperPluginLoader() == null && meta.getLibraries().isEmpty()
+                    && pin.substring(prefix.length()).matches("[0-9a-f]{64}") && pin.equals(prefix + fingerprint(file))) {
+                WORLD_ROUTERS.put(meta, Boolean.TRUE);
+                LOGGER.info("Authorized world router {}", meta.getDisplayName());
+                return;
+            }
+        } catch (IOException | SecurityException ex) {
+            LOGGER.warn("Cannot verify world router {}", meta.getName(), ex);
+        }
+        LOGGER.warn("Denied world routing for {}. Check bridge.world-router.", meta.getName());
+    }
+
     private static final String TELEPORT_PREFIX = "bridge.teleport-materials.";
 
     private LegacyProfiles() {}
@@ -134,7 +158,7 @@ public final class LegacyProfiles {
                 final var entry = entries.nextElement();
                 if (entry.isDirectory()) continue;
                 final long size = entry.getSize();
-                if (size < 0 || size > remaining || !seen.add(entry.getName()) || seen.size() > 16384) {
+                if (size < 0 || size > remaining || !seen.add(entry.getName()) || seen.size() > 32768) {
                     throw new IOException("Unbounded or duplicate jar entry");
                 }
                 remaining -= size;
@@ -162,19 +186,34 @@ public final class LegacyProfiles {
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
         checkTeleportPin(file, meta);
+        checkRouterPin(file, meta);
         if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
             admit(file, meta);
         }
         return true;
     }
 
+    private static boolean strictDefault() {
+        return "strict".equals(CONFIG.getProperty("admission.default", "").trim());
+    }
+
     public static boolean admit(final JarFile file, final PluginMeta meta) {
         final String name = meta.getName();
         final String setting = CONFIG.getProperty(name, "").trim();
-        if (setting.isEmpty()) return false;
+        if (setting.equals("deny")) {
+            LOGGER.warn("Denied {}. Blocked by an explicit deny in {}.", name, FILE);
+            return false;
+        }
+        // Drop-in default: an unconfigured legacy Bukkit jar is admitted under bridged
+        // owner-and-async routing with a loud warning, unless admission.default=strict.
+        final boolean auto = setting.isEmpty() && !strictDefault() && !meta.isFoliaSupported()
+            && meta instanceof PluginDescriptionFile;
+        if (setting.isEmpty() && !auto) return false;
         final Reviewed builtin = REVIEWED.getOrDefault(name, PACKS.get(name));
         final Reviewed rule;
-        if (meta.isFoliaSupported()) {
+        if (auto) {
+            rule = new Reviewed(Profile.OWNER_AND_ASYNC, "");
+        } else if (meta.isFoliaSupported()) {
             if (!(meta instanceof PluginDescriptionFile) || !setting.matches("async-only:[0-9a-f]{64}")) {
                 LOGGER.warn("Denied async bridge for {}. Expected an exact native Bukkit pin.", name);
                 return false;
@@ -202,9 +241,24 @@ public final class LegacyProfiles {
             return false;
         }
         try {
-            if (!rule.fingerprint().equals(fingerprint(file))) {
+            final String actual = fingerprint(file);
+            if (!auto && !rule.fingerprint().equals(actual)) {
                 LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
                 return false;
+            }
+            if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Core")) {
+                MultiverseSpawn.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("Essentials")) {
+                LegacyTravel.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
+                LegacyClasses.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
+                SkriptInventory.review(meta, actual);
+            }
+            if (auto) {
+                LOGGER.warn("Auto-admitted unreviewed legacy plugin {} under experimental {} compatibility"
+                    + " (jar fingerprint {}). Pin {}=owner-and-async:{} in {} to review this exact build,"
+                    + " or {}=deny to block it.", meta.getDisplayName(), rule.profile(), actual, name, actual, FILE, name);
             }
         } catch (IOException | SecurityException ex) {
             LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);

@@ -75,6 +75,17 @@ def is_reviewed_pack(path, row, fingerprint):
     return expected is not None and fingerprint(path) == expected
 
 
+def is_reviewed_event(path, row, fingerprint):
+    # Match only the explicitly reviewed versions and loader contents in LegacyProfiles.
+    reviews = {
+        ("GPDupeFix", "1.0.0"): "658b836a6b69a875f86d2fd5f790b8421f74d34c51a81bf8499d978a930dcecd",
+        ("TradableClaimBlocks", "1.0"): "883c8d674ed19d6e678d07b340984e1c06ecfe6719e21f45c88c89f062f2327f",
+    }
+    pin = reviews.get((row["name"], row["version"]))
+    return (pin is not None and row["descriptor"] == "plugin.yml" and row["eligible"]
+            and not row["declares_folia"] and fingerprint(path) == pin)
+
+
 def assess(text,meta):
     name=re.escape(meta["name"])
     run,_,stop=text.partition("Stopping server")
@@ -94,7 +105,8 @@ def assess(text,meta):
         r"(?:Plugin |\bTask(?: #\d+)? for )"+name+r" v\S+"
         r"(?: in world [^\r\n]+? at -?\d+, -?\d+)? generated an exception|"
         r"Unhandled exception executing command .* in plugin "+name+r" v\S+)",text,re.I))
-    errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"\]",text,re.I))
+    # ItemJoin, among others, uses [Plugin_ERROR] for failures while staying enabled.
+    errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"(?:_ERROR)?\]",text,re.I))
     denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))
     missing=bool(re.search(r"Unknown/missing dependency plugins: .* to run '"+name+r"'",text,re.I))
     if rejected:
@@ -125,7 +137,7 @@ def boot(root,phase,jars,delay,players=False):
         cmd=box+[root,"/lab","--chdir","/lab",
                  "--ro-bind",here/driver,"/test/stock_players.py",
                  "--ro-bind",here.parent/"region-tests/client.py","/test/client.py",
-                 "python3","-Bu","/test/stock_players.py",phase]+(["--chat"] if players=="chat" else [])+JAVA
+                 "python3","-Bu","/test/stock_players.py",phase]+(["--"+players] if players in ("chat","menus") else [])+JAVA
     with log.open("xb") as stream, subprocess.Popen(cmd,cwd=root,stdin=subprocess.PIPE,
            stdout=stream,stderr=subprocess.STDOUT) as proc:
         try:
@@ -190,9 +202,14 @@ def main(a, *, runner=None):
         selected=set()
         for rule in rules:
             name,_,value=rule.partition("=")
+            if name=="admission.default" and value in ("strict","auto"):
+                continue
+            if value=="deny" and name in inputs:
+                continue
             if value=="reviewed" and name in inputs and name not in selected:
-                if not is_reviewed_pack(*inputs[name],fingerprint):
-                    raise ValueError("Profile must pin an exact reviewed Paper datapack")
+                if not (is_reviewed_pack(*inputs[name],fingerprint)
+                        or is_reviewed_event(*inputs[name],fingerprint)):
+                    raise ValueError("Profile must pin an exact reviewed build")
                 selected.add(name)
                 continue
             mode,_,pin=value.partition(":")
@@ -203,7 +220,11 @@ def main(a, *, runner=None):
             selected.add(name)
         if not selected:
             raise ValueError("Profile must pin a jar in this run")
+        if not any(rule.startswith("admission.default=") for rule in rules):
+            rules.insert(0,"admission.default=strict")
         (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
+    elif getattr(a,"region",False):
+        (root/"config/sugarcane-legacy.properties").write_text("admission.default=strict\n")
     players=getattr(a,"players",False)
     props=PROPERTIES.replace("server-port=0","server-port=25566")
     rtp=getattr(a,"rtp_config",None)

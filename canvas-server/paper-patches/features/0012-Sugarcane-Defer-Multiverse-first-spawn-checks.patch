@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 19 Dec 2026 21:10:31 -0800
+Subject: [PATCH] Sugarcane - Adapt pinned legacy plugin calls
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+index 1ac6093d2..c8178f5f2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+@@ -405,6 +405,7 @@ public final class CraftMagicNumbers implements UnsafeValues {
+ 
+     @Override
+     public byte[] processClass(PluginDescriptionFile pdf, String path, byte[] clazz) {
++        clazz = io.papermc.paper.sugarcane.compat.LegacyClasses.adapt(pdf, path, clazz);
+         // Paper start
+         if (DISABLE_OLD_API_SUPPORT) {
+             return clazz;

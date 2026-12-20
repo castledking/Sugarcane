@@ -1,0 +1,231 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 18 Dec 2026 23:30:00 -0800
+Subject: [PATCH] Sugarcane - Bridge reviewed legacy world and teleport calls
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index 013a0e59d691edbfe146b4ae4e829d329cf8a147..c2095b428f6856c4125cc9a8ab4bdee7ab2a8025 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -365,6 +365,10 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public Chunk getChunkAt(int x, int z) {
++        // Sugarcane start - bridge reviewed legacy sync chunk retrieval
++        Chunk bridged = io.papermc.paper.sugarcane.compat.LegacyCompat.chunkAt(this, x, z);
++        if (bridged != null) return bridged;
++        // Sugarcane end
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.getHandle(), x, z, "Async chunk retrieval"); // Folia - region threading
+         warnUnsafeChunk("getting a faraway chunk", x, z);
+         net.minecraft.world.level.chunk.LevelChunk chunk = (net.minecraft.world.level.chunk.LevelChunk) this.world.getChunk(x, z, ChunkStatus.FULL, true);
+@@ -802,6 +806,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setTime(long time) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setTime(time))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify time off of the global region"); // Folia - region threading
+         long margin = (time - this.getFullTime()) % SharedConstants.TICKS_PER_GAME_DAY;
+         if (margin < 0) margin += SharedConstants.TICKS_PER_GAME_DAY;
+@@ -815,6 +821,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setFullTime(long time) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setFullTime(time))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify time off of the global region"); // Folia - region threading
+         final Holder<net.minecraft.world.clock.WorldClock> clock = this.world.dimensionType().defaultClock()
+             .orElseThrow(() -> new IllegalArgumentException("Cannot set time in world without world clock"));
+@@ -834,6 +842,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setFullTime(final WorldClock clock, final long time) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setFullTime(clock, time))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify time off of the global region"); // Canvas - region threading
+         Preconditions.checkArgument(clock != null, "clock cannot be null");
+         this.setFullTime(PaperWorldClock.bukkitToMinecraftHolder(clock), time);
+@@ -953,6 +963,10 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public int getHighestBlockYAt(int x, int z, org.bukkit.HeightMap heightMap) {
++        // Sugarcane start - bridge reviewed legacy heightmap retrieval
++        Integer bridgedHeight = io.papermc.paper.sugarcane.compat.LegacyCompat.highestBlockY(this, x, z, heightMap);
++        if (bridgedHeight != null) return bridgedHeight;
++        // Sugarcane end
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.world, x >> 4, z >> 4, "Cannot retrieve chunk asynchronously"); // Folia - region threading
+         warnUnsafeChunk("getting a faraway chunk", x >> 4, z >> 4); // Paper
+         // Transient load for this tick
+@@ -1241,6 +1255,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setStorm(boolean hasStorm) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setStorm(hasStorm))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify weather off of the global region"); // Folia - region threading
+         this.world.getWeatherData().setRaining(hasStorm, WeatherChangeEvent.Cause.PLUGIN);
+         this.setWeatherDuration(0); // Reset weather duration (legacy behaviour)
+@@ -1254,6 +1270,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setWeatherDuration(int duration) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setWeatherDuration(duration))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify weather off of the global region"); // Folia - region threading
+         this.world.getWeatherData().setRainTime(duration);
+     }
+@@ -1265,6 +1283,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setThundering(boolean thundering) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setThundering(thundering))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify weather off of the global region"); // Folia - region threading
+         this.world.getWeatherData().setThundering(thundering, ThunderChangeEvent.Cause.PLUGIN);
+         this.setThunderDuration(0); // Reset weather duration (legacy behaviour)
+@@ -1278,6 +1298,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setThunderDuration(int duration) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setThunderDuration(duration))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify weather off of the global region"); // Folia - region threading
+         this.world.getWeatherData().setThunderTime(duration);
+     }
+@@ -1289,6 +1311,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setClearWeatherDuration(int duration) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setClearWeatherDuration(duration))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify weather off of the global region"); // Folia - region threading
+         this.world.getWeatherData().setClearWeatherTime(duration);
+     }
+@@ -1542,15 +1566,19 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setHardcore(boolean hardcore) {
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setHardcore(hardcore))) return;
+         io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         this.world.serverLevelData.setHardcore(hardcore);
+     }
+ 
+     @Override
+     public void setTicksPerSpawns(SpawnCategory spawnCategory, int ticksPerCategorySpawn) {
+-        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         Preconditions.checkArgument(spawnCategory != null, "SpawnCategory cannot be null");
+         Preconditions.checkArgument(CraftSpawnCategory.isValidForLimits(spawnCategory), "SpawnCategory.%s are not supported", spawnCategory);
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setTicksPerSpawns(spawnCategory, ticksPerCategorySpawn))) return;
++        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+ 
+         this.world.ticksPerSpawnCategory.put(spawnCategory, ticksPerCategorySpawn);
+     }
+@@ -1608,9 +1636,11 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public void setSpawnLimit(SpawnCategory spawnCategory, int limit) {
+-        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         Preconditions.checkArgument(spawnCategory != null, "SpawnCategory cannot be null");
+         Preconditions.checkArgument(CraftSpawnCategory.isValidForLimits(spawnCategory), "SpawnCategory.%s are not supported", spawnCategory);
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setSpawnLimit(spawnCategory, limit))) return;
++        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+ 
+         this.spawnCategoryLimit.put(spawnCategory, limit);
+     }
+@@ -1738,7 +1768,6 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+     @SuppressWarnings({"unchecked", "rawtypes"})
+     @Override
+     public boolean setGameRuleValue(String rule, String value) {
+-        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         // No null values allowed
+         if (rule == null || value == null) return false;
+ 
+@@ -1751,7 +1780,13 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+         if (!this.getHandle().getGameRules().rules.has(nms)) {
+             return false;
+         }
+-        return !CraftEventFactory.handleGameRuleSet(nms, nms.deserialize(value).getOrThrow(), this.getHandle(), null).cancelled();
++        // Sugarcane start - validate before submitting so bad input still fails synchronously
++        final Object deserialized = nms.deserialize(value).getOrThrow();
++        // Reviewed legacy plugins may submit global state changes to the global tick. True means accepted.
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setGameRuleValue(rule, value))) return true;
++        // Sugarcane end
++        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
++        return !CraftEventFactory.handleGameRuleSet(nms, deserialized, this.getHandle(), null).cancelled();
+     }
+ 
+     @Override
+@@ -1784,7 +1819,6 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public <T> boolean setGameRule(org.bukkit.@NotNull GameRule<T> rule, @NotNull T newValue) {
+-        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         Preconditions.checkArgument(rule != null, "GameRule cannot be null");
+         Preconditions.checkArgument(newValue != null, "GameRule value cannot be null");
+ 
+@@ -1803,6 +1837,9 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+             convertedValue = newValue;
+         }
+ 
++        // Sugarcane - reviewed legacy plugins may submit global state changes to the global tick. True means accepted.
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.toGlobal(() -> this.setGameRule(rule, newValue))) return true;
++        io.papermc.paper.threadedregions.RegionizedServer.ensureGlobalTickThread("Cannot modify server settings off of the global region"); // Folia - region threading
+         return !CraftEventFactory.handleGameRuleSet(nms, convertedValue, this.getHandle(), null).cancelled();
+     }
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+index 816822c870a7c7c41e065240e0912b78107441c8..d53a2f6ee5882b80d815449b36d47c83752ea367 100644
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+@@ -224,6 +224,10 @@ public class CraftBlock implements Block {
+         // Sugarcane - a pinned veto listener can read a value already copied by the destination owner.
+         final Material captured = io.papermc.paper.sugarcane.compat.TeleportMaterials.lookup(this.level, this.position);
+         if (captured != null) return captured;
++        // Sugarcane start - bridge reviewed legacy cross-region material reads
++        final Material bridged = io.papermc.paper.sugarcane.compat.LegacyCompat.blockMaterial(this.level, this.position);
++        if (bridged != null) return bridged;
++        // Sugarcane end
+         return this.getBlockState().getBukkitMaterial();
+     }
+ 
+@@ -323,6 +327,10 @@ public class CraftBlock implements Block {
+ 
+     @Override
+     public Biome getBiome() {
++        // Sugarcane start - bridge reviewed legacy cross-region biome reads
++        final Biome bridgedBiome = io.papermc.paper.sugarcane.compat.LegacyCompat.blockBiome(this.level, this.position, false);
++        if (bridgedBiome != null) return bridgedBiome;
++        // Sugarcane end
+         // Folia start - region threading
+         if (this.level instanceof ServerLevel serverWorld) {
+             ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(serverWorld, this.position, "Cannot read world asynchronously");
+@@ -333,6 +341,10 @@ public class CraftBlock implements Block {
+ 
+     @Override
+     public Biome getComputedBiome() {
++        // Sugarcane start - bridge reviewed legacy cross-region biome reads
++        final Biome bridgedBiome = io.papermc.paper.sugarcane.compat.LegacyCompat.blockBiome(this.level, this.position, true);
++        if (bridgedBiome != null) return bridgedBiome;
++        // Sugarcane end
+         // Folia start - region threading
+         if (this.level instanceof ServerLevel serverWorld) {
+             ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(serverWorld, this.position, "Cannot read world asynchronously");
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+index 2f6e36e4973def2dd11ae7875fb0100780e9fac7..c054c5bee17ce9ed38843dcd8a893eecae72e3e2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -322,6 +322,10 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+         Preconditions.checkState(!this.entity.generation, "Cannot teleport entity to an other world during world generation");
+         location.checkFinite();
+ 
++        // Sugarcane start - bridge reviewed legacy sync teleports to async
++        Boolean bridgedTeleport = io.papermc.paper.sugarcane.compat.LegacyCompat.teleportSync(this, location, cause, flags);
++        if (bridgedTeleport != null) return bridgedTeleport;
++        // Sugarcane end
+         return this.teleport0(location, cause, flags);
+     }
+ 

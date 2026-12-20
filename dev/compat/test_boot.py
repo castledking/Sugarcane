@@ -1,6 +1,6 @@
 """Regression tests for plugin attribution in the paired boot ledger."""
 import unittest
-from boot import assess, is_reviewed_pack, reviewed_packs
+from boot import assess, is_reviewed_event, is_reviewed_pack, reviewed_packs
 
 
 class SchedulerMessages(unittest.TestCase):
@@ -8,6 +8,10 @@ class SchedulerMessages(unittest.TestCase):
         trace=("\n[INFO]: [Example] Enabling Example v1.2\n"+message+
                "\n[INFO]: Stopping server\n[INFO]: [Example] Disabling Example v1.2\n")
         return assess(trace,{"name":"Example"})
+
+    def test_error_suffix_does_not_hide_an_unsupported_server(self):
+        self.assertEqual("started-with-errors", self.status("[ERROR]: [Example_ERROR] unsupported")["status"])
+        self.assertEqual("started", self.status("[ERROR]: [ExampleExt_ERROR] unsupported")["status"])
 
     def test_folia_and_bukkit_task_failures(self):
         for prefix in ("Async task for","Global task for","Entity task for","Region task for",
@@ -53,6 +57,27 @@ class SchedulerMessages(unittest.TestCase):
                         "[INFO]: Stopping server\n[INFO]: Example | Status: Disabled"):
             with self.subTest(message=message):
                 self.assertEqual(self.status(message)["status"],"started")
+
+
+class ReviewedEvents(unittest.TestCase):
+    def test_claim_blocks_uses_only_reviewed_event_profile(self):
+        pin = "883c8d674ed19d6e678d07b340984e1c06ecfe6719e21f45c88c89f062f2327f"
+        meta = dict(name="TradableClaimBlocks", version="1.0", descriptor="plugin.yml",
+                    eligible=True, declares_folia=False)
+        self.assertTrue(is_reviewed_event(None, meta, lambda _: pin))
+        self.assertFalse(is_reviewed_event(None, meta, lambda _: "0"*64))
+        self.assertFalse(is_reviewed_event(None, meta | dict(version="1.1"), lambda _: pin))
+
+
+    def test_gpd_update_requires_a_new_review(self):
+        pin="658b836a6b69a875f86d2fd5f790b8421f74d34c51a81bf8499d978a930dcecd"
+        meta=dict(name="GPDupeFix",version="1.0.0",descriptor="plugin.yml",eligible=True,declares_folia=False)
+        self.assertTrue(is_reviewed_event(None,meta,lambda _:pin))
+        self.assertFalse(is_reviewed_event(None,meta,lambda _:"0"*64))
+        for change in (dict(name="Other"),dict(version="1.0.1"),dict(descriptor="paper-plugin.yml"),
+                       dict(eligible=False),dict(declares_folia=True)):
+            with self.subTest(change=change):
+                self.assertFalse(is_reviewed_event(None,meta|change,lambda _:pin))
 
 
 class ReviewedPacks(unittest.TestCase):

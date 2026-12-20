@@ -15,8 +15,12 @@ class Visitor(Client):
         super().__init__(name, 25566)
         self.messages = []
         self.blocks = []
+        self.windows = []
 
     def observe_play(self, pid, data):
+        if pid == 61:
+            window, rest = take(data)
+            self.windows.append((window, take(rest)[0]))
         if pid == 9:
             self.blocks.append((data[:8], take(data[8:])[0]))
         if pid == 125 and len(data) < 8192:
@@ -80,6 +84,14 @@ async def exercise(server, phase):
         await asyncio.sleep(5)
         info["moved_to_remote"] = (12296.5, -60., 8.5) in a.positions[:n]
         info["home_arrival"] = (4104.5, -60., 8.5) in a.positions[n:]
+        n = len(a.positions)
+        info["commands"]["tpr"] = await a.command("essentials:tpr")
+        await asyncio.sleep(10)
+        info["tpr_arrival"] = any(abs(x-4104.5) > 64 or abs(z-8.5) > 64 for x, y, z in a.positions[n:])
+        await console("minecraft:tp FieldTest 4104.5 -60 8.5")
+        info["commands"]["day"] = await a.command("day")
+        await asyncio.sleep(2)
+        info["day_set"] = "time was set to" in " ".join(s for pid, s in info["commands"]["day"] if pid == 125)
         edge = 1 if phase == "first" else -1
         await console("minecraft:clear RidgeTest")
         info["outside"] = await b.dig(12296+edge, 1)
@@ -97,7 +109,7 @@ async def exercise(server, phase):
         await asyncio.sleep(1)
 
 
-async def exercise_chat(server):
+async def exercise_pair(server, mode):
     clients = [Visitor("FieldTest"), Visitor("RidgeTest")]
     try:
         for c, x in zip(clients, (4104.5, 12296.5)):
@@ -112,6 +124,24 @@ async def exercise_chat(server):
             async with asyncio.timeout(20):
                 while abs(c.positions[-1][0]-x) > 1:
                     await asyncio.sleep(.1)
+        if mode == "--menus":
+            owner, other = clients
+            await owner.command("menuprobe")
+            async with asyncio.timeout(10):
+                while len(owner.windows) < 2:
+                    if owner.task.done() or other.task.done():
+                        raise RuntimeError("Client left before menu verification")
+                    await asyncio.sleep(.1)
+            await asyncio.sleep(1)
+            # This custom view allocates the next ID on reopen. A rejected attempt
+            # must not even consume an ID. Protocol 778 uses type 0 for a 9x1 chest.
+            first = owner.windows[0][0]
+            if owner.windows != [(first, 0), (first % 100 + 1, 0)] or other.windows:
+                raise RuntimeError(f"Unexpected menu packets {owner.windows} / {other.windows}")
+            if any(c.task.done() for c in clients):
+                raise RuntimeError("Client disconnected")
+            print("MENU_WINDOWS 2 0", flush=True)
+            return
         for c in clients:
             c.send(9, string("test reply")+struct.pack(">qq", int(time.time()*1000), 0)+bytes(6))
         await asyncio.sleep(3)
@@ -123,8 +153,8 @@ async def exercise_chat(server):
 
 
 async def main():
-    chat = sys.argv[2]=="--chat"
-    server = await asyncio.create_subprocess_exec(*sys.argv[3 if chat else 2:], stdin=asyncio.subprocess.PIPE,
+    paired = sys.argv[2] in ("--chat", "--menus")
+    server = await asyncio.create_subprocess_exec(*sys.argv[3 if paired else 2:], stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     ready = asyncio.Event()
 
@@ -137,8 +167,8 @@ async def main():
     log = asyncio.create_task(relay())
     try:
         await asyncio.wait_for(ready.wait(), 110)
-        if chat:
-            await exercise_chat(server)
+        if paired:
+            await exercise_pair(server, sys.argv[2])
         else:
             await exercise(server, sys.argv[1])
     finally:

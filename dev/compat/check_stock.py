@@ -34,6 +34,8 @@ def inspect(folder, region):
             "balance": "$37" in messages["essentials:balance"],
             "remote": client["moved_to_remote"],
             "home_arrival": client["home_arrival"],
+            "tpr_arrival": client["tpr_arrival"],
+            "day_set": "time was set to" in messages["day"] and "Cannot modify time" not in text,
             "no_owner_violation": "Thread failed main thread check" not in text,
             "no_event_failure": "Could not pass event" not in text,
         }

@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 19 Dec 2026 21:10:31 -0800
+Subject: [PATCH] Sugarcane - Frame legacy command registration
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/lifecycle/event/LifecycleEventRunner.java b/src/main/java/io/papermc/paper/plugin/lifecycle/event/LifecycleEventRunner.java
+index 9146f18a6a8ecfb3a3580f15df6d917deec8a903..a91c143fb2b2bae7348beb4f2dd2dbd98de6fe79 100644
+--- a/src/main/java/io/papermc/paper/plugin/lifecycle/event/LifecycleEventRunner.java
++++ b/src/main/java/io/papermc/paper/plugin/lifecycle/event/LifecycleEventRunner.java
+@@ -53,7 +53,13 @@ public class LifecycleEventRunner {
+                 if (event instanceof final OwnerAwareLifecycleEvent<?> ownerAwareEvent) {
+                     ownerAwareGenericHelper(ownerAwareEvent, registeredHandler.owner());
+                 }
+-                registeredHandler.lifecycleEventHandler().run(event);
++                if (io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS.equals(eventType)
++                        && registeredHandler.owner() instanceof Plugin plugin) {
++                    io.papermc.paper.sugarcane.compat.LegacyCompat.registerCommands(plugin,
++                        () -> registeredHandler.lifecycleEventHandler().run(event));
++                } else {
++                    registeredHandler.lifecycleEventHandler().run(event);
++                }
+             } catch (final Throwable ex) {
+                 throw new RuntimeException("Could not run '%s' lifecycle event handler from %s".formatted(lifecycleEventType.name(), registeredHandler.owner().getPluginMeta().getDisplayName()), ex);
+             } finally {

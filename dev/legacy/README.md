@@ -1,6 +1,6 @@
 # Experimental Bukkit compatibility on Sugarcane 26.4
 
-The default is strict Folia admission. A green plugin list only describes plugins that made it through discovery. Inspect the startup log for rejected plugins and test real gameplay before updating a server.
+This experimental branch automatically tries eligible Bukkit plugins using the owner-and-async profile. This includes Bukkit descriptors with `folia-supported: false`. Treat an explicit opt-out as a compatibility warning. Use strict mode to require individual review. A green plugin list only describes plugins that made it through discovery. Inspect the startup log for rejected plugins and test real gameplay before updating a server.
 
 ## Plugin loader lifetime
 
@@ -17,14 +17,16 @@ With the original Paper control and the earlier Sugarcane build, append `--expec
 
 ## Select reviewed builds
 
-On a disposable instance, put only the entries you need in `config/sugarcane-legacy.properties` and restart. Remove an entry and restart to return it to Folia's default policy. The server never edits plugin descriptors. An absent file admits no legacy jars.
+On a disposable instance, put only the entries you need in `config/sugarcane-legacy.properties` and restart. In strict mode, removing a legacy plugin's rule blocks it at the next start. Without the strict setting, removing a rule restores automatic admission for eligible Bukkit plugins. A per-plugin `deny` blocks a legacy build. The server never edits plugin descriptors.
 
 ```properties
+admission.default=strict
 tps-hud=reviewed
 no-enderman-grief=reviewed
 WorldEditHotKey=reviewed
 mace-glitch-fix=reviewed
 TradableClaimBlocks=reviewed
+GPDupeFix=reviewed
 ImageMOTD=reviewed
 ```
 
@@ -35,6 +37,7 @@ ImageMOTD=reviewed
 | WorldEditHotKey 1.0.0 | Synchronous player event and command dispatch. | The test substitutes a command receiver for WorldEdit. It verifies swap cancellation and dispatch, not world editing. |
 | mace-glitch-fix 1.3.1 | Checks the victim and player attacker before a melee callback. A delayed placement correction follows its player. | Tested with developer mode off. No approval for other combat plugins or general event replay. |
 | ImageMOTD 1.1.0 | Server list ping on the network thread with a precomputed banner or text fallback. | No timers or world access. Banner generation, concurrent admin reloads and protocol translators are outside this test. |
+| GPDupeFix 1.0.0 | One synchronous player interaction on the player owner. No timers. | [Tested with GriefPrevention 16.18.8](../compat/README.md#end-portal-claim-protection). GP3D 19.3.2 already checks the opening. Omit this addon with GP3D. |
 | TradableClaimBlocks 1.0 | Synchronous player command and interaction on the player owner. | Tested with GriefPrevention3D 19.3.2. The claim plugin is a required operational dependency. No timers, cross-player transactions or promise of economic atomicity. |
 
 The [SF lab](../sf/README.md) checks the three additional builds.
@@ -48,6 +51,18 @@ An enabled datapack can change recipes, loot tables, height rules and other worl
 [LegacyProfiles](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/LegacyProfiles.java) pins the contents of each reviewed build, including descriptors, classes and resources. A repack with different entry order or an edited resource needs review. Check the exact loader input with `python3 dev/legacy/fingerprint.py path/to/plugin.jar`. The fingerprint is independent of ZIP timestamps and compression. It is distinct from a whole-file checksum.
 
 For a locally audited Bukkit plugin such as the fixture, use its exact descriptor name and `owner-timers:<fingerprint>`. This profile excludes custom loaders and declared libraries. Review external dependencies, class loading, shared mutable state, all callback captures and direct world accesses first. A fingerprint confirms which code was reviewed. It cannot establish thread safety. All plugins still run with server privileges and can call unsafe third-party code. There is no sandbox or automatic conversion of an arbitrary plugin.
+
+## Optional routing of Bukkit handlers by world
+
+One audited, native Bukkit plugin can supply per-world exclusions. The operator opts in with `bridge.world-router=<descriptor-name>:<fingerprint>` in the same properties file, using the fingerprint from `dev/legacy/fingerprint.py`. The provider must declare Folia support and have no external loader or descriptor libraries. A missing or changed pin leaves the provider without this capability. Pinning grants control over other plugins' event delivery, so it is an administrative decision. The caller and loader checks guard against accidental use in a shared process. They do not isolate hostile plugins.
+
+The experimental [WorldRouting](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/WorldRouting.java) entry point accepts the actual enabled provider, a map of plugin names to nonempty lists of exact world names or single prefix or suffix wildcards, and three booleans for blacklist mode, asynchronous denial and unknown-world denial. Use `prepare` on the provider's configuration worker. Validate and save before invoking its returned `Runnable` once. An empty table clears the rules. A stale publication fails after a second publication or provider close. The provider must serialize its writes and handle failures.
+
+* Feature patch 0009 captures a single immutable table at the beginning of the Bukkit event listener loop. Updates never unregister listeners. An event already in progress can finish under its original table. The same decision applies to native and admitted legacy listeners before any compatibility dispatch.
+* Synchronous player, entity, hanging, vehicle and inventory events use the subject's world on its owner. A foreign entity lookup fails with a diagnostic. Block, world and weather events use their world reference. Async events use the async flag without inspecting their subjects. Other events use the unknown-world flag.
+* Player commands passing through the Bukkit Brigadier node use the command's plugin identity or its defining plugin loader. An alias or namespaced label resolves to the same owner. Native Brigadier commands, direct executor calls, console commands, timers, services and arbitrary world mutations fall outside this scope.
+
+This filter cannot suspend a plugin, revoke work already running or make hot reload safe. Closing the provider detaches the table. The default configuration has no provider. Only the private 26.4 rehearsal has tested the paired provider so far.
 
 ## Optional player teleport veto
 
@@ -84,6 +99,26 @@ Run the [transfer tests](../compat/README.md#teleport-material-tests) before con
 - The separate `owner-and-async-worker:<fingerprint>` profile also accepts an immediate, one-shot asynchronous Bukkit task from a detached plugin worker. The exact plugin instance must be enabled, the caller and callback must share its classloader, and the caller must be off the tick threads. For `BukkitRunnable.runTaskAsynchronously(plugin)` the check looks one frame past that exact API method. A foreign plugin invoking a borrowed runnable still fails. An active frame for a different plugin is always refused. Without a frame, synchronous operations, delays and repeating submissions stay blocked. The task enters the same cancellation and disable tracking as the other async tasks. No tick ownership is assigned. A plugin still controls synchronization of its own database, caches and shutdown.
 - With `owner-and-async`, a listener handling an asynchronous Bukkit `AsyncPlayerChatEvent` may enqueue an immediate, non-repeating synchronous reply. It follows the chatting player on the next available entity tick. The chat listener itself remains asynchronous. Explicit delays, repeating timers, detached jobs and other asynchronous events cannot inherit that target. Plugins must still check ownership of anything else the reply accesses.
 - Other synchronous submissions without an owner, arbitrary worker threads, callbacks loaded by another plugin and unknown senders fail with a diagnostic. `callSyncMethod` also remains unavailable. Use entity and region schedulers for mutations. Direct cross-owner reads, synchronous cross-region teleport, arbitrary shared state, NMS access, inventory transactions, hot classloader reloads and server `/reload` have no compatibility guarantee. Native plugins keep their original checks.
+
+## Loader and ownership limits
+
+The loader fingerprint covers at most 32,768 unique non-directory entries
+and 128 MiB of expanded data. The offline verifier uses the same bounds.
+ServerCtrl 4.1.3 contains 17,388 files. Reject duplicate entries, unknown
+lengths and size mismatches even for a reviewed name.
+
+For an admitted owner-and-async plugin, Paper command registration can submit
+global work during startup or on the global tick. This does not assign an
+owner to detached worker callbacks. A synchronous inventory open still needs
+the viewer's owning region.
+
+The world bridge refuses to wait for a remote region during startup, on a
+tick thread or while stopping. Off-thread requests for the supported chunk,
+material, biome and height reads may wait for the region. Use native
+asynchronous calls when possible. A queued global setter or legacy teleport
+can return before the change takes effect. Do not use that return value to
+settle transactions. The reviewed immediate EssentialsX teleport adapter
+uses the actual transfer future.
 
 ## Repeat the disposable tests
 

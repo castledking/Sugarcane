@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 18 Dec 2026 23:30:00 -0800
+Subject: [PATCH] Sugarcane - Apply world policies at dispatch
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index f8d665e7d..bdd16b6c5 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -46,12 +46,14 @@ class PaperEventManager {
+         }
+         // Canvas - skip event if no listeners
+ 
++        final var routing = io.papermc.paper.sugarcane.compat.WorldRouting.current();
+         for (RegisteredListener registration : listeners) {
+             if (!registration.getPlugin().isEnabled()) {
+                 continue;
+             }
+ 
+             try {
++                if (routing != null && routing.blocks(registration.getPlugin(), event)) continue;
+                 io.papermc.paper.sugarcane.compat.LegacyCompat.event(registration, event);
+             } catch (AuthorNagException ex) {
+                 Plugin plugin = registration.getPlugin();

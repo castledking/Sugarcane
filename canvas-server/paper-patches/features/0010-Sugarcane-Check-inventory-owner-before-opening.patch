@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 18 Dec 2026 23:30:00 -0800
+Subject: [PATCH] Sugarcane - Check inventory owner before opening
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+index fb2f18f96..371b78ddb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+@@ -336,6 +336,8 @@ public class CraftHumanEntity extends CraftLivingEntity implements HumanEntity {
+ 
+     @Override
+     public InventoryView openInventory(Inventory inventory) {
++        // Sugarcane - initMenu runs after the open event, window packet and menu assignment.
++        this.checkInventoryOpenThread();
+         if (!(this.getHandle() instanceof ServerPlayer)) return null;
+         ServerPlayer player = (ServerPlayer) this.getHandle();
+         AbstractContainerMenu formerContainer = this.getHandle().containerMenu;
+@@ -451,8 +453,15 @@ public class CraftHumanEntity extends CraftLivingEntity implements HumanEntity {
+         return this.getHandle().containerMenu.getBukkitView();
+     }
+ 
++    // Sugarcane - the synchronous Bukkit API cannot defer an open to the viewer's owner.
++    private void checkInventoryOpenThread() {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.entity,
++            "Cannot open inventory off the viewer's owning region. Use the viewer's entity scheduler.");
++    }
++
+     @Override
+     public void openInventory(InventoryView inventory) {
++        this.checkInventoryOpenThread(); // Sugarcane - before inspecting the view or closing the previous menu
+         Preconditions.checkArgument(this.equals(inventory.getPlayer()), "InventoryView must belong to the opening player");
+         if (!(this.getHandle() instanceof ServerPlayer)) return; // TODO: NPC support?
+         if (((ServerPlayer) this.getHandle()).connection == null) return;

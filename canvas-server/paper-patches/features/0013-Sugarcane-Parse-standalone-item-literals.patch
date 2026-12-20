@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 19 Dec 2026 21:10:31 -0800
+Subject: [PATCH] Sugarcane - Parse standalone item literals
+
+
+diff --git a/src/main/java/io/papermc/paper/command/brigadier/argument/VanillaArgumentProviderImpl.java b/src/main/java/io/papermc/paper/command/brigadier/argument/VanillaArgumentProviderImpl.java
+index 66dcb756b27dd26a1944ddaec6c63c2b7c3e8e3b..e5bb0c8c815219d0d51cc22aa879a9de2f1135e3 100644
+--- a/src/main/java/io/papermc/paper/command/brigadier/argument/VanillaArgumentProviderImpl.java
++++ b/src/main/java/io/papermc/paper/command/brigadier/argument/VanillaArgumentProviderImpl.java
+@@ -449,6 +449,14 @@ public class VanillaArgumentProviderImpl implements VanillaArgumentProvider {
+ 
+         @Override
+         public P parse(final StringReader reader) throws CommandSyntaxException {
++            // Plugins also parse item literals during enable, outside command dispatch.
++            // Use CraftItemFactory's parser there. Keep any active command context intact.
++            if (this.nmsBase instanceof net.minecraft.commands.arguments.SerializableArgument.ContextfulBrigadierWrapper<?> wrapper
++                    && wrapper.argument() instanceof ItemArgument && !net.minecraft.commands.CommandBox.hasParseContext()) {
++                @SuppressWarnings("unchecked")
++                M item = (M) new net.minecraft.commands.arguments.item.ItemParser(CraftRegistry.getMinecraftRegistry()).parse(reader);
++                return this.converter.convert(item);
++            }
+             return this.converter.convert(this.nmsBase.parse(reader));
+         }
+ 

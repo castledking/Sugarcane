@@ -1,12 +1,25 @@
 package io.papermc.paper.sugarcane.compat;
 
+import ca.spottedleaf.moonrise.common.util.TickThread;
 import io.papermc.paper.sugarcane.compat.LegacyProfiles.Profile;
+import io.papermc.paper.threadedregions.RegionizedServer;
+import io.papermc.paper.threadedregions.TickRegions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelAccessor;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Material;
+import org.bukkit.block.Biome;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.jspecify.annotations.Nullable;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -63,9 +76,29 @@ public final class LegacyCompat {
         return session != null && session.plugin == plugin ? session : null;
     }
 
+    /** Paper runs command registration after onEnable, outside its scoped scheduler context. */
+    public static void registerCommands(Plugin plugin, Runnable action) {
+        Session session = session(plugin);
+        if (session != null && session.live() && session.profile.ownerAndAsync()
+                && (!TickRegions.hasStarted() || Bukkit.isGlobalTickThread())) {
+            ScopedValue.where(CURRENT, new Frame(session, Owner.Global.INSTANCE, null)).run(action);
+        } else {
+            action.run();
+        }
+    }
+
     public static void enable(JavaPlugin plugin) {
         Profile profile = LegacyProfiles.profile(plugin.getPluginMeta());
         if (profile == null) {
+            if (LegacyProfiles.worldRouter(plugin.getPluginMeta())) {
+                WorldRouting.open(plugin);
+                try {
+                    plugin.setEnabled(true);
+                } finally {
+                    if (!plugin.isEnabled()) WorldRouting.close(plugin);
+                }
+                return;
+            }
             plugin.setEnabled(true);
             return;
         }
@@ -86,8 +119,134 @@ public final class LegacyCompat {
     }
 
     public static void close(Plugin plugin) {
+        WorldRouting.close(plugin);
         Session session = session(plugin);
         if (session != null) cancelAll(session, true);
+    }
+
+    private static @Nullable Session callerSession() {
+        ClassLoader serverLoader = LegacyCompat.class.getClassLoader();
+        return CALLERS.walk(frames -> {
+            var iterator = frames.iterator();
+            while (iterator.hasNext()) {
+                Class<?> caller = iterator.next().getDeclaringClass();
+                ClassLoader loader = caller.getClassLoader();
+                // Skip this class and Craft delegation between the API entry point and the plugin caller.
+                if (caller == LegacyCompat.class || loader == serverLoader) continue;
+                for (Session candidate : ACTIVE.values()) {
+                    if (candidate.plugin.getClass().getClassLoader() == loader) return candidate;
+                }
+                return null;
+            }
+            return null;
+        });
+    }
+
+    private static boolean bridgeable(@Nullable Session session) {
+        return session != null && session.live() && session.profile.ownerAndAsync();
+    }
+
+    private static void checkRegionDispatch(ServerLevel level, int x, int z) {
+        // No region (or global tick) may park waiting for another owner, including
+        // during startup or shutdown when no region is available to drain the queue.
+        if (TickRegions.hasStarted() && (TickThread.isTickThread() || Bukkit.isGlobalTickThread() || Bukkit.isStopping())) {
+            throw new UnsupportedOperationException("[SugarcaneLegacy] Cannot wait for chunk " + x + "," + z
+                + " in " + level.getWorld().getName() + " from a tick thread or during shutdown. Use the region scheduler.");
+        }
+        if (!TickRegions.hasStarted() || MultiverseSpawn.checking() || LegacyTravel.checkingTerrain()) {
+            throw new UnsupportedOperationException("[SugarcaneLegacy] Cannot wait for chunk " + x + "," + z
+                + " in " + level.getWorld().getName() + (!TickRegions.hasStarted()
+                ? " before region ticking starts. Defer this read to the region scheduler."
+                : " outside the terrain check's region."));
+        }
+    }
+
+    private static <T> T onChunkOwner(ServerLevel level, int chunkX, int chunkZ, java.util.function.Supplier<T> work) {
+        checkRegionDispatch(level, chunkX, chunkZ);
+        try {
+            return CompletableFuture.supplyAsync(work,
+                run -> RegionizedServer.getInstance().taskQueue.queueChunkTask(level, chunkX, chunkZ, run)).join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
+            throw ex;
+        }
+    }
+
+    /** A null miss always takes CraftWorld's original checked path. */
+    public static @Nullable Chunk chunkAt(CraftWorld world, int x, int z) {
+        if (ACTIVE.isEmpty()) return null;
+        ServerLevel level = world.getHandle();
+        if (TickThread.isTickThreadFor(level, x, z)) return null;
+        if (!bridgeable(callerSession())) return null;
+        checkRegionDispatch(level, x, z);
+        // Load through the chunk system instead of parking this region on another region's task queue.
+        CompletableFuture<Chunk> future = new CompletableFuture<>();
+        world.getChunkAtAsync(x, z, true, false, chunk -> {
+            if (chunk == null) {
+                future.completeExceptionally(new IllegalStateException("Chunk load failed at " + x + ", " + z));
+            } else {
+                future.complete(chunk);
+            }
+        });
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
+            throw ex;
+        }
+    }
+
+    /** A null miss always takes CraftBlock's original checked path. */
+    public static @Nullable Biome blockBiome(LevelAccessor level, BlockPos position, boolean computed) {
+        if (ACTIVE.isEmpty() || !(level instanceof ServerLevel serverLevel)) return null;
+        if (TickThread.isTickThreadFor(serverLevel, position)) return null;
+        if (!bridgeable(callerSession())) return null;
+        return onChunkOwner(serverLevel, position.getX() >> 4, position.getZ() >> 4, () -> {
+            var block = org.bukkit.craftbukkit.block.CraftBlock.at(serverLevel, position);
+            return computed ? block.getComputedBiome() : block.getBiome();
+        });
+    }
+
+    /** True when the work was accepted onto the global tick. The caller keeps its original checked path otherwise. */
+    public static boolean toGlobal(Runnable work) {
+        if (ACTIVE.isEmpty() || Bukkit.isGlobalTickThread()) return false;
+        Session session = callerSession();
+        if (!bridgeable(session)) return false;
+        Bukkit.getGlobalRegionScheduler().execute(session.plugin, work);
+        return true;
+    }
+
+    /** A null miss always takes CraftWorld's original checked path. */
+    public static @Nullable Integer highestBlockY(CraftWorld world, int x, int z, org.bukkit.HeightMap heightMap) {
+        if (ACTIVE.isEmpty()) return null;
+        ServerLevel level = world.getHandle();
+        if (TickThread.isTickThreadFor(level, x >> 4, z >> 4)) return null;
+        if (!bridgeable(callerSession())) return null;
+        return onChunkOwner(level, x >> 4, z >> 4, () -> world.getHighestBlockYAt(x, z, heightMap));
+    }
+
+    /** A null miss always takes CraftEntity's original checked path. True means the async teleport was accepted. */
+    public static @Nullable Boolean teleportSync(org.bukkit.craftbukkit.entity.CraftEntity entity,
+                                                 org.bukkit.Location location,
+                                                 org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
+                                                 io.papermc.paper.entity.TeleportFlag... flags) {
+        if (ACTIVE.isEmpty() || !Bukkit.isOwnedByCurrentRegion(entity)) return null;
+        if (!bridgeable(callerSession())) return null;
+        entity.teleportAsync(location, cause, flags);
+        return Boolean.TRUE;
+    }
+
+    /** A null miss always takes CraftBlock's original checked path. */
+    public static @Nullable Material blockMaterial(LevelAccessor level, BlockPos position) {
+        if (ACTIVE.isEmpty() || !(level instanceof ServerLevel serverLevel)) return null;
+        if (TickThread.isTickThreadFor(serverLevel, position)) return null;
+        if (!bridgeable(callerSession())) return null;
+        return onChunkOwner(serverLevel, position.getX() >> 4, position.getZ() >> 4,
+            () -> serverLevel.getBlockState(position).getBukkitMaterial());
     }
 
     public static void event(RegisteredListener listener, Event event) throws EventException {
@@ -126,6 +285,8 @@ public final class LegacyCompat {
     }
 
     public static void command(Command command, CommandSender sender, String label, String[] args) {
+        WorldRouting routing = WorldRouting.current();
+        if (routing != null && routing.blocks(command, sender)) return;
         Session session = command instanceof PluginCommand bukkit ? session(bukkit.getPlugin()) : null;
         if (session == null) {
             command.execute(sender, label, args);
@@ -135,7 +296,10 @@ public final class LegacyCompat {
             : sender instanceof Entity entity ? new Owner.Following(entity)
             : sender instanceof ConsoleCommandSender && Bukkit.isGlobalTickThread() ? Owner.Global.INSTANCE : null;
         checkOwner(session, "/" + label, owner);
-        ScopedValue.where(CURRENT, new Frame(session, owner, null)).run(() -> command.execute(sender, label, args));
+        Runnable dispatch = () -> ScopedValue.where(CURRENT, new Frame(session, owner, null))
+            .run(() -> command.execute(sender, label, args));
+        if (command.getName().equalsIgnoreCase("tpr") && LegacyTravel.prepareRandom(session.plugin, sender, dispatch)) return;
+        dispatch.run();
     }
 
     private static void checkOwner(Session session, String operation, Owner owner) {
@@ -166,6 +330,10 @@ public final class LegacyCompat {
         if (frame.owner == null) {
             if (frame.chatSender != null && delay == 0 && period < 0) {
                 return submit(session, new Owner.Following(frame.chatSender), callback, 1, period);
+            }
+            // An async callback has no region affiliation. Its sync timer can only mean the global tick.
+            if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()) {
+                return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
             throw denied(session, "schedule", null, "missing owner or foreign callback");
         }
