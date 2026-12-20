@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 03:36:59 -0800
+Subject: [PATCH] Sugarcane - Guard disabled Bukkit commands in Brigadier
+
+---
+ .../command/brigadier/bukkit/BukkitCommandNode.java    | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java b/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
+index 42db7d5ae95552fb30de359480182606e807468d..2ae4b43cebf541404c18cfb5da823f3aa7951f11 100644
+--- a/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
++++ b/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
+@@ -16,10 +16,11 @@ import net.minecraft.commands.CommandSource;
+ import org.bukkit.Bukkit;
+ import org.bukkit.Location;
+ import org.bukkit.command.Command;
+ import org.bukkit.command.CommandException;
+ import org.bukkit.command.CommandSender;
++import org.bukkit.command.PluginIdentifiableCommand;
+
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.logging.Level;
+@@ -28,13 +29,20 @@ import org.bukkit.event.server.TabCompleteEvent;
+
+ public class BukkitCommandNode extends LiteralCommandNode<CommandSourceStack> {
+
+     private final Command command;
+
++    // Sugarcane - dynamic commands can outlive a failed enable. Do not call the
++    // closed loader from command tree building, a cached parse or tab completion.
++    private static boolean hasDisabledOwner(Command command) {
++        return command instanceof PluginIdentifiableCommand identified && !identified.getPlugin().isEnabled();
++    }
++
+     private BukkitCommandNode(String literal, Command command, BukkitBrigCommand bukkitBrigCommand) {
+         super(
+             literal, bukkitBrigCommand, source -> {
++                if (hasDisabledOwner(command)) return false;
+                 // If the source is null, assume it's true.
+                 // As bukkit doesn't really map the command sender well in all cases
+                 if (source instanceof net.minecraft.commands.CommandSourceStack commandSourceStack && commandSourceStack.source == CommandSource.NULL) {
+                     return true;
+                 } else {
+@@ -72,10 +80,11 @@ public class BukkitCommandNode extends LiteralCommandNode<CommandSourceStack> {
+             this.literal = literal;
+         }
+
+         @Override
+         public int run(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
++            if (hasDisabledOwner(this.command)) return 0;
+             CommandSender sender = context.getSource().getSender();
+
+             String content = context.getRange().get(context.getInput());
+             String[] args = org.apache.commons.lang3.StringUtils.split(content, ' '); // fix adjacent spaces (from console/plugins) causing empty array elements
+
+@@ -97,10 +106,11 @@ public class BukkitCommandNode extends LiteralCommandNode<CommandSourceStack> {
+             this.literal = literal;
+         }
+
+         @Override
+         public CompletableFuture<Suggestions> getSuggestions(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) throws CommandSyntaxException {
++            if (hasDisabledOwner(this.command)) return Suggestions.empty();
+             // Paper start
+             org.bukkit.command.CommandSender sender = context.getSource().getSender();
+             String[] args = builder.getRemaining().split(" ", -1); // We need the command included -- Set limit to -1, allow for trailing spaces
+
+             List<String> results = null;

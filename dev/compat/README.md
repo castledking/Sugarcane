@@ -152,7 +152,10 @@ FAWE 2.16.3+44adc13 selected its 1.21.11 adapter, failed on the missing
 `Registries.CONFIGURED_FEATURE` field and left a command factory behind.
 Building help triggered a second exception and aborted server startup.
 Sugarcane now excludes commands owned by disabled plugins from automatic
-topics, aliases and plugin indexes. Enabled plugin factories still run normally.
+topics, aliases and plugin indexes. The Brigadier wrapper also checks for a
+disabled owner before permission checks, execution and completion. This keeps a
+closed editor loader from aborting the client command tree on login or a change
+of operator status. Enabled plugin factories still run normally.
 
 Multiverse-Portals 5.3.0 also tried to link WorldEdit classes after the provider
 had disabled. That failure left a closed loader in Multiverse-Core's destination

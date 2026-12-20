@@ -1,6 +1,11 @@
 package io.papermc.paper.sugarcane.compat;
 
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.bukkit.BukkitCommandNode;
 import java.util.List;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.craftbukkit.CraftServer;
@@ -11,6 +16,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.support.environment.Normal;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Normal
@@ -38,6 +44,27 @@ class DisabledHelpTest {
             verify(active).getAliases();
             verify(active).getLabel();
         }
+    }
+
+    @Test
+    void disabledAfterRegistrationSkipsPermissionExecutionAndSuggestions() throws Exception {
+        PluginCommand command = command(true);
+        CommandSourceStack source = mock(CommandSourceStack.class);
+        CommandSender sender = mock(CommandSender.class);
+        when(source.getSender()).thenReturn(sender);
+        when(command.testPermissionSilent(sender)).thenReturn(true);
+        var node = BukkitCommandNode.of("active", command);
+        assertTrue(node.canUse(source));
+
+        Plugin owner = command.getPlugin();
+        when(owner.isEnabled()).thenReturn(false);
+        assertFalse(node.canUse(source));
+        verify(command, times(1)).testPermissionSilent(sender);
+        @SuppressWarnings("unchecked")
+        CommandContext<CommandSourceStack> context = mock(CommandContext.class);
+        assertEquals(0, node.getCommand().run(context));
+        assertTrue(node.getChild("args").listSuggestions(context, new SuggestionsBuilder("active ", 7)).join().isEmpty());
+        verifyNoInteractions(context);
     }
 
     private static PluginCommand command(boolean enabled) {
