@@ -124,7 +124,7 @@ public final class LegacyCompat {
         if (session != null) cancelAll(session, true);
     }
 
-    private static @Nullable Session callerSession() {
+    static @Nullable Session callerSession() {
         ClassLoader serverLoader = LegacyCompat.class.getClassLoader();
         return CALLERS.walk(frames -> {
             var iterator = frames.iterator();
@@ -384,7 +384,7 @@ public final class LegacyCompat {
         });
     }
 
-    private static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
+    static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
         LegacyTask task;
         synchronized (session) {
             if (!session.live()) throw denied(session, "schedule", owner, "plugin disabled");

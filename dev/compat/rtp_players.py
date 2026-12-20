@@ -7,7 +7,7 @@ import sys
 from client import Client, string
 
 
-async def exercise(server,phase):
+async def exercise(server,phase,veto):
     async def console(line):
         server.stdin.write((line+"\n").encode())
         await server.stdin.drain()
@@ -28,6 +28,11 @@ async def exercise(server,phase):
         await asyncio.sleep(4)
         result["start"]=[list(c.positions[-1]) for c in (a,b)]
         result["origin_ok"]=all(abs(loc[0]-x)<.01 for loc,x in zip(result["start"],(4104.5,12296.5)))
+        if "-Dlab.rtp=true" in sys.argv:
+            a.send(7,string("betterrtp:rtp"))
+            await asyncio.wait_for(veto.wait(),40)
+            await asyncio.sleep(1.5)
+            result["veto_held"]=list(a.positions[-1]) == result["start"][0]
         for c in (a,b):
             c.send(7,string("betterrtp:rtp"))
         for _ in range(60):
@@ -49,17 +54,20 @@ async def main():
     server = await asyncio.create_subprocess_exec(*sys.argv[2:], stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     ready = asyncio.Event()
+    veto = asyncio.Event()
 
     async def relay():
         async for line in server.stdout:
             sys.stdout.buffer.write(line)
+            if b"RTP_VETO owner=true" in line:
+                veto.set()
             if b')! For help, type "help"' in line:
                 ready.set()
 
     log = asyncio.create_task(relay())
     try:
         await asyncio.wait_for(ready.wait(), 110)
-        await exercise(server, sys.argv[1])
+        await exercise(server, sys.argv[1], veto)
     finally:
         if server.returncode is None:
             server.stdin.write(b"stop\n")

@@ -109,7 +109,7 @@ python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" 
 
 ## BetterRTP player comparison
 
-The [position probe](rtp_players.py) requires the exact BetterRTP 3.4.2-1 archive alone. Use `RTP` for that JAR and `CONFIG` for its unmodified `plugins/BetterRTP/config.yml` generated in a warmed, isolated Paper copy. The runner verifies both hashes and creates an empty data directory in a new disposable world. Use a private profile for this reproduction only. This plugin still attempts a synchronous remote chunk read.
+The [position probe](rtp_players.py) requires the exact BetterRTP 3.4.2-1 archive alone. Use `RTP` for that JAR and `CONFIG` for its unmodified `plugins/BetterRTP/config.yml` generated in a warmed, isolated Paper copy. The runner verifies both hashes and creates an empty data directory in a new disposable world. The test pins the plugin privately. The adapter only applies to this fingerprint under an owner-and-async profile. The plugin's embedded PaperLib falls back to synchronous chunk reads on this server. Sugarcane changes the three call paths in memory without editing the supplied JAR. It loads chunks asynchronously, runs terrain and dependency checks on the candidate region, and follows the player for retry, preload completion and teleport feedback. A false teleport result clears the pending flag without running the success handler. The adapter serializes the pending map operations used by this build.
 
 ```sh
 printf '%s\n' 'BetterRTP=owner-and-async:8323e439394c4f6d086fd00feeef42d135d2c401ac2c7bb7ddaa0449a981c22a' > "$TEMP/rtp.properties"
@@ -120,7 +120,18 @@ python3 -B dev/compat/boot.py --region --profiles "$TEMP/rtp.properties" \
 python3 -B -m unittest discover -s dev/compat -p 'test_boot.py'
 ```
 
-Repeat the second command in a new directory without `--rtp-no-queue` for the default queue. Two operator clients start 8,192 blocks apart and issue `/betterrtp:rtp`. Check `first.rtp` and `restart.rtp` in `result.json`. Require both clients connected and both `landed` values true after each command. The runner preserves failed arrivals for comparison. Check saved positions, task errors and SQLite warnings separately even after a clean shutdown. This probe does not test permissions, fees or landing safety.
+The basic commands record actual operator positions in `first.rtp` and `restart.rtp` in `result.json`. They deliberately preserve failed arrivals. For a pass/fail check, use [check_rtp.py](check_rtp.py) with a warmed Canvas library directory. Run both queue configurations in different directories.
+
+```sh
+python3 -B dev/compat/check_rtp.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" \
+  "$TEMP/rtp.properties" "$RTP" "$CONFIG" "$TEMP/rtp-queue"
+python3 -B dev/compat/check_rtp.py --rtp-no-queue "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" \
+  "$TEMP/rtp.properties" "$RTP" "$CONFIG" "$TEMP/rtp-no-queue"
+```
+
+Two creative operators start 8,192 blocks apart. A native [observer](RtpProbe.java) vetoes the first transfer. FieldTest must stay put and then retry alongside RidgeTest. Each player must receive exactly one BetterRTP post event on their owner at the requested coordinates with solid support and clear, dry feet and head space. The checker compares both client positions with the next login, then requires another veto and two successful transfers after restart.
+
+This covers free self-service `/betterrtp:rtp` in the normal overworld. Fees, refunds, non-operator permissions, cooldowns, third-party protection hooks, mid-transfer disconnects, queue uniqueness and behavior under sustained load are unverified. The plugin may choose the same queued location for both players. An economy integration can charge before transfer completion. Keep paid use out of this profile's tested scope. Other builds, including 3.6.13 with a Folia declaration, use different code paths.
 
 The [log tests](test_boot.py) cover numbered Bukkit tasks, unnumbered Folia tasks and command exceptions. Attribute a failure only to the named plugin. A grouped run can include both working and failing plugins.
 

@@ -254,6 +254,8 @@ public final class LegacyProfiles {
                 LegacyClasses.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
                 SkriptInventory.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("BetterRTP")) {
+                BetterRtpAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("TradePro")) {
                 TradeProAdapter.review(meta, actual);
             }
