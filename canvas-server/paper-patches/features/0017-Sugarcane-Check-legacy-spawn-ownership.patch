@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 02:45:02 -0800
+Subject: [PATCH] Sugarcane - Check legacy spawn ownership before construction
+ and insertion
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+index ca305aa6ee8476c20cbc062afd59e8cee17584d2..3753f45ff0beb4535910f4f08f782549438a783e 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+@@ -333,6 +333,9 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+     public net.minecraft.world.entity.Entity createEntity(Location location, Class<? extends Entity> clazz, boolean randomizeData) throws IllegalArgumentException {
+         Preconditions.checkArgument(location != null, "Location cannot be null");
+         Preconditions.checkArgument(clazz != null, "Entity class cannot be null");
++        if (this instanceof CraftWorld world) {
++            io.papermc.paper.sugarcane.compat.LegacyCompat.checkSpawn(world, location.getBlockX() >> 4, location.getBlockZ() >> 4);
++        }
+
+         // Convert classes which have no direct entity type, but where spawn able by the if cases
+         Consumer<net.minecraft.world.entity.Entity> runOld = other -> { };
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index c2095b428f6856c4125cc9a8ab4bdee7ab2a8025..eb067dc019aa3bf5260118e65c48973a9ca95a9a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -1017,6 +1017,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+
+     @Override
+     public void addEntityWithPassengers(net.minecraft.world.entity.Entity entity, SpawnReason reason) {
++        io.papermc.paper.sugarcane.compat.LegacyCompat.checkSpawnTree(this, entity);
+         // Be more lenient than ServerLevel#tryAddFreshEntityWithPassengers and ignore already added entities instead of failing completely.
+         // This otherwise causes problems when an entity already added to the world is added as a passenger inside of the pre-spawn consumer.
+         entity.getSelfAndPassengers()

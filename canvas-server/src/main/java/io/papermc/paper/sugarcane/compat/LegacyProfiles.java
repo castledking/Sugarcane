@@ -107,6 +107,10 @@ public final class LegacyProfiles {
         LOGGER.warn("Denied destination snapshot profile for {}. Check veto option, dependencies and exact jar pin.", meta.getName());
     }
 
+    static boolean nightcoreFormat() {
+        return NightcoreFormat.PIN.equals(CONFIG.getProperty("bridge.nightcore-format", "").trim());
+    }
+
     static boolean codexXp() {
         return "true".equals(CONFIG.getProperty("bridge.codex-xp", "").trim());
     }
@@ -270,6 +274,8 @@ public final class LegacyProfiles {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("PrimeSeller-Fork")) {
+                PrimeSellerAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("GriefPrevention")) {
                 ClaimAccrual.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ChatColor2")) {

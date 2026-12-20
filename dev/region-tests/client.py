@@ -30,6 +30,7 @@ def java_uuid(b):
 class Client:
     protocol = 779
     play_ids = None
+    config_ids = None
 
     def __init__(self, name, port, channels=()):
         self.channels = channels
@@ -81,6 +82,8 @@ class Client:
                     self.send(3)
                     self.state = "config"
                 elif self.state == "config":
+                    if self.config_ids is not None:
+                        pid = self.config_ids.get(pid, pid)
                     if pid == 0:
                         self.send(1, data + b"\0")
                     elif pid in (4, 5):

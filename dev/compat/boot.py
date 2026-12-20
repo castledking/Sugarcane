@@ -246,6 +246,14 @@ def main(a, *, runner=None, player_version="26.4.1"):
             name,_,value=rule.partition("=")
             if name=="admission.default" and value in ("strict","auto"):
                 continue
+            if name=="bridge.nightcore-format" and name not in selected and "nightcore" in inputs:
+                jar,meta=inputs["nightcore"]
+                if (not meta["declares_folia"] or meta["descriptor"]!="paper-plugin.yml" or meta["version"]!="2.15.1"
+                        or value!="edc8e5ad677f6208412859b5099ea4a0995b73ed9221743f954cc2ea266ee592"
+                        or fingerprint(jar)!=value):
+                    raise ValueError("Expected the reviewed native nightcore formatter")
+                selected.add(name)
+                continue
             if value=="deny" and name in inputs:
                 continue
             if value=="reviewed" and name in inputs and name not in selected:

@@ -1,0 +1,15 @@
+type: BLOCK
+overwrite-existing: none
+conditions:
+  - 'block-type:grass_block'
+pools:
+  0:
+    conditions: []
+    entries:
+      0:
+        conditions: []
+        items:
+          0:
+            type: item
+            item: emerald
+            amount: 3

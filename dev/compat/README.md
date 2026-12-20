@@ -647,3 +647,58 @@ Set **useTeams to false** in `plugins/BetterTeams/config.yml` before enabling Be
 BetterTeams declares Folia support. The exact reviewed profile uses async task tracking for its custom command class. Two synchronous sites are adapted during loading. Global ticks handle extension startup and invitation deadlines. Online expiry notifications execute on the current recipient's entity scheduler. A disconnected recipient loses the expired entry in the team's copy-on-write invitation list. These changes do not authorize arbitrary synchronous Bukkit timers. No scoreboard guard is relaxed.
 
 ChatColor2 is a legacy Bukkit plugin. Its pinned adapter prepares the YAML player directory after enable and handles the 26.4.1 version check for RGB. The test selects RGB and named colors, then inspects both clients' chat packets on both boots. It checks membership and player colors through remote placeholders, refusal after online and disconnected invite expiry, re-invitation, persistence, leaving and removal of the team prefix. Two synthetic operators run 8,192 blocks apart. The offline PlaceholderAPI hash-list fetch is an explicit recorded error. External expansions, SQL, ordinary player permissions, third-party extensions, combat, raids and high concurrency are outside this sample.
+
+## Concurrent sales, chat, loot and protocol checks
+
+These fixtures use Java 25, four region workers, an isolated network namespace and two non-operator loopback players. Every output path must be new. Use a local copy of the server EULA file and the matching cached Mojang server. The test harness never downloads plugins. Supply the exact builds pinned in the check scripts. The 26.3 and 26.4.1 scenarios use different launchers and library trees.
+
+### PrimeSeller-Fork 2.1.2 with CoinsEngine
+
+The [manual and automatic sale tests](check_prime.py) use the same cache, nightcore language asset, VaultUnlocked 2.21.0, CoinsEngine 2.7.0 and nightcore 2.15.1 as the payment fixture. Supply [PrimeSeller-Fork 2.1.2](https://modrinth.com/plugin/primeseller-fork/version/kHi2RLsR) separately. This is a different plugin from the original PrimeSeller listing.
+
+```sh
+python3 check_prime.py "$SERVER" "$MOJANG" "$EULA" "$CACHE" "$ASSETS" "$OUT/manual" "$NIGHTCORE" "$VAULT" "$COINS" "$SELLER"
+python3 check_prime.py "$SERVER" "$MOJANG" "$EULA" "$CACHE" "$ASSETS" "$OUT/automatic" "$NIGHTCORE" "$VAULT" "$COINS" "$SELLER" --auto
+```
+
+The test builds an offline translation file from the matching game's English language data. It uses unlimited fixed-price items with price reduction off. Both players open the seller at once, click sell inventory, retry with no sellable items, and swap locations after restart. The verifier compares the actual quantities, each client's raw price text, the unsold sticks and SQLite balances after shutdown. The second run assigns emeralds and gold ingots to different players and checks removal and payment without another click. Both clients close together. Their distinct saved settings must survive restart. The vendor samples up to an extra 1e-9 per item even at equal price bounds. We check a narrow tolerance for that discrepancy in the database and require exact displayed prices.
+
+The test writes these settings in its disposable world.
+
+```properties
+admission.default=strict
+PrimeSeller-Fork=owner-and-async:e90b54f3b50336e48f687865e378ed22336eb6dd57a5bdd233e70c267d7bc8ff
+CoinsEngine=reviewed
+bridge.nightcore-format=edc8e5ad677f6208412859b5099ea4a0995b73ed9221743f954cc2ea266ee592
+```
+
+The reviewed seller build requires `understating-price.enable=false` in config.yml, with `limited.enable=false` and `unlimited.enable=true` in items.yml. Enable and the admin reload command check these values. Sugarcane leaves the operator’s prices untouched. Three concurrent UUID maps replace the shared player indexes. Load and save serialize access to the plugin’s single YAML file. Its synchronous disk writes can delay another join or quit. Its repeating global timer schedules the original per-player sale on the player's owner. The session cancels pending work on disable and the entity scheduler retires it on disconnect. The nightcore option is independent and off by default. It clones the configured DecimalFormat for each call to UniFormatter.format(double), keeping symbols and rounding without sharing scratch buffers between regions. It grants no scheduler permissions. No input JAR is rewritten on disk.
+
+Scope is limited to the tested setup. Limited stock, price reduction, simultaneous settings edits, shop refreshes, in-flight disconnects and failed payments need separate work. The test does not certify transaction atomicity or recovery after a crash.
+
+### Two-player regressions
+
+```sh
+python3 check_spawn_guard.py "$SERVER" "$MOJANG" "$EULA" "$LIBRARIES" "$OUT/spawns"
+python3 check_loot.py "$SERVER" "$MOJANG" "$EULA" "$LIBRARIES" "$SQLITE_REPO" "$OUT/drops" "$ROSE"
+python3 check_chat_pair.py "$SERVER" "$MOJANG" "$EULA" "$OUT/chat" "$CHATCONTROL" "$PROTOCOLLIB"
+```
+
+- [SpawnGuardProbe](SpawnGuardProbe.java) is a synthetic legacy Bukkit plugin. A global task and a player on a distant region must both be refused before the spawn consumer runs. Owner-local text displays must spawn and be removed. CraftWorld also checks pending passengers before adding any part of the tree. This guard only applies inside a legacy frame. It cannot repair ChatBubbles' global spawn or its later cleanup of an absent armor stand.
+- [RoseLoot 1.4.4 snapshot](https://repo.rosewooddev.io/repository/public/dev/rosewood/roseloot/1.4.4-SNAPSHOT/roseloot-1.4.4-20261004.225018-1.jar) needs the SQLite JDBC 3.42.0.0 JAR and POM under `org/xerial/sqlite-jdbc/3.42.0.0` in the supplied Maven cache. Only [the grass table](loot-grass.yml) is enabled. Each grass break must give three emeralds plus dirt, while plain dirt gives only dirt. The roles reverse after restart. RoseLoot 1.4.3 failed converting vanilla creeper drops. The snapshot generated an example but omitted the skeleton condition. Leave those examples disabled.
+- [ChatControl Free 5.9.6](https://modrinth.com/plugin/chatcontrol/version/d7GcbicX) runs alongside ProtocolLib 5.5.0-SNAPSHOT. A second world repeats the chat sequence with ProtocolLib alone. Verify the sender, body, capitalization, punctuation, duplicate rejection and movement requirement after login. ProtocolLib reports this game version as untested. The legacy login listener disables reconfiguration APIs. Signed chat, optional packet rules and ChatControl 12.3.0 are outside the pass.
+
+### Protocol and player registration checks
+
+```sh
+python3 check_wire.py via "$SERVER" "$MOJANG" "$EULA" "$LIBRARIES" "$OUT/via" "$VIA" "$BACKWARDS"
+python3 check_wire.py packet "$SERVER" "$MOJANG" "$EULA" "$LIBRARIES" "$OUT/packet" "$PACKETEVENTS"
+python3 check_wire.py grim "$SERVER_263" "$MOJANG_263" "$EULA" "$LIBRARIES_263" "$OUT/grim" "$GRIM"
+```
+
+| Server | ViaVersion and ViaBackwards | PacketEvents | GrimAC |
+| --- | --- | --- | --- |
+| 26.3 | 5.12.3-SNAPSHOT and 5.12.3, client protocols 776 and 777 | 2.14.0 | 2.3.74 |
+| 26.4.1 | 5.13.2 and 5.13.2, client protocols 777 and 779 | 2.15.2+4c03c4a6-SNAPSHOT | Untested here |
+
+The Via test checks the protocol reported by the plugin and two direct replies per player on each boot. ViaBackwards 4.2.0 failed initialization. PacketEvents must match each incoming unsigned command to its sender and handler exactly once and unregister the listener with no unmatched packets. Version 2.15.1 reported protocol 778 on native 779 connections. GrimAC uses its own bundled PacketEvents. Only the update lookup is off. The probe checks the registered player UUID, name, world and presence of checks. It makes no claim about detection accuracy.

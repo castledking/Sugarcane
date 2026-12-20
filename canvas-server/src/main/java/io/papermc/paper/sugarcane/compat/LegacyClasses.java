@@ -121,6 +121,7 @@ public final class LegacyClasses {
         bytes = AuthRegistration.adapt(meta, path, bytes);
         bytes = LegacyMaterials.adapt(meta, path, bytes);
         bytes = TeamsAdapter.adapt(meta, path, bytes);
+        bytes = PrimeSellerAdapter.adapt(meta, path, bytes);
         bytes = ChatColorAdapter.adapt(meta, path, bytes);
         if (DeluxeAdapter.applies(meta, path)) return DeluxeAdapter.adapt(path, bytes);
         if (FaweAdapter.applies(meta, path)) return FaweAdapter.adapt(path, bytes);

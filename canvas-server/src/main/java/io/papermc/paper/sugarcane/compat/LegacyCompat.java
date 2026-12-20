@@ -3,6 +3,7 @@ package io.papermc.paper.sugarcane.compat;
 import ca.spottedleaf.moonrise.common.util.TickThread;
 import io.papermc.paper.sugarcane.compat.LegacyProfiles.Profile;
 import io.papermc.paper.threadedregions.RegionizedServer;
+import io.papermc.paper.threadedregions.TickRegionScheduler;
 import io.papermc.paper.threadedregions.TickRegions;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,6 +104,7 @@ public final class LegacyCompat {
             return;
         }
         if (profile == Profile.ASYNC_ONLY) TeamsAdapter.checkScoreboard(plugin);
+        PrimeSellerAdapter.checkSettings(plugin);
         Session session = new Session(plugin, profile);
         if (ACTIVE.putIfAbsent(plugin.getName(), session) != null) {
             throw new IllegalStateException("Duplicate compatibility session for " + plugin.getName());
@@ -297,6 +299,12 @@ public final class LegacyCompat {
         return null;
     }
 
+    static @Nullable Session sellerTimer() {
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        return frame != null && frame.task != null && frame.owner == Owner.Global.INSTANCE
+            && frame.task.running() && frame.session.live() && Bukkit.isGlobalTickThread() ? frame.session : null;
+    }
+
     static Session teamTimer(Plugin plugin, Object callback) {
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
         if (frame == null || frame.session.plugin != plugin || !TeamsAdapter.reviewed(plugin)
@@ -334,6 +342,30 @@ public final class LegacyCompat {
         return new UnsupportedOperationException("[SugarcaneLegacy] " + session.plugin.getName() + " " + operation
             + " owner=" + (owner == null ? "unknown" : owner) + " thread=" + Thread.currentThread().getName()
             + " denied (" + reason + "). Use an explicit Folia scheduler for the target.");
+    }
+
+    /** A synchronous spawn needs live tick data for the target world, even when a tick check alone passes. */
+    public static void checkSpawn(CraftWorld world, int chunkX, int chunkZ) {
+        if (!CURRENT.isBound()) return;
+        var data = TickRegionScheduler.getCurrentRegionizedWorldData();
+        if (data == null || data.world != world.getHandle() || !TickThread.isTickThreadFor(data.world, chunkX, chunkZ)) {
+            Frame frame = CURRENT.get();
+            throw denied(frame.session, "spawn target=" + new Owner.At(world, chunkX, chunkZ), frame.owner,
+                "synchronous entity spawn requires the target region's live tick data");
+        }
+    }
+
+    /** Check the whole tree before adding any member. A pre-spawn consumer can move the root or add passengers. */
+    public static void checkSpawnTree(CraftWorld world, net.minecraft.world.entity.Entity root) {
+        if (!CURRENT.isBound()) return;
+        root.getSelfAndPassengers().filter(entity -> !entity.valid).forEach(entity -> {
+            if (entity.level() != world.getHandle()) {
+                Frame frame = CURRENT.get();
+                throw denied(frame.session, "spawn", frame.owner, "passenger or entity belongs to a different world");
+            }
+            var chunk = entity.chunkPosition();
+            checkSpawn(world, chunk.x(), chunk.z());
+        });
     }
 
     public static void unsupported(Plugin plugin, String operation) {
