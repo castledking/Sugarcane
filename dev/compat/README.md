@@ -480,3 +480,23 @@ saved spawn 8,192 blocks away on each boot, and a payment of 5 from 17 points
 that must leave 12 and 5 after restart. It uses operators and the default
 join settings. It does not cover respawn groups, kits, random spawns or
 non-operator permissions. Append `--paper` to run the same control on Paper.
+
+## Concurrent AuraSkills menus
+
+AuraSkills 2.4.2 declares Folia support. With two viewers in separate regions,
+Slate could apply metadata to a shared filler while another region was using it.
+The resulting menu exception could disconnect a viewer. For the tested archive,
+opt in with this line in `config/sugarcane-legacy.properties` before startup.
+
+```properties
+bridge.auraskills-fill=c1fb8cd4c5bb74d10a856493abeb1f0b5f7877cccb845081f2f8c1aabadb7148
+```
+
+Sugarcane clones the item returned at each of the two template reads in
+`FillData.placeInMenu`. The original JAR, plugin admission and schedulers stay
+unchanged. Other builds skip the rewrite. Each trial used two non-operators
+8,192 blocks apart, 18 opens per viewer on each of two boots and checks for
+complete window contents, disconnects and errors.
+
+The 26.4 trial used AuraSkills alone. The matching fixture is
+`dev/compat/check_fill.py` on `canvas/26.4.1`.
