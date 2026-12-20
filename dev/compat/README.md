@@ -1071,3 +1071,35 @@ chests opened, but all four shipwreck map attempts stalled with the loot tables
 intact. No treasure was saved. A fix needs to capture chunk data on its owner,
 coordinate shared search state and place the distant chest on its own region.
 Retest both the map and the destination chest before claiming success.
+
+## Vault 1.7.3-b131, LuckPerms 5.5.96 and EssentialsX 2.22.0
+
+This 26.4.1 test uses **original Vault**. The other shop tests that use
+VaultUnlocked 2.21.0 cannot establish this result. Supply the extracted
+26.4.1 server libraries and the cached LuckPerms dependency directory.
+Use Java 25, an accepted EULA and a fresh output path.
+
+```sh
+python3 -B dev/compat/check_vault.py "$SERVER" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$LP_LIBS" "$TEMP/vault" "$VAULT" "$ESSENTIALSX" "$LUCKPERMS"
+```
+
+The runner pins both legacy JARs under strict admission and builds a test
+consumer for a disposable, isolated world. **Keep VaultProbe out of live
+plugin directories.** The fixture can change its two test accounts' balances.
+It checks the caller's region before every command. Both players are online
+non-operators, 8,192 blocks apart. Each acts on their own account.
+
+LuckPerms supplies both permission and chat metadata through Vault. The
+fixture uses a positive permission to decide who receives a five-unit bonus.
+It checks plain prefix values, deposits and withdrawals using the EssentialsX
+Economy provider. After each shutdown, the saved balances must match all
+server and client observations. The second boot repeats the transactions
+without reapplying the permissions or prefixes. Balances must progress from
+0 to 30 to 60 and from 0 to 39 to 78.
+
+EssentialsX logs its unsupported server version on both boots. The verifier
+records the error and requires that exact exception to the clean startup
+criteria. This test does not cover Vault's fallback providers, formatted chat,
+failed withdrawals, offline accounts, simultaneous changes to one account or
+payments across owners.
