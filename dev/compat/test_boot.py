@@ -1,6 +1,6 @@
 """Regression tests for plugin attribution in the paired boot ledger."""
 import unittest
-from boot import assess, is_reviewed_event, is_reviewed_pack, reviewed_packs
+from boot import assess, is_reviewed_event, is_reviewed_generator, is_reviewed_pack, reviewed_packs
 
 
 class SchedulerMessages(unittest.TestCase):
@@ -104,6 +104,15 @@ class ReviewedEvents(unittest.TestCase):
 
 
 class ReviewedPacks(unittest.TestCase):
+    def test_exact_generator_only(self):
+        pin = "8d2392d0454ff11f8a1ee57041d170d50baca4edde78022be15f7c460f44254e"
+        row = dict(name="VoidWorld", version="1.0.0", descriptor="paper-plugin.yml", declares_folia=False)
+        self.assertTrue(is_reviewed_generator(None, row, lambda _: pin))
+        self.assertFalse(is_reviewed_generator(None, row, lambda _: "0"*64))
+        for change in (dict(name="Other"), dict(version="1.0.1"), dict(descriptor="plugin.yml"),
+                       dict(declares_folia=True)):
+            self.assertFalse(is_reviewed_generator(None, row | change, lambda _: pin))
+
     def test_exact_pack_only(self):
         pins=reviewed_packs()
         self.assertEqual(len(pins),19)

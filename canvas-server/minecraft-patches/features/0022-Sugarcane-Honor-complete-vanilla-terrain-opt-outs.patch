@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 01:00:47 -0800
+Subject: [PATCH] Sugarcane - Honor complete vanilla terrain opt-outs
+
+
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index 13f59748fe80195668e5c803db7f51ab36b23828..bd7633a5b700a49d069ebb55c3f4764006efea9c 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -246,7 +246,11 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+         // Paper end - Bukkit chunk generator callbacks
+         NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
+         // Paper start - Bukkit chunk generator callbacks
+-        if (customGenerator != null && (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos()))) {
++        // Sugarcane - 26.4.1 builds terrain in one pass. Skip that pass only when the
++        // plugin replaces every stage. Keep its callbacks on the worldgen executor.
++        if (customGenerator != null && (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos())
++            || (!customGenerator.shouldGenerateNoise(chunk) && !customGenerator.shouldGenerateSurface(chunk)
++                && !customGenerator.shouldGenerateCaves(chunk)))) {
+             return CompletableFuture.supplyAsync(() -> {
+                 customGenerator.fillFromNoise(chunk);
+                 customGenerator.buildSurface(chunk);

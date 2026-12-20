@@ -499,3 +499,20 @@ python3 -B dev/compat/check_services.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" 
 The [observer](ServiceProbe.java) denies one creation, records event context, and grants limited Parties permissions to two synthetic users. One guest has operator status. The clients exercise creation, invitation, acceptance, two-way party chat, membership after restart, permission-dependent placeholder text and the crate editor window. The verifier checks two Plan SQLite sessions per player across a restart. Crate payouts, holograms, analytics web access and arbitrary event listeners are outside this sample. Plan geolocation and update notifications and the Parties update check are off. PlaceholderAPI's hash-list download remains enabled and fails in the offline namespace. The verifier permits only that specific PlaceholderAPI error.
 
 The [Multiverse checks](check_multiverse.py) and [travel exercise](check_travel.py) now accept the exact 5.8.1 build as well as 5.9.0. Use only one core per fixture. Both builds use the same initial spawn read signature and identical create command class. On 5.8.1, the cold import saved a region-checked Nether spawn. The restart retained it. The travel fixture separately verified world creation and permissions, arrival and cancellation with EssentialsX. Its unsupported server warning remains.
+
+## VoidWorld terrain on 26.4.1
+
+Use a fresh output directory for each run. The [fixture](check_void.py) pins the original [VoidWorld 1.0.0](https://cdn.modrinth.com/data/lwUJ9CF0/versions/AhbiFdlx/VoidWorld-1.0.0.jar) archive. It configures a normal overworld with the plugin as its generator in `config/paper-global.yml`. A flat preset would bypass the noise generator that reproduced the regression.
+
+```sh
+python3 -B dev/compat/check_void.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/void" "$VOIDWORLD"
+python3 -B dev/compat/check_void.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/void-paper" "$VOIDWORLD" --paper
+```
+
+Two spectator clients travel 8,192 blocks apart. Each triggers the [test command](VoidProbe.java) on its own region. The observer checks the generator class and ownership, scans each block and biome in the arrival chunk, then writes one gold block. On restart the same chunks must still have the void biome and contain only those two markers, one per chunk. The checker requires both clients to remain connected at the destinations.
+
+The Paper 26.4.1 build 16 control and an admission-only Canvas pilot both selected the correct generator and biome but produced 32,475 and 32,512 non-air blocks. The Paper command above should fail on that control. Minecraft patch 0022 skips the combined terrain pass when a generator declines vanilla noise, surface and cave generation together. It leaves the Bukkit callbacks in place. Mixed opt-outs and existing terrain are outside this check.
+
+### CoinsEngine dependency control
+
+CoinsEngine 2.7.0 failed to enable without Vault in the isolated Paper 26.4.1 control. Adding VaultUnlocked 2.21.0 allowed enable, but nightcore 2.16.6 encountered a `NoSuchMethodError` for `ExcellentEconomyAPI.currencyRegistry()` in its plugin-enable listener on both boots. Canvas still refuses this unmarked Paper build. No transfer or balance safety claim follows from the Paper enable message.

@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
 /** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
 public final class LegacyProfiles {
     enum Profile {
-        OWNER_TIMERS, OWNER_AND_ASYNC, OWNER_AND_ASYNC_WORKER, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY;
+        OWNER_TIMERS, OWNER_AND_ASYNC, OWNER_AND_ASYNC_WORKER, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY, GENERATOR_ONLY;
 
         boolean ownerAndAsync() {
             return this == OWNER_AND_ASYNC || this == OWNER_AND_ASYNC_WORKER;
@@ -36,6 +36,8 @@ public final class LegacyProfiles {
     private record Reviewed(Profile profile, String fingerprint) {}
 
     private static final Map<String, Reviewed> REVIEWED = Map.of(
+        // Stateless Paper generator. No bootstrapper, plugin loader or Bukkit scheduler grants.
+        "VoidWorld", new Reviewed(Profile.GENERATOR_ONLY, "8d2392d0454ff11f8a1ee57041d170d50baca4edde78022be15f7c460f44254e"),
         "tps-hud", new Reviewed(Profile.TPS_HUD, "2c6991456c4cbda89e48de40e98c88dfdd6819e27ff0450a3951a16775e7f3f6"),
         "mace-glitch-fix", new Reviewed(Profile.MACE, "3d79c5abb0fa0d6e827e1001df4d73ab0a1c02285961e497475b4ed5cc8c5c5f"),
         "ImageMOTD", new Reviewed(Profile.EVENT_ONLY, "9431252263c326e8d3348cdd7e556af588bec9dda225a59e7dc4c8133ac6bb9c"),
@@ -238,7 +240,10 @@ public final class LegacyProfiles {
             LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
             return false;
         }
-        if ((meta instanceof PaperPluginMeta) != (rule.profile() == Profile.PACK_ONLY)
+        final boolean generator = rule.profile() == Profile.GENERATOR_ONLY;
+        if ((meta instanceof PaperPluginMeta) != (generator || rule.profile() == Profile.PACK_ONLY)
+            || generator && meta instanceof PaperPluginMeta paper
+                && (paper.getLoader() != null || paper.getBootstrapper() != null)
             || meta instanceof PluginDescriptionFile bukkit
                 && (bukkit.getPaperPluginLoader() != null || !bukkit.getLibraries().isEmpty())) {
             LOGGER.warn("Denied {}. Unsupported descriptor, loader or external libraries.", name);

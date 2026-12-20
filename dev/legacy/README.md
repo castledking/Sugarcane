@@ -30,12 +30,14 @@ mace-glitch-fix=reviewed
 TradableClaimBlocks=reviewed
 GPDupeFix=reviewed
 ImageMOTD=reviewed
+VoidWorld=reviewed
 ```
 
 | Exact build | What this covers | Boundary |
 | --- | --- | --- |
 | TPS HUD 2.0.0+26.2 | The repeating task reads completed global-region tick durations. The join handshake follows the player. The server registers both channels, copies each timing payload and schedules its delivery on the receiving player. | The value describes the global region. It is neither a world average nor the player's local MSPT. No generic packet proxy. |
 | No Enderman Grief 1-v3.1.2 | The Paper bootstrapper discovers the bundled data pack. The empty `enderman_holdable` tag takes effect on a fresh world. | No timers or general approval for other pack shims. Existing worlds may have different pack precedence. |
+| VoidWorld 1.0.0 | [Void terrain, biome and block persistence on 26.4.1](../compat/README.md#voidworld-terrain-on-2641). | Exact Paper build only. No bootstrapper, loader or legacy scheduler bridge. |
 | WorldEditHotKey 1.0.0 | Synchronous player event and command dispatch. | The test substitutes a command receiver for WorldEdit. It verifies swap cancellation and dispatch, not world editing. |
 | mace-glitch-fix 1.3.1 | Checks the victim and player attacker before a melee callback. A delayed placement correction follows its player. | Tested with developer mode off. No approval for other combat plugins or general event replay. |
 | ImageMOTD 1.1.0 | Server list ping on the network thread with a precomputed banner or text fallback. | No timers or world access. Banner generation, concurrent admin reloads and protocol translators are outside this test. |
@@ -43,6 +45,18 @@ ImageMOTD=reviewed
 | TradableClaimBlocks 1.0 | Synchronous player command and interaction on the player owner. | Tested with GriefPrevention3D 19.3.2. The claim plugin is a required operational dependency. No timers, cross-player transactions or promise of economic atomicity. |
 
 The [SF lab](../sf/README.md) checks the three additional builds.
+
+### VoidWorld on a fresh test world
+
+The `VoidWorld=reviewed` rule verifies the generator archive, including its descriptor. Automatic Bukkit admission does not include this Paper plugin. For a new overworld named `world`, merge the following into `config/paper-global.yml` before the first start. Use `level-type=minecraft:normal` in `server.properties`.
+
+```yaml
+world-generators:
+  world:
+    generator: VoidWorld
+```
+
+Confirm the log shows `Admitted VoidWorld v1.0.0 using experimental GENERATOR_ONLY compatibility`. A missing or rejected generator can leave normal terrain in newly generated chunks. The patch does not erase existing chunks.
 
 ### Reviewed Paper datapacks
 
