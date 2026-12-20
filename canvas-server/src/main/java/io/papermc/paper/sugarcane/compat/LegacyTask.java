@@ -29,6 +29,10 @@ final class LegacyTask implements BukkitTask {
     @Override public boolean isSync() { return this.owner != Owner.Async.INSTANCE; }
     @Override public boolean isCancelled() { return this.cancelled; }
 
+    boolean repeats(Class<?> type, long ticks) {
+        return this.callback.getClass() == type && this.period == ticks && this.running;
+    }
+
     boolean running() { return this.running; }
     boolean queued() { return !this.cancelled && (!this.running || this.period > 0); }
 

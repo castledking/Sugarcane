@@ -367,7 +367,8 @@ public final class LegacyCompat {
             && session.profile != Profile.TPS_HUD && !correction) {
             throw denied(session, "schedule", frame.owner, "profile does not permit timers");
         }
-        return submit(session, frame.owner, callback, Math.max(1, delay), period);
+        Owner target = ClaimAccrual.route(plugin, callback, frame.task, frame.owner, period);
+        return submit(session, target, callback, Math.max(1, delay), period);
     }
 
     public static BukkitTask scheduleAsync(Plugin plugin, Object callback, long delay, long period) {

@@ -76,6 +76,12 @@ def is_reviewed_pack(path, row, fingerprint):
     return expected is not None and fingerprint(path) == expected
 
 
+def is_reviewed_economy(path, row, fingerprint):
+    return (row["descriptor"] == "paper-plugin.yml" and not row["declares_folia"]
+            and (row["name"], row["version"]) == ("CoinsEngine", "2.7.0")
+            and fingerprint(path) == "4426d19c7b288945161dc5511b455324d6ed02731deada5b124fd7af57bd267c")
+
+
 def is_reviewed_generator(path, row, fingerprint):
     return (row["descriptor"] == "paper-plugin.yml" and not row["declares_folia"]
             and (row["name"], row["version"]) == ("VoidWorld", "1.0.0")
@@ -245,6 +251,7 @@ def main(a, *, runner=None, player_version="26.4.1"):
             if value=="reviewed" and name in inputs and name not in selected:
                 if not (is_reviewed_pack(*inputs[name],fingerprint)
                         or is_reviewed_generator(*inputs[name],fingerprint)
+                        or is_reviewed_economy(*inputs[name],fingerprint)
                         or is_reviewed_teams(*inputs[name],fingerprint)
                         or is_reviewed_event(*inputs[name],fingerprint)):
                     raise ValueError("Profile must pin an exact reviewed build")

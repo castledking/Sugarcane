@@ -52,10 +52,12 @@ def run(root, phase, jars, delay, players, *, cache, explicit):
 
 
 def verify_actions(sample, log, first, explicit=False):
+    if sample.get("unknown") is True:
+        raise ValueError("AuthMe reported the member account as unknown")
     action = "register" if first else "login"
     expected = dict(dialogs=["authme:prejoin-" + action + "/submit", "authme:prejoin-register/cancel"],
                     member=[["extra Probe-access-FieldTest-true text"], []], logged_out=[[], []],
-                    connected=[True, True])
+                    connected=[True, True], unknown=False)
     if explicit and first:
         expected.pop("logged_out")
         expected["member"] = [[], []]
@@ -72,7 +74,8 @@ def verify_actions(sample, log, first, explicit=False):
         raise ValueError("Unexpected command execution")
     before, split, after = log.partition("[AuthMe] FieldTest logged out")
     if (not split or "[AuthProbe] ACCESS" not in before or "[AuthMe] RidgeTest logged in" in log
-            or before.count("[AuthMe] FieldTest logged in") != 1
+            or before.count("[AuthMe] FieldTest logged in") != 1 or "[AuthMe] FieldTest logged in" in after
+            or "[AuthMe] FieldTest logged out" in after
             or log.count("[AuthMe] FieldTest registered") != int(first)):
         raise ValueError("Unexpected authentication sequence")
     for name in ("FieldTest", "RidgeTest"):
@@ -90,6 +93,8 @@ def check(folder, flags=False, explicit=False):
     config = yaml.safe_load((folder / "world-copy/plugins/AuthMe/config.yml").read_text())
     if config["settings"]["registration"]["forceLoginAfterRegister"] is not explicit:
         raise ValueError("Unexpected sign-in policy")
+    if config["DataSource"]["caching"] is not True or config["settings"]["useAsyncTasks"] is not True:
+        raise ValueError("Default asynchronous authentication and caching required")
     for phase in ("first", "restart"):
         state = report[phase]
         log = (folder / (phase + ".log")).read_text()

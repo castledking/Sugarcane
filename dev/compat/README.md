@@ -513,9 +513,35 @@ Two spectator clients travel 8,192 blocks apart. Each triggers the [test command
 
 The Paper 26.4.1 build 16 control and an admission-only Canvas pilot both selected the correct generator and biome but produced 32,475 and 32,512 non-air blocks. The Paper command above should fail on that control. Minecraft patch 0022 skips the combined terrain pass when a generator declines vanilla noise, surface and cave generation together. It leaves the Bukkit callbacks in place. Mixed opt-outs and existing terrain are outside this check.
 
-### CoinsEngine dependency control
+### CoinsEngine 2.7.0 on Canvas 26.4.1
 
-CoinsEngine 2.7.0 failed to enable without Vault in the isolated Paper 26.4.1 control. Adding VaultUnlocked 2.21.0 allowed enable, but nightcore 2.16.6 encountered a `NoSuchMethodError` for `ExcellentEconomyAPI.currencyRegistry()` in its plugin-enable listener on both boots. Canvas still refuses this unmarked Paper build. No transfer or balance safety claim follows from the Paper enable message.
+Only the exact unmarked Paper build is eligible with `CoinsEngine=reviewed` in `config/sugarcane-legacy.properties`. The profile grants no Bukkit timers and rejects a custom loader or bootstrapper. The tested dependency pair was **nightcore 2.15.1 and VaultUnlocked 2.21.0**. CoinsEngine and nightcore warn that this Minecraft version is newer than 26.2. This result covers the specified operations only.
+
+The Paper control failed without Vault. With Vault, nightcore 2.16.6 expected a different return type from `ExcellentEconomyAPI.currencyRegistry()`. The older compatible nightcore build looked up the exact NMS ItemStack overload of `CraftItemStack.asBukkitCopy`. Sugarcane patch 0016 forwards that overload to the current ItemInstance implementation. Do not infer that the separate nightcore 2.16.6 test passed with this plugin.
+
+```sh
+python3 -B dev/compat/check_coins.py "$CANVAS" "$MOJANG" "$EULA" "$CACHE" "$ASSETS_EN" "$TEMP/coins" \
+    "$NIGHTCORE_2151" "$VAULT_UNLOCKED" "$COINSENGINE"
+```
+
+Use a local dependency cache with a `libraries` subdirectory containing the Canvas API and the pinned libraries from [services.json](services.json). Supply the matching nightcore `lang/assets_en.yml` separately. The two isolated players are non-operators, 8,192 blocks apart. A lab-only attachment gives them `coinsengine.command.currency.balance` and `coinsengine.command.currency.send`. Without grants, the controls could not use these commands. A Bukkit permissions file alone did not resolve this on the test stack.
+
+The console funded 75 coins. An attempted payment of 1,000 left both balances unchanged. The recipient received 19 and returned 7 after restart. Both clients’ confirmations and the two offline SQLite snapshots agreed on balances of 56 and 19, then 63 and 12. Operator controls also passed. External permissions providers, database backends, disconnects during payment and concurrent spending remain untested.
+
+### Stock GriefPrevention and GPAccruals on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_accrual.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/accrual" \
+    "$GRIEFPREVENTION" "$GPACCRUALS"
+```
+
+Use the stock 16.18.8 and 1.1 builds and the two exact profiles in [check_accrual.py](check_accrual.py). The original global award timer submitted a per-player task that read blocks on the global thread. The adapter recognizes only the reviewed GP build, its repeating 12,000-tick parent and its one-shot child. It follows the child’s player on the entity scheduler. All checks for the submitting session, plugin and callback loader still apply. No other GP jobs receive this routing.
+
+Two non-operators on distant regions exercised active and idle accrual, permission priority, a cap, cancelled grants and saved balances. The lab invokes the registered global task early three times per boot. It verifies all twelve owner-checked awards across two boots. The ten-minute interval, disconnects during delivery and third-party storage are outside the sample.
+
+### Negative controls
+
+NotBounties 1.22.8 declares Folia support but requires a removed Spigot config accessor. A local experiment restoring just that read allowed both boots. A 12-diamond bounty then debited the payer before global recipe discovery failed. No bounty existed after restart. The experiment was discarded. Support requires owner-safe payment, recipe and notification handling plus consistent commit and refund behavior. The plugin remains blocked.
 
 ## Skript placeholders, block protection and combat on 26.4.1
 
@@ -561,7 +587,7 @@ python3 -B dev/compat/check_auth.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$C
     "$AUTHME" "$WORLDEDIT" "$WORLDGUARD" "$PACKETEVENTS" --flags
 ```
 
-**Default registration remains unreliable.** In three fresh two-client trials, the account persisted every time. Only one trial automatically signed the player in after registration. The other two correctly failed the default check. In all three trials, the returning player signed in through the pre-join dialog after restart, used the probe command, logged out and lost access. A second player cancelled registration and never reached the command handler. The probe checks both clients' attempts, the server's execution log and the replies.
+**Default registration passed on the reviewed build after the [registration cache fix](AuthRegistration.md).** The earlier proxy-only build signed in one of three newly registered members automatically. A cached missing account could outlive the insert. The new test checks for the unknown-account response, access decisions on both clients and the protected handler’s execution log.
 
 The `--explicit` run sets `settings.registration.forceLoginAfterRegister` in the disposable copy. It requires the new account to remain signed out until a separate sign-in after restart. The `--flags` run uses no clients and tests BungeeCord alone, then Velocity alone. The player tests have both flags off. WorldGuard reported all three combinations correctly. These checks exclude real proxy traffic, premium accounts, GeoIP, permissions providers, inventory protection and production authentication. PacketEvents 2.15.1 was present. Keep the disposable output private.
 

@@ -65,6 +65,7 @@ async def exercise(server, phase):
             await asyncio.sleep(1)
         results["dialogs"] = [p.action if p.submitted else None for p in players]
         await test_access("member")
+        results["unknown"] = any("isn't registered!" in msg for _, msg in member.messages)
         if phase != "first" or not explicit:
             await member.command("logout")
             await asyncio.sleep(1)

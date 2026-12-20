@@ -50,6 +50,10 @@ public final class SpigotProxyConfig {
         }
     }
 
+    static boolean reviewedAuthMe(PluginMeta meta) {
+        return ENABLED.get(meta) == BUILDS.get("AuthMe");
+    }
+
     public static YamlConfiguration spigot(Server.Spigot receiver) {
         Objects.requireNonNull(receiver);
         // Velocity has its own test in both plugins. Never substitute isProxyEnabled().

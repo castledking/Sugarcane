@@ -2,7 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from boot import assess, summarize, is_reviewed_event, is_reviewed_generator, is_reviewed_pack, reviewed_packs
+from boot import (assess, summarize, is_reviewed_economy, is_reviewed_event, is_reviewed_generator,
+                  is_reviewed_pack, reviewed_packs)
 
 
 class SchedulerMessages(unittest.TestCase):
@@ -123,6 +124,17 @@ class ReviewedEvents(unittest.TestCase):
                        dict(eligible=False),dict(declares_folia=True)):
             with self.subTest(change=change):
                 self.assertFalse(is_reviewed_event(None,meta|change,lambda _:pin))
+
+
+class ReviewedEconomy(unittest.TestCase):
+    def test_only_exact_unmarked_paper_economy_build(self):
+        row = dict(name="CoinsEngine", version="2.7.0", descriptor="paper-plugin.yml", declares_folia=False)
+        pin = "4426d19c7b288945161dc5511b455324d6ed02731deada5b124fd7af57bd267c"
+        self.assertTrue(is_reviewed_economy(None, row, lambda path: pin))
+        self.assertFalse(is_reviewed_economy(None, row, lambda path: "0" * 64))
+        for change in (dict(name="Other"), dict(version="2.7.1"), dict(descriptor="plugin.yml"), dict(declares_folia=True)):
+            with self.subTest(change=change):
+                self.assertFalse(is_reviewed_economy(None, row | change, lambda path: pin))
 
 
 class ReviewedPacks(unittest.TestCase):

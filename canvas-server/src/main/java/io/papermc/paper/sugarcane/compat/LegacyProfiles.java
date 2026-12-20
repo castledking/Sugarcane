@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
 /** Opt-in admission on the actual loader handle. Never mutate the plugin's metadata. */
 public final class LegacyProfiles {
     enum Profile {
-        OWNER_TIMERS, OWNER_AND_ASYNC, OWNER_AND_ASYNC_WORKER, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY, GENERATOR_ONLY;
+        OWNER_TIMERS, OWNER_AND_ASYNC, OWNER_AND_ASYNC_WORKER, ASYNC_ONLY, TPS_HUD, MACE, EVENT_ONLY, PACK_ONLY, GENERATOR_ONLY, ECONOMY_ONLY;
 
         boolean ownerAndAsync() {
             return this == OWNER_AND_ASYNC || this == OWNER_AND_ASYNC_WORKER;
@@ -36,6 +36,8 @@ public final class LegacyProfiles {
     private record Reviewed(Profile profile, String fingerprint) {}
 
     private static final Map<String, Reviewed> REVIEWED = Map.of(
+        // Uses nightcore's scheduler. No Bukkit timer grant, custom loader or bootstrapper.
+        "CoinsEngine", new Reviewed(Profile.ECONOMY_ONLY, "4426d19c7b288945161dc5511b455324d6ed02731deada5b124fd7af57bd267c"),
         // Stateless Paper generator. No bootstrapper, plugin loader or Bukkit scheduler grants.
         "VoidWorld", new Reviewed(Profile.GENERATOR_ONLY, "8d2392d0454ff11f8a1ee57041d170d50baca4edde78022be15f7c460f44254e"),
         "tps-hud", new Reviewed(Profile.TPS_HUD, "2c6991456c4cbda89e48de40e98c88dfdd6819e27ff0450a3951a16775e7f3f6"),
@@ -245,9 +247,9 @@ public final class LegacyProfiles {
             LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
             return false;
         }
-        final boolean generator = rule.profile() == Profile.GENERATOR_ONLY;
-        if ((meta instanceof PaperPluginMeta) != (generator || rule.profile() == Profile.PACK_ONLY)
-            || generator && meta instanceof PaperPluginMeta paper
+        final boolean simplePaper = rule.profile() == Profile.GENERATOR_ONLY || rule.profile() == Profile.ECONOMY_ONLY;
+        if ((meta instanceof PaperPluginMeta) != (simplePaper || rule.profile() == Profile.PACK_ONLY)
+            || simplePaper && meta instanceof PaperPluginMeta paper
                 && (paper.getLoader() != null || paper.getBootstrapper() != null)
             || meta instanceof PluginDescriptionFile bukkit
                 && (bukkit.getPaperPluginLoader() != null || !bukkit.getLibraries().isEmpty())) {
@@ -268,6 +270,8 @@ public final class LegacyProfiles {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("GriefPrevention")) {
+                ClaimAccrual.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ChatColor2")) {
                 ChatColorAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ExperienceTome")) {
