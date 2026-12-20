@@ -1,4 +1,4 @@
-"""Two protocol 778 players exercise the original EssentialsSpawn and PlayerPoints commands."""
+"""Two protocol 779 players exercise the original EssentialsSpawn and PlayerPoints commands."""
 import asyncio
 import json
 from pathlib import Path

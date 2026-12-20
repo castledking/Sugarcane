@@ -1,4 +1,4 @@
-"""Check issuer-independent ban enforcement with two unprivileged protocol-778 guests."""
+"""Check issuer-independent ban enforcement with two unprivileged protocol-779 guests."""
 import asyncio
 import json
 from pathlib import Path

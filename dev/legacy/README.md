@@ -1,4 +1,6 @@
-# Experimental Bukkit compatibility on Sugarcane 26.4
+# Experimental Bukkit compatibility on Sugarcane 26.4.1
+
+> This branch targets Minecraft 26.4.1 and protocol 779. Use the matching Mojang JAR and extracted 26.4.1 libraries. Existing 26.4 results below describe earlier tests. See the [26.4.1 checks](../../docs/release-lines.md) for results on this branch.
 
 This experimental branch automatically tries eligible Bukkit plugins using the owner-and-async profile. This includes Bukkit descriptors with `folia-supported: false`. Treat an explicit opt-out as a compatibility warning. Use strict mode to require individual review. A green plugin list only describes plugins that made it through discovery. Inspect the startup log for rejected plugins and test real gameplay before updating a server.
 
@@ -6,7 +8,7 @@ This experimental branch automatically tries eligible Bukkit plugins using the o
 
 An open Paper plugin shares the global provider list. Registering its locking wrapper as another writer to that list allowed later dependencies to appear multiple times. A restricted reader could retain a copy after disable and hit a closed jar while resolving an unrelated class. Patch 0005 registers each provider once and uses a copy-on-write list for restricted groups. Existing access rules still apply.
 
-The [four-plugin regression](check_loaders.py) needs an unused directory, an accepted EULA file and local 26.4 inputs. It creates all plugins from source. From the repository root on Linux, with the four paths exported, run
+The [four-plugin regression](check_loaders.py) needs an unused directory, an accepted EULA file and local 26.4.1 inputs. It creates all plugins from source. From the repository root on Linux, with the four paths exported, run
 
 ```sh
 unshare -Urn -- sh -ec 'ip link set lo up
@@ -126,7 +128,7 @@ Supply the three original jars and matching Minecraft input. Each output directo
 
 ```sh
 for mode in positive strict drift; do
-  python3 -B dev/legacy/check.py build/libs/sugarcane-26.4-canvas-dev.jar \
+  python3 -B dev/legacy/check.py build/libs/sugarcane-26.4.1-canvas-dev.jar \
     "$MOJANG" "$EULA" "$HUD" "$PACK" "$HOTKEY" "$WORK/$mode" --case "$mode" || exit 1
 done
 ```

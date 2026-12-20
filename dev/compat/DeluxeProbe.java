@@ -14,7 +14,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 
-/** Independent inventory observations and a placeholder for the isolated 26.4 fixture. */
+/** Independent inventory observations and a placeholder for the isolated 26.4.1 fixture. */
 public final class DeluxeProbe extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {

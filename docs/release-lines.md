@@ -1,0 +1,59 @@
+# Sugarcane release lines
+
+The proposed layout keeps each Minecraft version on its own branch. The Paper line runs traditional Paper simulation. The Canvas line uses region threading and Sugarcane's legacy compatibility layer. Keep the existing default branch until the release process and the desired default flavor are settled.
+
+| Minecraft | Paper source today | Canvas source today | Port status |
+| --- | --- | --- | --- |
+| 26.4.1 | `main` at `586c4a62ea` | `canvas/26.4.1` | Local candidates tested below |
+| 26.4 | `build-14` at `dd4d70c472` | `feature/canvas-26.4` | Keep the last 26.4 revisions separate from 26.4.1 |
+| 26.3 | `ver/26.3` | `feature/canvas-26.3` | Earlier owner-aware timers. Later adapters still need backporting |
+| 26.2 | `ver/26.2` | [Canvas a631d9d](https://github.com/CraftCanvasMC/Canvas/tree/a631d9d7f16e2ea127cb731a31775206877038be) | Feasibility review only |
+| 26.1.2 | `ver/26.1.2` | [Canvas abd7a65](https://github.com/CraftCanvasMC/Canvas/tree/abd7a65bc838bdb26e8b1146c3a48f0e0104416d) | Feasibility review only |
+| 1.21.11 | `ver/1.21.11` | [Canvas f67ba08](https://github.com/CraftCanvasMC/Canvas/tree/f67ba0858e89da80ae773c8d813c8f786d5c46a9) | Feasibility review only |
+
+## Packaging
+
+The target names are `paper/<version>` and `canvas/<version>`. Include the flavor in every new asset name. A single release tag can contain assets from multiple branches. Record the exact commit and SHA-256 for each asset separately because the tag itself points at only one commit. Keep existing release URLs and checksums intact wherever possible.
+
+Build both launchers with the same positive `BUILD_NUMBER`. Use `:paper-server:createPaperclipJar` on Paper and `:canvas-server:sugarcaneJar` on Canvas after applying the corresponding patches. Stage a 26.x pair in a fresh directory from this branch with Python 3.11 or newer.
+
+```sh
+python3 -B dev/release/stage_pair.py 26.4.1 16 "$PAPER" "$CANVAS" "$STAGING"
+(cd "$STAGING" && sha256sum -c SHA256SUMS)
+```
+
+This checks server type, version, numbered API coordinate, bundled API bytes and matching Mojang pins. It preserves each input byte for byte. It creates no tags or GitHub releases. Publish only after testing those same files. The previous 1.21.11 Paper API uses an unnumbered snapshot coordinate. That version needs a separate build provenance check before adding it to this tool. The historical Paper release workflow does not collect the two flavors automatically.
+
+## Backport plan
+
+1. Bring the later scheduler fixes and adapters to 26.3 first. Start with the existing region branch. Compare each vanilla restoration against the matching Paper branch and keep individual patch attribution. Run the ownership and machine tests before plugin tests.
+2. On 26.2, start with the existing upstream Canvas Java 25 and Paper-based patch layout. Reapply the Minecraft and Paper feature patches in order and review every failed hunk against the generated sources. Retest simulation distance, teleports, unload, tick ownership and disable handling on that protocol.
+3. On 26.1.2, Canvas uses its own Folia upstream rather than the later Paper layout. Rebase the scheduler, event and world hooks onto that generated tree. Audit which changes Folia already supplies before copying any patch.
+4. On 1.21.11, Canvas uses Folia and targets Java 21. Seven Sugarcane compatibility classes currently use `ScopedValue`. An ordinary Java 21 deployment requires an alternative such as nested thread-local scopes with strict restoration and removal in a finally block. Test reentrancy, exceptions and worker reuse. Review mapped game classes, plugin adapters and protocol fixtures independently. Disable any adapter whose precise targets or ownership contract cannot be verified.
+
+The current Canvas branch changes 29 feature patches and the server build patch relative to upstream. The older branches have not been built in this review. No plugin pass on one version implies the same result on another.
+
+## 26.4.1 checks
+
+The local build 16 candidates used Java 25. The Paper source was `586c4a62ea` with `BUILD_NUMBER=16`. The Canvas runtime was built from `55b2aae859`. The hashes below identify the tested launchers. A later build from the branch can differ, even when the filename is identical.
+
+| Launcher | SHA-256 |
+| --- | --- |
+| `Sugarcane-26.4.1-paper-16.jar` | `184aa78295069aa9e92a52d77a1a38b6d42bf0065c3c5d09693b125087f84781` |
+| `Sugarcane-26.4.1-canvas-16.jar` | `8b69aa3a980123e920a6a099446dcd930c2a9beacccebfc097730868f9c06d20` |
+
+### Acceptance tests
+
+All server samples used disposable, network-isolated worlds. The player checks used synthetic loopback clients. These measurements cover the named actions only. The 26.4 plugin inventory remains a separate dataset.
+
+- [Machine and ownership checks](../dev/region-tests/README.md) passed on Canvas with four region workers. The furnace stayed loaded at BORDER with unchanged fuel, resumed at ENTITY_TICKING, and the distant pearl recovered. Arrow and villager checks passed.
+- [Scheduler tests](../dev/compat/check_async.py) initially caught an ownerless synchronous submission from nested and worker async callbacks. The revised tests verify immediate, delayed and repeating refusal, cancellation, disable, sender ownership for chat replies and denial of detached chat continuations. The negative admission cases intentionally reject a plugin. Some probes disable themselves.
+- [Travel checks](../dev/compat/check_travel.py) used a disposable nine-plugin 26.4 fixture upgraded to 26.4.1. EssentialsX 2.22.0 and Multiverse-Core 5.9.0 passed End arrival, cancelled summon with no charge, successful summon within one block, permission denial and persistent flat world creation. Essentials still logs an unsupported server version. The pinned Essentials backup timer registered during player configuration without an event exception. These tests did not execute external backup commands.
+- [BetonQuest](../dev/compat/check_quest.py) matched on both flavors. The first player gained two emeralds exactly once. The other player's pending objective survived restart and paid out once. The test verified SQLite state as well as inventories.
+- [TradePro 2.4](../dev/compat/check_trade.py) passed a same-region two-player exchange, restart persistence and cancellation with item counts intact.
+- [DeluxeMenus 1.14.1-Release](../dev/compat/check_deluxe.py) passed personalized menu opens, refresh and navigation across both starts. PlaceholderAPI 2.12.3 logged a failed hash-list download in the isolated network. Its external checks remain unverified.
+- [FastAsyncWorldEdit 2.16.4-SNAPSHOT+947c8c5](../dev/compat/check_edits.py) passed the experimental bridge sample with two players, block counts, barrel data, light changes and serialized history. This required the explicit bridge option. Broader editing operations remain unverified.
+
+### Ownership scope
+
+An async callback does not acquire a region or the global tick merely by calling a synchronous Bukkit timer. The two reviewed global exceptions here are TradePro's enable-time configuration worker and the pinned Essentials `Backup` repeating timer with matching whole-minute delay and period. Both retain plugin session, classloader and disable checks. The change can expose other plugins relying on implicit global scheduling. Review the individual callbacks before widening support.

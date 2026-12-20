@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the unmodified 26.4 SF plugins in a new disposable world, with no SF data."""
+"""Exercise the unmodified 26.4.1 SF plugins in a new disposable world, with no SF data."""
 import argparse
 import asyncio
 import json
@@ -29,7 +29,7 @@ class Check(Run):
         configure_workers(out)
         for folder in ("plugins", "cache"):
             (out / folder).mkdir()
-        shutil.copyfile(args.mojang, out / "cache/mojang_26.4.jar")
+        shutil.copyfile(args.mojang, out / "cache/mojang_26.4.1.jar")
         shutil.copyfile(args.eula, out / "eula.txt")
         for name in JARS:
             shutil.copyfile(args.plugins / name, out / "plugins" / name)
@@ -56,12 +56,12 @@ class Check(Run):
         cp = os.pathsep.join(str(p) for f in ("libraries", "versions", "plugins") for p in sorted((out / f).rglob("*.jar")))
         classes = out / "classes"
         subprocess.run(["javac", "-proc:none", "-cp", cp + os.pathsep + str(args.annotations), "-d", classes, HERE / "Lab.java"], check=True)
-        (classes / "plugin.yml").write_text("name: Lab\nversion: '1'\nmain: sf.Lab\napi-version: '26.4'\n"
+        (classes / "plugin.yml").write_text("name: Lab\nversion: '1'\nmain: sf.Lab\napi-version: '26.4.1'\n"
             "folia-supported: true\ndepend: [mace-glitch-fix, TradableClaimBlocks, GriefPrevention3D, ImageMOTD]\n")
         subprocess.run(["jar", "cf", out / "plugins/Lab.jar", "-C", classes, "."], check=True)
         self.clients, self.events, self.errors = [], [], []
         self.queue = asyncio.Queue()
-        self.results = {"status": "FAIL", "minecraft": "26.4", "server_sha256": digest(server),
+        self.results = {"status": "FAIL", "minecraft": "26.4.1", "server_sha256": digest(server),
                         "jars": {n: digest(out / "plugins" / n) for n in JARS},
                         "events": self.events, "errors": self.errors}
 
@@ -86,7 +86,7 @@ class Check(Run):
                 description = json.dumps(response["description"])
                 expected = "SugarcaneBanner" if protocol == 774 else "SugarcaneFallback"
                 require(expected in description, f"protocol {protocol} expected {expected}, got {description[:120]}")
-                require(response["version"]["protocol"] == 778, "server version changed")
+                require(response["version"]["protocol"] == 779, "server version changed")
             finally:
                 writer.close()
                 await writer.wait_closed()
@@ -94,8 +94,8 @@ class Check(Run):
     async def exercise(self):
         await self.wait("READY", 140)
         require("ENABLED" in self.events, "lab did not load")
-        await asyncio.gather(*(self.ping(p) for p in (774, 778, 778, 774)))
-        self.events.append("MOTD protocol 774 banner, 778 fallback, concurrent requests")
+        await asyncio.gather(*(self.ping(p) for p in (774, 779, 779, 774)))
+        self.events.append("MOTD protocol 774 banner, 779 fallback, concurrent requests")
         player = await self.player("Probe")
         await self.wait("FINISHED", 40)
         if self.veto:

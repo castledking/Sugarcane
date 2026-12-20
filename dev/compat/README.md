@@ -1,5 +1,7 @@
 # Compatibility checks on isolated copies
 
+> This branch targets Minecraft 26.4.1 and protocol 779. Use the matching Mojang JAR and extracted 26.4.1 libraries. Existing 26.4 results below describe earlier tests. See the [26.4.1 checks](../../docs/release-lines.md) for results on this branch.
+
 `boot.py` runs two boots of a fresh world. It keeps the same world for the second boot and verifies the plugin files before each start. It uses Linux Bubblewrap with a separate network namespace, a minimal filesystem, a clean environment and disposable server data. Do not mount a running server or copy credentials into the lab. Use Python 3.11+, PyYAML, OpenJDK 25 and an already accepted EULA. The local Java paths in `BOX` match the Arch Linux lab. Adjust the runtime paths for other distributions. The four region workers are checked for each Canvas run.
 
 ## Inventory ownership
@@ -14,7 +16,7 @@ python3 -B dev/compat/check_menus.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 
 ## Scheduler profile
 
-The [chat test](ChatProbe.java) opens two protocol 778 clients 8,192 blocks apart in a disposable world. It checks the owner of each immediate reply on first boot and restart. It also requires refusal of delayed and repeating replies, attempts to inherit a sender through a detached async job and the same forwarding attempts under the other profiles. The test runs as part of `check_async.py`.
+The [chat test](ChatProbe.java) opens two protocol 779 clients 8,192 blocks apart in a disposable world. It checks the owner of each immediate reply on first boot and restart. It also requires refusal of delayed and repeating replies, attempts to inherit a sender through a detached async job and the same forwarding attempts under the other profiles. The test runs as part of `check_async.py`.
 
 Paper feature 0007 adds an optional bridge for a Bukkit plugin that already declares `folia-supported: true` but still calls asynchronous Bukkit timers. Set `PluginName=async-only:<fingerprint>` in `config/sugarcane-legacy.properties` on a disposable copy. Use the exact plugin name and the output of `dev/legacy/fingerprint.py`. This is a separate opt-in from the profiles for unmarked plugins. External library lists and custom loaders are excluded. A stale pin leaves normal native admission intact and grants no bridge.
 
@@ -30,7 +32,7 @@ Use the extracted server library tree for `LIBRARIES`. The test covers nested an
 
 ### Asynchronous submissions from a plugin worker
 
-The 26.4 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
+The 26.4.1 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
 
 ### Datapack discovery
 
@@ -58,7 +60,7 @@ python3 -B dev/compat/boot.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/profile" "$GP" 
 python3 -B dev/compat/check_stock.py "$TEMP/control" "$TEMP/profile"
 ```
 
-The last check returns 0 with complete parity on both starts. Two protocol 778 clients verify a 121-block claim, a successful break outside it, a denied break and restored block inside it, a saved balance of 37 and arrival after `/home` across 8,192 blocks. Feature patch 0011 limits synchronous remote chunk, material, biome and height reads to off-thread callers. Time and weather changes can be queued to the global owner. Feature 0012 handles the reviewed EssentialsX teleport paths. The scenario also verifies `/tpr` arrival and `/day`. Ownerless synchronous timers scheduled from async callbacks (such as the Essentials backup timer during connection configuration) run on the global tick. Both servers logged the EssentialsX unsupported-version diagnostic.
+The last check returns 0 with complete parity on both starts. Two protocol 779 clients verify a 121-block claim, a successful break outside it, a denied break and restored block inside it, a saved balance of 37 and arrival after `/home` across 8,192 blocks. Feature patch 0011 limits synchronous remote chunk, material, biome and height reads to off-thread callers. Time and weather changes can be queued to the global owner. Feature 0012 handles the reviewed EssentialsX teleport paths. The scenario also verifies `/tpr` arrival and `/day`. Ownerless synchronous timers scheduled from async callbacks (such as the Essentials backup timer during connection configuration) run on the global tick. Both servers logged the EssentialsX unsupported-version diagnostic.
 
 Run the four Essentials add-ons separately from the core comparison. AntiBuild blocks the unprivileged visitor even outside the claim on both servers. EssentialsSpawn requested work against another plugin's session during join on Canvas. No reload, combat or arbitrary integrations are certified.
 

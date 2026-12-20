@@ -1,4 +1,4 @@
-"""Two-player DeluxeMenus regression on isolated Minecraft 26.4 servers."""
+"""Two-player DeluxeMenus regression on isolated Minecraft 26.4.1 servers."""
 import argparse
 import base64
 import gzip
@@ -106,7 +106,7 @@ def verify_items(log, name, paper):
 def check(folder, paper=False):
     result = json.loads((folder / "result.json").read_text())
     jars = {p["name"]: p["sha256"] for p in result["plugins"]}
-    if (not jars.pop("DeluxeProbe", None) or jars != PINS or result["minecraft"] != "26.4"
+    if (not jars.pop("DeluxeProbe", None) or jars != PINS or result["minecraft"] != "26.4.1"
             or result["network"] != "isolated" or result["players"] != 2):
         raise ValueError("Unexpected DeluxeMenus fixture")
     observations = {}

@@ -1,4 +1,4 @@
-"""Run the 26.4 inventory ownership check in two disposable server processes."""
+"""Run the 26.4.1 inventory ownership check in two disposable server processes."""
 from argparse import ArgumentParser
 import os
 from pathlib import Path
@@ -35,8 +35,8 @@ def launch(root, phase, jars, delay, players):
 
 def run(args):
     os.umask(0o077)
-    if boot.digest(args.mojang) != boot.MC["26.4"]:
-        raise ValueError("Expected Minecraft 26.4")
+    if boot.digest(args.mojang) != boot.MC["26.4.1"]:
+        raise ValueError("Expected Minecraft 26.4.1")
     args.out.mkdir(mode=0o700)
     classes = args.out / "classes"
     classpath = os.pathsep.join(map(str, sorted(args.libraries.rglob("*.jar"))))

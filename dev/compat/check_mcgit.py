@@ -1,4 +1,4 @@
-"""Exercise one approved McGit build on fresh, isolated 26.4 worlds with a private file remote."""
+"""Exercise one approved McGit build on fresh, isolated 26.4.1 worlds with a private file remote."""
 import argparse
 from functools import partial
 import os
@@ -141,7 +141,7 @@ if __name__=="__main__":
     parser.add_argument("--region",action="store_true")
     parser.add_argument("--mode",choices=("offline","push","missing"),required=True)
     a=parser.parse_args()
-    require(boot.digest(a.plugin)==PIN and boot.digest(a.mojang)==boot.MC["26.4"],"Review inputs")
+    require(boot.digest(a.plugin)==PIN and boot.digest(a.mojang)==boot.MC["26.4.1"],"Review inputs")
     a.profiles=None
     a.jars=[a.plugin]
     a.delay=None

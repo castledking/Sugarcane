@@ -1,4 +1,4 @@
-"""Compare two-player traces for the unmodified GP and EssentialsX core pair on 26.4."""
+"""Compare two-player traces for the unmodified GP and EssentialsX core pair on 26.4.1."""
 import argparse
 import json
 from pathlib import Path
@@ -8,8 +8,8 @@ def inspect(folder, region):
     report = json.loads((folder/"result.json").read_text())
     plugins = {j["name"]: j["sha256"] for j in report["plugins"]}
     if (set(plugins) != {"GriefPrevention", "Essentials"}
-            or report["players"] != 2 or report["minecraft"] != "26.4"):
-        raise ValueError("Use only the core pair with --players on 26.4")
+            or report["players"] != 2 or report["minecraft"] != "26.4.1"):
+        raise ValueError("Use only the core pair with --players on 26.4.1")
     checks = {}
     for phase in ("first", "restart"):
         result = report[phase]

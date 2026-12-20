@@ -15,9 +15,10 @@ from zipfile import ZipFile
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"region-tests"))
-from run import PROPERTIES, digest, configure_workers
+from run import MC_SHA, PROPERTIES, digest, configure_workers
 
 MC = {
+    "26.4.1": MC_SHA,
     "26.3": "d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64",
     "26.4": "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d",
 }
@@ -254,7 +255,7 @@ def main(a, *, runner=None):
             cfg=cfg.replace("  Queue:\n    Enabled: true","  Queue:\n    Enabled: false")
         (directory/"config.yml").write_text(cfg)
     if players:
-        if version!="26.4": raise ValueError("Loopback clients require protocol 778")
+        if version!="26.4.1": raise ValueError("Loopback clients require protocol 779")
         from client import java_uuid
         (root/"whitelist.json").write_text(json.dumps([
             {"name":name,"uuid":str(java_uuid(("OfflinePlayer:"+name).encode()))}
@@ -296,7 +297,7 @@ if __name__=="__main__":
     for name in ("server","mojang","eula","out"):
         parser.add_argument(name,type=lambda s:Path(s).resolve())
     parser.add_argument("--region",action="store_true")
-    parser.add_argument("--players",action="store_true",help="Run the 26.4 stock EssentialsX and GP player scenario")
+    parser.add_argument("--players",action="store_true",help="Run the 26.4.1 stock EssentialsX and GP player scenario")
     parser.add_argument("--rtp-config",type=Path,help="Run the private two-client BetterRTP probe with its generated config")
     parser.add_argument("--rtp-no-queue",action="store_true",help="Turn off background queuing only in the disposable copy")
     parser.add_argument("--profiles",type=Path,help="Explicit jar fingerprints for a separate opt-in experiment")

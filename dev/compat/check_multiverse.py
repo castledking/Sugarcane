@@ -18,8 +18,8 @@ WORLDS = {"world": "minecraft:overworld", "world_nether": "minecraft:the_nether"
 
 def check(root):
     result = json.loads((root / "result.json").read_text())
-    if result["minecraft"] != "26.4" or {p["name"]: p["sha256"] for p in result["plugins"]} != PLUGINS:
-        raise ValueError("Expected the exact 26.4 Multiverse fixture")
+    if result["minecraft"] != "26.4.1" or {p["name"]: p["sha256"] for p in result["plugins"]} != PLUGINS:
+        raise ValueError("Expected the exact 26.4.1 Multiverse fixture")
     worlds = yaml.safe_load((root / "world-copy/plugins/Multiverse-Core/worlds.yml").read_text())
     for phase in ("first", "restart"):
         run = result[phase]

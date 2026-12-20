@@ -134,7 +134,7 @@ async def exercise_pair(server, mode):
                     await asyncio.sleep(.1)
             await asyncio.sleep(1)
             # This custom view allocates the next ID on reopen. A rejected attempt
-            # must not even consume an ID. Protocol 778 uses type 0 for a 9x1 chest.
+            # must not even consume an ID. Protocol 779 uses type 0 for a 9x1 chest.
             first = owner.windows[0][0]
             if owner.windows != [(first, 0), (first % 100 + 1, 0)] or other.windows:
                 raise RuntimeError(f"Unexpected menu packets {owner.windows} / {other.windows}")

@@ -1,4 +1,4 @@
-"""Check an actual same-region TradePro 2.4 exchange and cancellation on 26.4."""
+"""Check an actual same-region TradePro 2.4 exchange and cancellation on 26.4.1."""
 import argparse
 import json
 import os
@@ -35,7 +35,7 @@ def inventory(text):
 
 def check(folder, paper=False):
     report = json.loads((folder / "result.json").read_text())
-    if (report["minecraft"] != "26.4" or report["network"] != "isolated" or report["players"] != 2
+    if (report["minecraft"] != "26.4.1" or report["network"] != "isolated" or report["players"] != 2
             or [j["sha256"] for j in report["plugins"]] != [TRADE]):
         raise ValueError("Wrong build or player fixture")
     observations = {}

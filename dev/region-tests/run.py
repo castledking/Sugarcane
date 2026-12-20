@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the compiled 26.4 fork with an isolated world and a single loopback client."""
+"""Check the compiled 26.4.1 fork with an isolated world and a single loopback client."""
 import argparse
 import asyncio
 import hashlib
@@ -37,14 +37,14 @@ def digest(file):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-MC_SHA = "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"
+MC_SHA = "ca9ff6a1b27e603d4abb3660eb00884019675471f8cfe99a4f4659d2c79ffa96"
 
 
 def check_version(server, mojang):
     with zipfile.ZipFile(server) as clip:
         pin = clip.read("META-INF/download-context").decode().split()[0]
     if pin != MC_SHA or digest(mojang) != MC_SHA:
-        raise ValueError("Both the Paperclip server and Mojang input must be 26.4")
+        raise ValueError("Both the Paperclip server and Mojang input must be 26.4.1")
 
 
 JAVA = ["java", "-XX:ActiveProcessorCount=8", "-Xms512m", "-Xmx2200m",
@@ -97,7 +97,7 @@ def prepare(out, server, eula, mc):
     (out / "cache").mkdir()
     plugins = out / "plugins"
     plugins.mkdir()
-    shutil.copyfile(mc, out / "cache/mojang_26.4.jar")
+    shutil.copyfile(mc, out / "cache/mojang_26.4.1.jar")
     shutil.copyfile(eula, out / "eula.txt")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -119,13 +119,13 @@ def prepare(out, server, eula, mc):
     build = out / "classes"
     subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", build, ROOT / "Lab.java"], check=True)
     subprocess.run(["java", "-cp", cp, ROOT / "LongArrayCheck.java"], check=True, cwd=out)
-    (build / "plugin.yml").write_text("name: Lab\nversion: '1'\nmain: lab.Lab\napi-version: '26.4'\nfolia-supported: true\n")
+    (build / "plugin.yml").write_text("name: Lab\nversion: '1'\nmain: lab.Lab\napi-version: '26.4.1'\nfolia-supported: true\n")
     subprocess.run(["jar", "cf", plugins / "Lab.jar", "-C", build, "."], check=True)
     pulse = out / "pulse"
     subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", pulse, ROOT / "GlobalTimers.java",
                     ROOT / "LegacyPulse.java"], check=True)
     (pulse / "plugin.yml").write_text("name: LegacyPulse\nversion: '1'\nmain: lab.timer.LegacyPulse\n"
-                                      "api-version: '26.4'\nfolia-supported: true\n")
+                                      "api-version: '26.4.1'\nfolia-supported: true\n")
     subprocess.run(["jar", "cf", plugins / "LegacyPulse.jar", "-C", pulse, "."], check=True)
     return port
 
@@ -143,7 +143,7 @@ class Run:
         self.events = []
         self.errors = []
         self.queue = asyncio.Queue()
-        self.results = {"status": "FAIL", "minecraft": "26.4", "server_sha256": digest(self.server),
+        self.results = {"status": "FAIL", "minecraft": "26.4.1", "server_sha256": digest(self.server),
                         "events": self.events, "errors": self.errors}
 
     async def watch(self):

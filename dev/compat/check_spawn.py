@@ -39,7 +39,7 @@ def run(root, phase, jars, delay, players, libraries):
 
 def check(folder, paper=False):
     report = json.loads((folder / "result.json").read_text())
-    if (report["minecraft"] != "26.4" or report["network"] != "isolated" or report["players"] != 2
+    if (report["minecraft"] != "26.4.1" or report["network"] != "isolated" or report["players"] != 2
             or {j["name"]: j["sha256"] for j in report["plugins"]} != PINS):
         raise ValueError("Unexpected inputs")
     for phase in ("first", "restart"):

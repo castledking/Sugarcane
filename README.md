@@ -1,8 +1,8 @@
-# Sugarcane on Canvas · Minecraft 26.4
+# Sugarcane on Canvas · Minecraft 26.4.1
 
-This is the experimental `feature/canvas-26.4` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/b8fb1e954efd2537cee1b20b6176db09465d1872) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
+This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
 
-Use a disposable world. Keep production servers on the [published Paper builds](https://castled.codes/sugarcane/downloads) during development. This 26.4 candidate keeps the same Minecraft data version as the SF server. See the [SF checks](dev/sf/README.md) before considering a migration.
+Use a disposable world. Keep production servers on the [published Paper builds](https://castled.codes/sugarcane/downloads) during development. Minecraft 26.4.1 uses protocol 779 and world data version 5141. Keep an untouched 26.4 backup before testing the upgrade. See the [version matrix and checks](docs/release-lines.md).
 
 ## Build
 
@@ -13,7 +13,9 @@ Use a full Git checkout, JDK 25 and the included Gradle wrapper. Run the two inv
 ./gradlew :canvas-server:sugarcaneJar :canvas-server:test --tests org.bukkit.support.suite.SugarcaneTestSuite
 ```
 
-The runnable Paperclip jar is `build/libs/sugarcane-26.4-canvas-dev.jar`. The Canvas module names are intentional. The launcher and the patched server have different roles. Start the launcher in its own test directory and follow the Minecraft EULA prompts.
+The runnable Paperclip jar is `build/libs/sugarcane-26.4.1-canvas-dev.jar`. The Canvas module names are intentional. The launcher and the patched server have different roles. Start the launcher in its own test directory and follow the Minecraft EULA prompts.
+
+For a numbered local candidate, set `BUILD_NUMBER=16` on the second Gradle invocation. This embeds the numbered API and writes `build/libs/Sugarcane-26.4.1-canvas-16.jar`. It does not publish a release.
 
 ## Compatibility
 

@@ -1,4 +1,4 @@
-"""Verify edits by sampling the world independently in two 26.4 boots."""
+"""Verify edits by sampling the world independently in two 26.4.1 boots."""
 import argparse
 from functools import partial
 import json
@@ -85,7 +85,7 @@ def check(folder, paper=False):
     result = json.loads((folder / "result.json").read_text())
     jars = {p["name"]: p["sha256"] for p in result["plugins"]}
     editor, = set(jars) - {"EditProbe"}
-    if (result["minecraft"] != "26.4" or result["network"] != "isolated" or result["players"] != 2
+    if (result["minecraft"] != "26.4.1" or result["network"] != "isolated" or result["players"] != 2
             or jars[editor] not in PINS[editor] or "EditProbe" not in jars):
         raise ValueError("Unexpected editor fixture")
     evidence = {}
@@ -141,8 +141,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.no_preload |= args.serial_history
     info = boot.describe(args.plugin)
-    if info["sha256"] not in PINS.get(info["name"], set()) or boot.digest(args.mojang) != boot.MC["26.4"]:
-        parser.error("Expected the selected 26.4 editor archive and Minecraft 26.4")
+    if info["sha256"] not in PINS.get(info["name"], set()) or boot.digest(args.mojang) != boot.MC["26.4.1"]:
+        parser.error("Expected the selected 26.4.1 editor archive and Minecraft 26.4.1")
     if args.fawe_bridge and args.paper:
         parser.error("The bridge requires Sugarcane")
     if (args.fawe_bridge or args.no_preload) and info["name"] != "FastAsyncWorldEdit":

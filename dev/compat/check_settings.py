@@ -44,8 +44,8 @@ def launch(root, phase, jars, delay, players):
 
 def run(args):
     os.umask(0o077)
-    if boot.digest(args.mojang) != boot.MC["26.4"]:
-        raise ValueError("Expected Minecraft 26.4")
+    if boot.digest(args.mojang) != boot.MC["26.4.1"]:
+        raise ValueError("Expected Minecraft 26.4.1")
     args.out.mkdir(mode=0o700)
     classes = args.out / "classes"
     # The string gamerule methods carry JetBrains annotations, which the

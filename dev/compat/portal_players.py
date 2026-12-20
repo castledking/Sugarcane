@@ -1,4 +1,4 @@
-"""Two real protocol-778 clients in a disconnected lab. The visitor never receives OP."""
+"""Two real protocol-779 clients in a disconnected lab. The visitor never receives OP."""
 import asyncio
 import json
 from math import dist

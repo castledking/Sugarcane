@@ -66,7 +66,7 @@ def main(a):
     for name in ("PinnedProbe","OtherProbe"):
         target=work/(name+".jar")
         (classes/"plugin.yml").write_text(f"name: {name}\nmain: lab.TeleportProbe\nversion: '1'\n"
-                                         "folia-supported: true\napi-version: '26.4'\n")
+                                         "folia-supported: true\napi-version: '26.4.1'\n")
         subprocess.run(["jar","--create","--file",target,"--date=2026-01-01T00:00:00Z","-C",classes,"."],check=True)
         a.jars.append(target)
     a.region,a.players,a.profiles,a.delay=True,True,None,None

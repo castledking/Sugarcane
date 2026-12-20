@@ -1,4 +1,4 @@
-"""Check owner boundaries, cancellation and shutdown on a disposable 26.4 server."""
+"""Check owner boundaries, cancellation and shutdown on a disposable 26.4.1 server."""
 import argparse
 import os
 from pathlib import Path
@@ -23,7 +23,7 @@ def check(a, chat=False):
         cls="ChatProbe" if chat else "AsyncObserver" if name=="AsyncObserver" else "AsyncProbe"
         classes=work/name
         subprocess.run(["javac","-proc:none","-cp",cp,"-d",classes,HERE/(cls+".java")],check=True)
-        desc=f"name: {name}\nmain: lab.{cls}\nversion: '1'\napi-version: '26.4'\n"
+        desc=f"name: {name}\nmain: lab.{cls}\nversion: '1'\napi-version: '26.4.1'\n"
         if name.startswith("Native"):
             desc+="folia-supported: true\n"
         if name=="AsyncObserver":

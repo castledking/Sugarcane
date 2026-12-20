@@ -47,7 +47,7 @@ if __name__=="__main__":
     classes=a.out/"classes"
     subprocess.run(["javac","-proc:none","-cp",cp,"-d",classes,HERE/"TransferCheck.java"],check=True)
     (classes/"plugin.yml").write_text("name: TransferCheck\nmain: lab.TransferCheck\nversion: '1'\n"
-                                     "folia-supported: true\napi-version: '26.4'\n")
+                                     "folia-supported: true\napi-version: '26.4.1'\n")
     jar=a.out/"TransferCheck.jar"
     subprocess.run(["jar","--create","--file",jar,"--date=2026-01-01T00:00:00Z","-C",classes,"."],check=True)
     a.jars=[jar,a.plugin,*a.dependencies]

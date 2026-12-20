@@ -1,4 +1,4 @@
-"""Isolated 26.4 End portal claim regression with two connected guests and a cold restart."""
+"""Isolated 26.4.1 End portal claim regression with two connected guests and a cold restart."""
 import argparse
 import json
 import os
@@ -79,7 +79,7 @@ def launch(root,phase,jars,delay,players):
 
 def run(a):
     os.umask(0o077)
-    require(boot.digest(a.mojang)==boot.MC["26.4"],"Expected 26.4")
+    require(boot.digest(a.mojang)==boot.MC["26.4.1"],"Expected 26.4.1")
     if a.addon:
         require(boot.digest(a.gp)==UPSTREAM and boot.digest(a.addon)==ADDON,"Use reviewed GP and addon")
     else:

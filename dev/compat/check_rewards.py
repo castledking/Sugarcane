@@ -1,4 +1,4 @@
-"""Compare menu and reward behavior across two 26.4 starts, using local licensed fixtures."""
+"""Compare menu and reward behavior across two 26.4.1 starts, using local licensed fixtures."""
 import argparse
 import json
 import os
@@ -90,7 +90,7 @@ def score(data, log, first, second):
 
 
 def main(a):
-    require(boot.digest(a.mojang) == boot.MC["26.4"], "Requires protocol 778")
+    require(boot.digest(a.mojang) == boot.MC["26.4.1"], "Requires protocol 779")
     a.jars = sorted((a.inputs/"plugins").glob("*.jar"))
     found = [boot.describe(j) for j in a.jars]
     require({r["name"] for r in found} == set(TARGETS) | HELPERS, "Wrong fixture plugins")

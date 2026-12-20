@@ -1,4 +1,4 @@
-"""Test Essentials and Multiverse on 26.4 in a disposable, offline two-client lab."""
+"""Test Essentials and Multiverse on 26.4.1 in a disposable, offline two-client lab."""
 import argparse
 import math
 from pathlib import Path

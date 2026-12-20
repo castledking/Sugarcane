@@ -1,4 +1,4 @@
-"""Protocol 778 non-operator reward trial. Run only in boot.py's loopback namespace."""
+"""Protocol 779 non-operator reward trial. Run only in boot.py's loopback namespace."""
 import asyncio
 import json
 import os

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A 26.4 startup test with an open plugin, a disabled dependency and a surviving provider."""
+"""A 26.4.1 startup test with an open plugin, a disabled dependency and a surviving provider."""
 import argparse
 import asyncio
 import json
@@ -62,7 +62,7 @@ def plugins(out):
     for name, (metadata, extra) in descriptions.items():
         with ZipFile(out / "plugins" / (name + ".jar"), "x") as jar:
             jar.writestr(metadata, f"name: {name}\nversion: '1'\nmain: test.{name}\n"
-                         "api-version: '26.4'\nfolia-supported: true\n" + extra)
+                         "api-version: '26.4.1'\nfolia-supported: true\n" + extra)
             jar.write(classes / "test" / (name + ".class"), "test/" + name + ".class")
 
 
@@ -75,7 +75,7 @@ async def main(args):
     configure_workers(out)
     (out / "plugins").mkdir()
     (out / "cache").mkdir()
-    shutil.copyfile(args.mojang, out / "cache/mojang_26.4.jar")
+    shutil.copyfile(args.mojang, out / "cache/mojang_26.4.1.jar")
     shutil.copyfile(args.eula, out / "eula.txt")
     (out / "server.properties").write_text(PROPERTIES + "white-list=true\n")
     subprocess.run([*JAVA, "-Dpaperclip.patchonly=true", "-jar", server], check=True, cwd=out, timeout=180)

@@ -17,7 +17,7 @@ def build(root, libraries, rtp):
     cp = os.pathsep.join(map(str, [rtp, *sorted(libraries.rglob("*.jar"))]))
     subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", classes, HERE / "RtpProbe.java"], check=True)
     (classes / "plugin.yml").write_text("name: RtpProbe\nmain: lab.RtpProbe\nversion: '1'\n"
-                                       "depend: [BetterRTP]\nfolia-supported: true\napi-version: '26.4'\n")
+                                       "depend: [BetterRTP]\nfolia-supported: true\napi-version: '26.4.1'\n")
     probe = root / "RtpProbe.jar"
     subprocess.run(["jar", "--create", "--file", probe, "--date=2026-01-01T00:00:00Z",
                     "-C", classes, "."], check=True)

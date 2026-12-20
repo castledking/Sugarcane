@@ -1,4 +1,4 @@
-"""Small loopback-only 26.4 wire client. Packet numbers come from Mojang's protocol 778 report."""
+"""Small loopback-only 26.4.1 wire client. Packet numbers come from Mojang's protocol 779 report."""
 import asyncio
 import hashlib
 import struct
@@ -38,7 +38,7 @@ class Client:
 
     async def connect(self):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port)
-        self.send(0, var(778) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
+        self.send(0, var(779) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
         self.send(0, string(self.name) + java_uuid(("OfflinePlayer:" + self.name).encode()).bytes)
         self.task = asyncio.create_task(self.read())
 

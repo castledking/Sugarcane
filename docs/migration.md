@@ -1,6 +1,6 @@
-# Patch map for Minecraft 26.4
+# Patch map for Minecraft 26.4.1
 
-This SF candidate merges [Canvas b8fb1e95](https://github.com/CraftCanvasMC/Canvas/tree/b8fb1e954efd2537cee1b20b6176db09465d1872) with the Sugarcane 26.3 region port. Canvas pins [Paper b7147929](https://github.com/PaperMC/Paper/tree/b7147929abeedb8609c44bfef76cdb0ea24cfe39). Its next upstream commits move to 26.4.1. Keeping 26.4 separates region-threading tests from a Minecraft upgrade.
+The 26.4.1 branch merges [Canvas dc241583](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) into the Sugarcane 26.4 region port. Canvas pins [Paper 2e86cf03](https://github.com/PaperMC/Paper/tree/2e86cf03f6fbeb79bed754f70d06abdfcfc0b3f3). See the [version matrix](release-lines.md) for the separate Paper and Canvas histories.
 
 ## Maintained changes
 
@@ -37,13 +37,13 @@ The [helper classes](../canvas-server/src/main/java/io/papermc/paper/sugarcane) 
 - Minecraft replaced the per-vein ore mask with column bounds. Old features 0010 and 0017 and their unused bitset cache were removed. The 26.4 generator runs directly.
 - The 26.4 console creates its command source when consuming queued input. Old feature 0019 is redundant. The early-stop integration test still exercises that path.
 - The POI trigger keeps Canvas's reused trigger and the Sugarcane tick-rate key. Frozen-tick write avoidance preserves the new Freezing effect. Miscellaneous activation, hopper chunk loading and TNT limits moved to Paper's world configuration. Existing world settings still take precedence.
-- The 26.4 packet fixture uses the protocol 778 report and the matching Mojang digest. The 26.3 Folia control remains a separate test.
+- The 26.4.1 packet fixture uses the protocol 779 report and the matching Mojang digest. The 26.3 Folia control remains a separate test.
 
 ## Behavior and limits
 
 Fresh worlds default to `chunks.delay-chunk-unloads-by: 0s` and `chunks.delay-view-distance-unloads-by: 10s`. A zero delay expires on the next ticket pass. Other ticket sources can still keep a machine active. Existing explicit values take precedence. Check migrated worlds for inherited long simulation delays.
 
-The 26.4 defaults include miscellaneous activation range 128, hopper chunk loading, per-player mob spawns off, a TNT cap of 10,000, recipe spam limit 1,000, recipe packet limit 500 per four seconds and no player chunk-load rate cap. These settings need load testing. Region-local limits can add up across a world. Spawning fairness, cross-boundary redstone, hopper chains, double inventories, high-density AI, unload races and deterministic generation need separate verification.
+The 26.4.1 defaults include miscellaneous activation range 128, hopper chunk loading, per-player mob spawns off, a TNT cap of 10,000, recipe spam limit 1,000, recipe packet limit 500 per four seconds and no player chunk-load rate cap. These settings need load testing. Region-local limits can add up across a world. Spawning fairness, cross-boundary redstone, hopper chains, double inventories, high-density AI, unload races and deterministic generation need separate verification.
 
 The old `sugarcane.spawning.localMobcap` fields had no 26.3 code reading them, so this fork does not expose those controls. Its spawning path uses the upstream cap calculator. Anti-Xray 0024 contained only patch metadata drift. The old SurfaceRules and Beardifier ports had already left Sugarcane 26.3. The simulated Folia flag, metadata overrides and scheduler bypasses remain on the Paper line. The build counter, release workflows and deployment scripts also stay there. Nothing in the local launcher task publishes a build.
 

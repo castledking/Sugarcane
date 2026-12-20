@@ -1,4 +1,4 @@
-"""BetonQuest 3.4 on isolated 26.4. Inspect persisted objectives, tags and points."""
+"""BetonQuest 3.4 on isolated 26.4.1. Inspect persisted objectives, tags and points."""
 import argparse
 import json
 import os
@@ -68,7 +68,7 @@ def verify_database(data, phase):
 def check(folder, paper=False):
     report = json.loads((folder / "result.json").read_text())
     if ({p["name"]: p["sha256"] for p in report["plugins"]} != {"BetonQuest": PIN}
-            or report["minecraft"] != "26.4" or report["network"] != "isolated" or report["players"] != 2):
+            or report["minecraft"] != "26.4.1" or report["network"] != "isolated" or report["players"] != 2):
         raise ValueError("Unexpected quest fixture")
     root = folder / "world-copy"
     package = yaml.safe_load((root / "plugins/BetonQuest/QuestPackages/lab/package.yml").read_text())

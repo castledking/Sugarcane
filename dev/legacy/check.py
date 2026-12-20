@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT.parent / "region-tests"))
 from run import JAVA, PROPERTIES, Run, check_version, configure_workers, digest, require
 from client import Client, java_uuid
 
-MC = "26.4"
+MC = "26.4.1"
 NAMES = ("tps-hud", "no-enderman-grief", "WorldEditHotKey")
 CHANNELS = ("tpshud:handshake", "tpshud:tps")
 

@@ -44,7 +44,7 @@ def verify_pages(clients):
 
 def check(folder, paper=False):
     result = json.loads((folder / "result.json").read_text())
-    if ({p["name"]: p["sha256"] for p in result["plugins"]} != PINS or result["minecraft"] != "26.4"
+    if ({p["name"]: p["sha256"] for p in result["plugins"]} != PINS or result["minecraft"] != "26.4.1"
             or result["network"] != "isolated" or result["players"] != 2):
         raise ValueError("Unexpected inputs")
     root = folder / "world-copy"

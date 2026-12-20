@@ -75,7 +75,7 @@ def inventory(text):
 
 def check(folder):
     report = json.loads((folder / "result.json").read_text())
-    if (report["network"] != "isolated" or report["players"] != 2 or report["minecraft"] != "26.4"
+    if (report["network"] != "isolated" or report["players"] != 2 or report["minecraft"] != "26.4.1"
             or {j["name"]: j["sha256"] for j in report["plugins"]} != PINS):
         raise ValueError("Unexpected server or plugins")
     for phase in ("first", "restart"):

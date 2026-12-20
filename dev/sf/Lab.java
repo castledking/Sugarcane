@@ -28,7 +28,7 @@ public final class Lab extends JavaPlugin implements Listener {
 
     @Override public void onEnable() {
         check(Boolean.getBoolean("sf.disposable") && Bukkit.getIp().equals("127.0.0.1")
-            && !Bukkit.getOnlineMode() && Bukkit.getMinecraftVersion().equals("26.4"), "not in the lab");
+            && !Bukkit.getOnlineMode() && Bukkit.getMinecraftVersion().equals("26.4.1"), "not in the lab");
         Bukkit.getPluginManager().registerEvents(this, this);
         log("ENABLED");
     }

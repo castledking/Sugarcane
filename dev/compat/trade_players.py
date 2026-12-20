@@ -1,4 +1,4 @@
-"""Two local, unprivileged protocol 778 players trade items in the same region."""
+"""Two local, unprivileged protocol 779 players trade items in the same region."""
 import asyncio
 import json
 from pathlib import Path

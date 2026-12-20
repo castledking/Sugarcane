@@ -1,4 +1,4 @@
-"""Check a cross-region InventoryRollbackPlus 1.8.6 backup and restore on 26.4."""
+"""Check a cross-region InventoryRollbackPlus 1.8.6 backup and restore on 26.4.1."""
 import argparse
 from functools import partial
 import gzip
@@ -38,7 +38,7 @@ def inventory(text, offline=False):
 
 
 def saved_slots(data, main, ender):
-    # Exact 26.4 NBT for these synthetic players only. Require a single stack
+    # Exact 26.4.1 NBT for these synthetic players only. Require a single stack
     # in slot zero, with the other inventory empty, or both empty on refusal.
     stack = (b"\x0a\0\0\0\1\1\0\4Slot\0\x08\0\2id\0\x11minecraft:diamond"
              b"\3\0\5count\0\0\0\7\0")
@@ -67,7 +67,7 @@ def feedback(messages, disconnect, ender):
 
 def check(folder, paper=False, disconnect=False, ender=False):
     result = json.loads((folder / "result.json").read_text())
-    if (result["minecraft"] != "26.4" or result["network"] != "isolated" or result["players"] != 2
+    if (result["minecraft"] != "26.4.1" or result["network"] != "isolated" or result["players"] != 2
             or [p["sha256"] for p in result["plugins"]] != [IRP]):
         raise ValueError("Unexpected lab or archive")
     root = folder / "world-copy"
