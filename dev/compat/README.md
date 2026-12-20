@@ -279,3 +279,52 @@ clear, checks the two viewer windows and verifies the cleared item stays
 absent while unrelated emeralds survive restart. Ender chest commands have
 feedback checks only. Dragging, trading, simultaneous edits, offline player
 files, arbitrary scripts and plugin reloads remain outside this result.
+
+### TradePro 2.4 on 26.4
+
+The exact TradePro build in `check_trade.py` posts its initial configuration
+chain on a private worker. The in-memory adapter carries the enabling session
+into that worker without granting it a world owner. The subsequent Bukkit
+sync callback uses a cancellable global task. Other TaskChain workers do not
+gain a global fallback. Trade construction checks that both players are online
+on the caller's region before reading either location. The inventory setup
+step stays on that same thread. No Folia thread checks are removed.
+
+Run the original plugin alone in a new output directory. Append `--paper` for
+the Paper control, with its own server JAR and output directory.
+
+```sh
+python3 -B dev/compat/check_trade.py "$server" "$mojang" "$eula" "$out" "$tradepro"
+```
+
+Two non-operators two blocks apart open the trade menus. The test counts
+diamonds and emeralds on both players after acceptance and again before any
+inventory changes on restart. A second exchange closes without accepting and
+must return both items to their original owners. This covers ordinary
+same-region item trades. Moving to another region during an open trade,
+disconnect during settlement, currency extras, spectators, database logging
+and the web panel remain unverified. Cross-region trade construction is
+unsupported.
+
+### EssentialsSpawn 2.22.0 and PlayerPoints 3.3.5 on 26.4
+
+Use the original EssentialsX core and Spawn JARs with the PlayerPoints build
+pinned in `check_spawn.py`. Provide a Maven-layout cache for PlayerPoints'
+declared libraries, including mysql-connector-j 9.1.0 and sqlite-jdbc
+3.46.0.0 and their transitive dependencies. The test copies library files
+into the isolated server. It needs no network access during either boot.
+
+```sh
+python3 -B dev/compat/check_spawn.py "$server" "$mojang" "$eula" "$out" \
+  "$library_cache" "$essentials" "$spawn" "$points"
+```
+
+Both Essentials plugins use separate strict pins. The Spawn join listener's
+four submissions follow the joining player under the add-on session. The
+core session must also be live. This grants no general ability to submit
+another plugin's tasks. The observed Essentials version warning stays in
+the ledger. The test checks the absence of join errors, actual arrival at a
+saved spawn 8,192 blocks away on each boot, and a payment of 5 from 17 points
+that must leave 12 and 5 after restart. It uses operators and the default
+join settings. It does not cover respawn groups, kits, random spawns or
+non-operator permissions. Append `--paper` to run the same control on Paper.

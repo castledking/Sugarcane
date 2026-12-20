@@ -44,6 +44,7 @@ def launch(root, phase, jars, delay, players):
 
 
 def main(args):
+    args.out = args.out.resolve()  # Bubblewrap runs with the disposable world as its working directory.
     if boot.digest(args.jars[0]) != PLUGIN:
         raise ValueError("Use the unmodified AdvancedBan 2.3.0 bundle")
     if args.region and (not args.profiles or args.profiles.read_text().splitlines() != [RULE]):

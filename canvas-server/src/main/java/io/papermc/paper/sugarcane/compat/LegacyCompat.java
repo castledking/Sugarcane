@@ -107,7 +107,7 @@ public final class LegacyCompat {
             throw new IllegalStateException("Duplicate compatibility session for " + plugin.getName());
         }
         try {
-            ScopedValue.where(CURRENT, new Frame(session, Owner.Global.INSTANCE, null)).run(() -> plugin.setEnabled(true));
+            ScopedValue.where(CURRENT, new Frame(session, Owner.Global.INSTANCE, null)).run(() -> TradeProAdapter.enable(session));
             if (session.live() && profile == Profile.TPS_HUD) {
                 // This exact build uses these two outgoing channels without registering them.
                 Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, "tpshud:handshake");
@@ -395,6 +395,31 @@ public final class LegacyCompat {
         }
         task.submit(delay);
         return task;
+    }
+
+    public static BukkitTask spawnJoin(Object core, Runnable action, long delay) {
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        Session essentials = core instanceof JavaPlugin plugin ? session(plugin) : null;
+        if (frame == null || !bridgeable(frame.session) || !bridgeable(essentials)
+                || !(frame.owner instanceof Owner.Following following) || !(following.entity() instanceof Player player)
+                || !following.current() || !LegacyTravel.spawnPair(frame.session.plugin.getPluginMeta(), essentials.plugin.getPluginMeta())
+                || action.getClass().getClassLoader() != frame.session.plugin.getClass().getClassLoader()) {
+            throw new UnsupportedOperationException("[SugarcaneLegacy] EssentialsSpawn join requires the reviewed core and add-on on the player's region");
+        }
+        Runnable live = () -> {
+            if (essentials.live() && player.isOnline()) action.run();
+        };
+        return submit(frame.session, following, live, Math.max(1, delay), -1);
+    }
+
+    static void runStartupWorker(Session session, Runnable action) {
+        if (!session.live()) return;
+        if (!Owner.Async.INSTANCE.current() || CURRENT.isBound()) {
+            throw denied(session, "startup worker", null, "expected detached configuration thread");
+        }
+        // The worker owns no world data. A same-loader sync continuation uses the
+        // existing session-checked global timer path, including disable cancellation.
+        ScopedValue.where(CURRENT, new Frame(session, null, null)).run(action);
     }
 
     static void invoke(LegacyTask task, Owner owner, Runnable action) {

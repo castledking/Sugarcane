@@ -29,6 +29,8 @@ import org.objectweb.asm.Type;
 /** Narrow call-site adapters for exact, admitted builds. Commands still pass through plugin parsing and permissions. */
 public final class LegacyTravel {
     private static final Map<PluginMeta, Boolean> ESSENTIALS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<PluginMeta, Boolean> SPAWN = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final String JOIN = "com/earth2me/essentials/spawn/EssentialsSpawnPlayerListener";
     private static final String RANDOM = "com/earth2me/essentials/RandomTeleport.class";
     private static final String TPR = "com/earth2me/essentials/commands/Commandtpr.class";
     private static final String ASYNC = "com/earth2me/essentials/AsyncTeleport.class";
@@ -46,12 +48,16 @@ public final class LegacyTravel {
     }
 
     static void review(PluginMeta plugin, String fingerprint) {
-        if ("b5ae41f3172db314213bc5ebfece3d1a93aeb9cc8a4693175d76c2cd4f3caefe".equals(fingerprint)) {
+        if ("Essentials".equals(plugin.getName()) && "b5ae41f3172db314213bc5ebfece3d1a93aeb9cc8a4693175d76c2cd4f3caefe".equals(fingerprint)) {
             ESSENTIALS.put(plugin, true);
+        } else if ("EssentialsSpawn".equals(plugin.getName())
+                && "a8a225cfd6576416cc49d22c8a19e308762b9a2a713997c2d3f8d437056ed164".equals(fingerprint)) {
+            SPAWN.put(plugin, true);
         }
     }
 
     public static byte[] adapt(PluginMeta plugin, String path, byte[] bytes) {
+        if ((JOIN + ".class").equals(path) && SPAWN.containsKey(plugin)) return adaptJoin(bytes);
         boolean create = CREATE.equals(path) && MultiverseSpawn.enabled(plugin);
         if (!create && !((ASYNC.equals(path) || LOCATION.equals(path) || RANDOM.equals(path) || TPR.equals(path)) && ESSENTIALS.containsKey(plugin))) {
             return MultiverseSpawn.adapt(plugin, path, bytes);
@@ -127,6 +133,61 @@ public final class LegacyTravel {
                     return new TravelVisitor(next, name.equals("nowAsync"));
                 }
                 return next;
+            }
+        }, 0);
+        return writer.toByteArray();
+    }
+
+    static boolean spawnPair(PluginMeta spawn, PluginMeta core) {
+        return SPAWN.containsKey(spawn) && ESSENTIALS.containsKey(core);
+    }
+
+    // The add-on passes its own lambdas through the core plugin's scheduler.
+    // Its first lambda only calls delayedJoin(player), which immediately reads
+    // player state. Keep all four submissions with the add-on and player.
+    private static byte[] adaptJoin(byte[] bytes) {
+        ClassReader reader = new ClassReader(bytes);
+        if (!reader.getClassName().equals(JOIN)) throw new IllegalStateException("Unexpected EssentialsSpawn listener");
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            private int joinSites;
+            private int delayedSites;
+
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+                MethodVisitor next = super.visitMethod(access, name, desc, signature, exceptions);
+                boolean join = name.equals("onPlayerJoin") && desc.equals("(Lorg/bukkit/event/player/PlayerJoinEvent;)V");
+                if (!join && !(name.equals("delayedJoin") && desc.equals("(Lorg/bukkit/entity/Player;)V"))) return next;
+                return new MethodVisitor(Opcodes.ASM9, next) {
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
+                        if (opcode == Opcodes.INVOKEINTERFACE && owner.equals("net/ess3/api/IEssentials")) {
+                            if (join && method.equals("runTaskAsynchronously")
+                                    && descriptor.equals("(Ljava/lang/Runnable;)Lorg/bukkit/scheduler/BukkitTask;")) {
+                                joinSites++;
+                                mv.visitInsn(Opcodes.LCONST_1);
+                            } else if (!join && method.equals("scheduleSyncDelayedTask")
+                                    && (descriptor.equals("(Ljava/lang/Runnable;)I") || descriptor.equals("(Ljava/lang/Runnable;J)I"))) {
+                                delayedSites++;
+                                if (descriptor.endsWith(";)I")) mv.visitInsn(Opcodes.LCONST_1);
+                            } else {
+                                super.visitMethodInsn(opcode, owner, method, descriptor, itf);
+                                return;
+                            }
+                            mv.visitMethodInsn(Opcodes.INVOKESTATIC, Type.getInternalName(LegacyCompat.class), "spawnJoin",
+                                "(Ljava/lang/Object;Ljava/lang/Runnable;J)Lorg/bukkit/scheduler/BukkitTask;", false);
+                            if (!join) mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, "org/bukkit/scheduler/BukkitTask", "getTaskId", "()I", true);
+                            return;
+                        }
+                        super.visitMethodInsn(opcode, owner, method, descriptor, itf);
+                    }
+                };
+            }
+
+            @Override
+            public void visitEnd() {
+                if (joinSites != 1 || delayedSites != 3) throw new IllegalStateException("Unexpected EssentialsSpawn scheduling sites");
+                super.visitEnd();
             }
         }, 0);
         return writer.toByteArray();

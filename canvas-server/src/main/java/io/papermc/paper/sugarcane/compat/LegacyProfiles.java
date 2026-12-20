@@ -248,12 +248,14 @@ public final class LegacyProfiles {
             }
             if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Core")) {
                 MultiverseSpawn.review(meta, actual);
-            } else if (rule.profile().ownerAndAsync() && name.equals("Essentials")) {
+            } else if (rule.profile().ownerAndAsync() && (name.equals("Essentials") || name.equals("EssentialsSpawn"))) {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
                 SkriptInventory.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("TradePro")) {
+                TradeProAdapter.review(meta, actual);
             }
             if (auto) {
                 LOGGER.warn("Auto-admitted unreviewed legacy plugin {} under experimental {} compatibility"

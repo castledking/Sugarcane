@@ -117,6 +117,7 @@ public final class LegacyClasses {
     }
 
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
+        if (TradeProAdapter.applies(meta, path)) return TradeProAdapter.adapt(path, bytes);
         if (SkriptInventory.applies(meta, path)) return SkriptInventory.adapt(bytes);
         boolean impl = (IMPL + ".class").equals(path);
         if ((!impl && !(COMPLETER + ".class").equals(path)) || !INVSEE.contains(meta)) {
