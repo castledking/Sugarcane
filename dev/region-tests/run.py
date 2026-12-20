@@ -80,13 +80,13 @@ async def initialize(out, server):
 REGION_THREADS = 4
 
 
-def configure_workers(out):
+def configure_workers(out, *, config_version=32):
     # The automatic CPU heuristic can select a single worker inside a small lab.
     # Create only in the newly allocated disposable world.
     config = out / "config"
     config.mkdir(exist_ok=True)
     with (config / "paper-global.yml").open("x") as file:
-        file.write(f"_version: 32\nthreaded-regions:\n  threads: {REGION_THREADS}\n")
+        file.write(f"_version: {config_version}\nthreaded-regions:\n  threads: {REGION_THREADS}\n")
 
 
 def prepare(out, server, eula, mc):

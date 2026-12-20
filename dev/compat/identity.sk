@@ -1,0 +1,8 @@
+placeholderapi placeholder with the prefix "sugarprobe":
+    if the placeholder identifier is "identity":
+        set the result to "member-%name of player%"
+
+command /hookidentity:
+    trigger:
+        set {_identity} to placeholder "sugarprobe_identity" of player
+        send "Resolved=%{_identity}%" to player

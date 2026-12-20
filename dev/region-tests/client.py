@@ -28,6 +28,9 @@ def java_uuid(b):
 
 
 class Client:
+    protocol = 779
+    play_ids = None
+
     def __init__(self, name, port, channels=()):
         self.channels = channels
         self.payloads = []
@@ -38,7 +41,7 @@ class Client:
 
     async def connect(self):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port)
-        self.send(0, var(779) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
+        self.send(0, var(self.protocol) + string("127.0.0.1") + struct.pack(">H", self.port) + var(2))
         self.send(0, string(self.name) + java_uuid(("OfflinePlayer:" + self.name).encode()).bytes)
         self.task = asyncio.create_task(self.read())
 
@@ -66,6 +69,8 @@ class Client:
                     raise ValueError("bad packet length")
                 pid, data = take(await self.reader.readexactly(n))
                 if self.state == "play":
+                    if self.play_ids is not None:
+                        pid = self.play_ids.get(pid, -1)
                     self.observe_play(pid, data)
                 if self.state == "login":
                     if pid != 2:

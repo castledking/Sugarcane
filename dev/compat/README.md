@@ -516,3 +516,30 @@ The Paper 26.4.1 build 16 control and an admission-only Canvas pilot both select
 ### CoinsEngine dependency control
 
 CoinsEngine 2.7.0 failed to enable without Vault in the isolated Paper 26.4.1 control. Adding VaultUnlocked 2.21.0 allowed enable, but nightcore 2.16.6 encountered a `NoSuchMethodError` for `ExcellentEconomyAPI.currencyRegistry()` in its plugin-enable listener on both boots. Canvas still refuses this unmarked Paper build. No transfer or balance safety claim follows from the Paper enable message.
+
+## Skript placeholders, block protection and combat on 26.4.1
+
+Use the eight original builds in [hooks.json](hooks.json). The [CombatLogX 11.4.0.0.1156 archive](https://github.com/SirBlobman/CombatLogX/releases/tag/v11.4.0.0.1156) includes BlueSlimeCore 2.9.2.364. Use the two top-level JARs without expansions. The test also uses [skript-placeholders 1.7.1](https://github.com/APickledWalrus/skript-placeholders/releases/tag/1.7.1) and [WorldGuardExtraFlagsPlus 4.4.7](https://hangar.papermc.io/tins/WorldGuardExtraFlagsPlus/versions/4.4.7). The fixture pins both legacy Skript plugins and leaves the six native declarations intact.
+
+```sh
+python3 -B dev/compat/check_hooks.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/hooks" \
+  "$WORLDEDIT" "$WORLDGUARD" "$EXTRAFLAGS" "$COMBATLOGX" "$BLUESLIMECORE" "$SKRIPT" "$ADDON" "$PAPI"
+```
+
+For the Paper control, change the launcher and output directory and append `--paper`. Both starts must pass the following checks.
+
+- Two clients 8,192 blocks apart resolve their own names via the [Skript command](identity.sk) and each other's names via PlaceholderAPI. This exercises player identity only. It gives no permission to read remote inventories or locations.
+- The [probe](HookProbe.java) asks each player to break stone and dirt on the owning region. The first start sets the global `deny-block-break` flag for stone. The second must retain it without another flag command. Verify both the return values and the block types.
+- The players meet. The probe applies one point of player-sourced damage after checking ownership of both players. CombatLogX must tag both and subsequently expire both tags. This tests its core timer. CombatLogX selects a fallback EntityHandler and warns that 26.4.1 is unsupported. Logout penalties, commands, expansions and other combat types remain unverified. BlueSlimeCore 2.9.10.Beta-543 caused a Metrics constructor linkage error with this CombatLogX build.
+
+PlaceholderAPI fails its remote hash-list fetch in the isolated network. The checker allows this specific error and does not award a clean PlaceholderAPI result. The original Paper 16 candidate failed while parsing Skript item aliases with no command context. The local Paper control with the standalone item parser and terrain opt-out patches passed these checks and the VoidWorld probe. The original candidate remains unchanged.
+
+## Minepacks on 26.3
+
+Use the 26.3 Canvas launcher, its extracted libraries, the matching Mojang input and [Minepacks 2.5.9.1 Standalone](https://github.com/GeorgH93/Minepacks/releases/tag/v2.5.9.1).
+
+```sh
+python3 -B dev/compat/check_packs.py "$CANVAS_263" "$MOJANG_263" "$EULA" "$LIBRARIES_263" "$TEMP/packs" "$MINEPACKS"
+```
+
+The protocol 777 fixture disables automatic updates on a disposable copy. Two clients open private nine-slot packs and use inventory clicks to deposit different items. The [probe](PackProbe.java) checks each exact stack, other slots, cursor and player inventory on initial deposit, reopen and restart. Directly setting a slot in the open menu missed the plugin's change tracking in an earlier probe. Minepacks warns that Paper support is experimental. The same JAR explicitly disabled itself on 26.4.1, so the 26.3 test does not count toward the 26.4 comparison.

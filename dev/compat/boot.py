@@ -106,6 +106,12 @@ def assess(text,meta):
     inactive = inactive or bool(re.search(
         r"^\[[^\]\r\n]*WARN\]: \["+name+r"\] Disabling the "+name+r" plugin\.[ \t]*\r?$",
         run, re.M | re.I))
+    # Minepacks reports unsupported versions in color, without a Bukkit disable line.
+    if meta["name"] == "Minepacks":
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", run)
+        inactive |= bool(re.search(
+            r"^\[[^\]\r\n]*INFO\]: \[Minepacks\][ \t]+Minepacks has been disabled\.[ \t]*(?::\()?[ \t]*\r?$",
+            plain, re.M))
     stopped=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",stop,re.M|re.I))
     rejected=bool(re.search(r"Could not load plugin '"+name+r" v[^']+' as it is not marked as supporting Folia",run,re.I))
     failed=bool(re.search(r"Error occurred while (?:loading|enabling|disabling) "+name+r"(?: v| )",text,re.I))
@@ -196,7 +202,7 @@ def summarize(log,exit_code,jars):
                 jar_results={j["name"]:assess(text,j) for j in jars})
 
 
-def main(a, *, runner=None):
+def main(a, *, runner=None, player_version="26.4.1"):
     mc=digest(a.mojang)
     version=next(k for k,v in MC.items() if v==mc)
     with ZipFile(a.server) as jar:
@@ -212,7 +218,7 @@ def main(a, *, runner=None):
     root.mkdir()
     for directory in ("cache","plugins","home"):
         (root/directory).mkdir()
-    configure_workers(root)
+    configure_workers(root, config_version=31 if version == "26.3" else 32)
     if a.profiles:
         if not a.region:
             raise ValueError("Only the region build accepts a compatibility profile")
@@ -268,7 +274,8 @@ def main(a, *, runner=None):
             cfg=cfg.replace("  Queue:\n    Enabled: true","  Queue:\n    Enabled: false")
         (directory/"config.yml").write_text(cfg)
     if players:
-        if version!="26.4.1": raise ValueError("Loopback clients require protocol 779")
+        if version != player_version or (runner is None and player_version != "26.4.1"):
+            raise ValueError("Loopback clients must match the server protocol")
         from client import java_uuid
         (root/"whitelist.json").write_text(json.dumps([
             {"name":name,"uuid":str(java_uuid(("OfflinePlayer:"+name).encode()))}

@@ -9,6 +9,16 @@ class SchedulerMessages(unittest.TestCase):
                "\n[INFO]: Stopping server\n[INFO]: [Example] Disabling Example v1.2\n")
         return assess(trace,{"name":"Example"})
 
+    def test_minepacks_early_disable_only(self):
+        banner = "[INFO]: [Minepacks] \x1b[31m Minepacks has been disabled. \x1b[33m :( \x1b[0m"
+        def classify(before, after):
+            return assess("[INFO]: [Minepacks] Enabling Minepacks v1\n" + before +
+                          "\n[INFO]: Stopping server\n[INFO]: [Minepacks] Disabling Minepacks v1\n" +
+                          after, {"name": "Minepacks"})["status"]
+        self.assertEqual("failed-or-disabled", classify(banner, ""))
+        self.assertEqual("started", classify("", banner))
+        self.assertEqual("started", classify(banner.replace("[Minepacks]", "[Other]"), ""))
+
     def test_self_disable_warning_before_server_stop(self):
         msg = "[08:50:30 WARN]: [Example] Disabling the Example plugin."
         self.assertEqual(self.status(msg)["status"], "failed-or-disabled")
