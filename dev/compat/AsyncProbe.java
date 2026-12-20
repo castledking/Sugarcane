@@ -138,6 +138,8 @@ public final class AsyncProbe extends JavaPlugin implements Listener {
         scheduler.runTaskAsynchronously(this, task -> {
             async(task);
             denied(() -> scheduler.runTask(this, () -> {}),"missing owner");
+            denied(() -> scheduler.runTaskLater(this, () -> {}, 1), "missing owner");
+            denied(() -> scheduler.runTaskTimer(this, () -> {}, 1, 5), "missing owner");
             denied(() -> scheduler.callSyncMethod(this, () -> 1),"callSyncMethod");
             scheduler.runTaskLaterAsynchronously(this, nested -> {
                 async(nested);

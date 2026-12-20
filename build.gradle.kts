@@ -128,9 +128,16 @@ project(":canvas-server") {
         group = "build"
         description = "Build a local Sugarcane Paperclip launcher."
         val minecraft = providers.gradleProperty("mcVersion").get()
+        val number = providers.environmentVariable("BUILD_NUMBER").orNull?.trim()?.toInt()
+        val filename = if (number == null) {
+            "sugarcane-$minecraft-canvas-dev.jar"
+        } else {
+            require(number > 0) { "BUILD_NUMBER must be positive" }
+            "Sugarcane-$minecraft-canvas-$number.jar"
+        }
         from(tasks.named("createPaperclipJar")) {
             include("*.jar")
-            rename { "sugarcane-$minecraft-canvas-dev.jar" }
+            rename { filename }
         }
         into(rootProject.layout.buildDirectory.dir("libs"))
     }
