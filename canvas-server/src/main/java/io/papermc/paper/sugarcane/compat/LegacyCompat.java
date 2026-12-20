@@ -60,10 +60,12 @@ public final class LegacyCompat {
     static final class Session {
         final JavaPlugin plugin;
         final Profile profile;
+        final PetRecall pets;
 
         Session(JavaPlugin plugin, Profile profile) {
             this.plugin = plugin;
             this.profile = profile;
+            this.pets = PetRecall.create(this);
         }
 
         boolean live() {
@@ -112,6 +114,7 @@ public final class LegacyCompat {
         try {
             ScopedValue.where(CURRENT, new Frame(session, Owner.Global.INSTANCE, null)).run(() -> TradeProAdapter.enable(session));
             if (session.live()) ChatColorAdapter.prepareData(plugin);
+            if (session.live() && session.pets != null) Bukkit.getPluginManager().registerEvents(session.pets, plugin);
             if (session.live() && profile == Profile.TPS_HUD) {
                 // This exact build uses these two outgoing channels without registering them.
                 Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, "tpshud:handshake");

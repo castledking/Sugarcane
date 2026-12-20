@@ -128,6 +128,8 @@ public final class LegacyClasses {
         bytes = LifeStealStorage.adapt(meta, path, bytes);
         bytes = PotionStackerAdapter.adapt(meta, path, bytes);
         bytes = CommandBlockerAdapter.adapt(meta, path, bytes);
+        bytes = PlayTimeAdapter.adapt(meta, path, bytes);
+        bytes = PetRecall.adapt(meta, path, bytes);
         bytes = ChatColorAdapter.adapt(meta, path, bytes);
         if (DeluxeAdapter.applies(meta, path)) return DeluxeAdapter.adapt(path, bytes);
         if (FaweAdapter.applies(meta, path)) return FaweAdapter.adapt(path, bytes);

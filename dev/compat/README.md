@@ -1103,3 +1103,50 @@ records the error and requires that exact exception to the clean startup
 criteria. This test does not cover Vault's fallback providers, formatted chat,
 failed withdrawals, offline accounts, simultaneous changes to one account or
 payments across owners.
+
+## PlayTimeManager 4.0.0 on Canvas 26.4.1
+
+Supply the reviewed archive (`79ce2992…0a9bc`) and pin it under strict
+admission. The runner writes the fingerprint rule itself.
+
+```sh
+python3 -B dev/compat/check_playtime.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$TEMP/playtime" "$PLAYTIMEMANAGER"
+```
+
+The join callback is rebound to the joining player's scheduler, quit saves
+and the cached leaderboard publish run on the global tick, and the two
+leaderboard queries read detached database rows instead of live users. The
+offline database load completion also publishes on the global tick. Its
+consumers (streak resets, cycle windows, future completion) only read the
+detached row, so no region is inferred for them. Two players 8,192 blocks
+apart accrue playtime across both boots, and the SQLite rows and journal
+survive restart. The unpatched build records zero playtime and denies the
+offline-load completions on restart. Lookups that find a live or cached user
+still deliver through the stock synchronous task, so an async caller hitting
+those two exits remains fail-closed and untested.
+
+## PetTeleport_Improved 1.0.0 on Canvas 26.4.1
+
+Supply the reviewed archive (`ad644349…23801`). The runner builds the
+disposable PetLab fixture and pins the plugin under strict admission.
+**Keep PetLab out of live plugin directories.**
+
+```sh
+python3 -B dev/compat/check_pets.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/pets" "$PET_TELEPORT"
+```
+
+The stock command and world-change callbacks scan every world and teleport
+synchronously. The reviewed build replaces both scans with an index of
+loaded tamed, sittable pets. Ownership, sitting state, validity and world
+are rechecked on each pet's own thread before an asynchronous teleport, and
+the result message is sent on the caller's thread. Canvas also fires
+`PlayerChangedWorldEvent` once per player after an async world arrival
+(minecraft feature 0024), which the stock world-change listener depends on.
+The fixture separates the players by 8,192 blocks with a standing wolf, a
+sitting wolf and another player's wolf. Only the caller's standing wolf
+crosses, follows through both world changes on both boots, and no ownership
+error is logged. Pets in unloaded chunks are not in the index and are not
+recalled. The unpatched build logs ownership exceptions on both boots and
+the wolf never arrives.
