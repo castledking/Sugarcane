@@ -103,6 +103,10 @@ public final class LegacyProfiles {
         LOGGER.warn("Denied destination snapshot profile for {}. Check veto option, dependencies and exact jar pin.", meta.getName());
     }
 
+    static boolean codexXp() {
+        return "true".equals(CONFIG.getProperty("bridge.codex-xp", "").trim());
+    }
+
     static boolean playerTeleportVeto() {
         return "true".equals(CONFIG.getProperty("bridge.player-teleport-veto", "").trim());
     }
@@ -254,6 +258,8 @@ public final class LegacyProfiles {
                 LegacyClasses.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
                 SkriptInventory.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && (name.equals("PlayerKits2") || name.equals("Codex"))) {
+                AjnebAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("BetterRTP")) {
                 BetterRtpAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("TradePro")) {

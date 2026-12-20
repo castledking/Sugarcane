@@ -107,6 +107,29 @@ python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" 
 python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
 ```
 
+## PlayerKits2 and Codex on 26.4
+
+[The paired test](check_ajneb.py) uses unmodified PlayerKits2 1.25.2 and Codex 2.13.2 with generated YAML data. The server matches each JAR separately. Under an owner-and-async profile, the adapter moves the local-file join callback and first-join setup to the original player's scheduler. It coordinates overlapping additions, lookups and removals in the menu list. The kit timer schedules a refresh for each viewer and checks that the window is still tracked on arrival.
+
+Codex ships the action `console_command: xp give %player% 50`. Without an additional command provider, Paper 26.4 rejects this syntax. The region server also refuses console commands from the player's tick thread. In `config/sugarcane-legacy.properties`, the optional `bridge.codex-xp=true` setting gives 50 experience points directly to the online player on their owner for that exact template and expansion. It bypasses console command handlers for this action, including any custom XP provider. Leave it off if such a provider should handle the reward. All other templates and amounts retain their original dispatch checks. There is no replay of previously missed awards.
+
+The fixture writes these settings only to the disposable copy. The two plugin lines below are the normalized plugin fingerprints used by the server.
+
+```properties
+admission.default=strict
+PlayerKits2=owner-and-async:bd8e2dbafa1bcc340bae7b331525ab57d582b5fb6343676d670c29a2e5265a22
+Codex=owner-and-async:ebf5dcb73a5af39300f7aa8a31999b822f916174612371793abaa1ac900cf78a
+bridge.codex-xp=true
+```
+
+```sh
+python3 -B dev/compat/check_ajneb.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/menus-pair" "$KITS" "$CODEX"
+python3 -B dev/compat/check_ajneb.py --stock-reward "$CANVAS" "$MOJANG" "$EULA" "$TEMP/menus-off" "$KITS" "$CODEX"
+python3 -B dev/compat/check_ajneb.py --paper "$PAPER" "$MOJANG" "$EULA" "$TEMP/menus-paper" "$KITS" "$CODEX"
+```
+
+The two controls require the expected command failure and zero saved XP. On the positive run, two players start 8,192 blocks apart. Both claim the food kit through slot 24 without operator rights, retry it, browse history and close menus simultaneously. The test grants temporary operator rights for self-targeted discovery unlocks and removes them afterward. It checks the exact food quantities, cooldown, discovery record and saved XP total again after restart. It does not cover purchases, arbitrary rewards, MySQL, other-player unlocks, third-party hooks or data saves under load.
+
 ## BetterRTP player comparison
 
 The [position probe](rtp_players.py) requires the exact BetterRTP 3.4.2-1 archive alone. Use `RTP` for that JAR and `CONFIG` for its unmodified `plugins/BetterRTP/config.yml` generated in a warmed, isolated Paper copy. The runner verifies both hashes and creates an empty data directory in a new disposable world. The test pins the plugin privately. The adapter only applies to this fingerprint under an owner-and-async profile. The plugin's embedded PaperLib falls back to synchronous chunk reads on this server. Sugarcane changes the three call paths in memory without editing the supplied JAR. It loads chunks asynchronously, runs terrain and dependency checks on the candidate region, and follows the player for retry, preload completion and teleport feedback. A false teleport result clears the pending flag without running the success handler. The adapter serializes the pending map operations used by this build.

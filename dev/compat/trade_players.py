@@ -11,7 +11,7 @@ from stock_players import Visitor
 
 
 class Trader(Visitor):
-    menu = state = slots = 0
+    menu = menu_state = slots = 0
 
     def observe_play(self, pid, data):
         super().observe_play(pid, data)
@@ -23,7 +23,7 @@ class Trader(Visitor):
         elif pid in (19, 21):
             menu, rest = take(data)
             if self.menu and menu == self.menu:
-                self.state, rest = take(rest)
+                self.menu_state, rest = take(rest)
                 if pid == 19:
                     self.slots, _ = take(rest)
 
@@ -31,7 +31,7 @@ class Trader(Visitor):
         if not self.menu or self.slots != 90 or self.task.done():
             raise RuntimeError("Missing 54-slot trade window")
         # No predicted changes. Use the latest state from the authoritative inventory.
-        self.send(18, var(self.menu) + var(self.state) + struct.pack(">hb", slot, 0) + var(0) + bytes(2))
+        self.send(18, var(self.menu) + var(self.menu_state) + struct.pack(">hb", slot, 0) + var(0) + bytes(2))
         await self.writer.drain()
         await asyncio.sleep(.7)
 
