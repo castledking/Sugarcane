@@ -280,6 +280,8 @@ public final class LegacyProfiles {
                 MultiverseSpawn.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Portals")) {
                 PortalsHook.review(meta, actual);
+            } else if (!auto && rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("DecentHolograms")) {
+                DecentViewers.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("Essentials") || name.equals("EssentialsSpawn"))) {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {

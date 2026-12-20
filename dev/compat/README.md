@@ -4,6 +4,54 @@
 
 `boot.py` runs two boots of a fresh world. It keeps the same world for the second boot and verifies the plugin files before each start. It uses Linux Bubblewrap with a separate network namespace, a minimal filesystem, a clean environment and disposable server data. Do not mount a running server or copy credentials into the lab. Use Python 3.11+, PyYAML, OpenJDK 25 and an already accepted EULA. The local Java paths in `BOX` match the Arch Linux lab. Adjust the runtime paths for other distributions. The four region workers are checked for each Canvas run.
 
+## DecentHolograms 2.10.1 text and clicks on 26.4.1
+
+The stock plugin disables itself on 26.4.1. For the reviewed build only, put this
+line in `config/sugarcane-legacy.properties` on a test copy. Automatic admission
+does not activate the adapter.
+
+```properties
+DecentHolograms=owner-and-async:a764e6a72428674311afa1712c2a6668ebe11917713948850d804bc7b6687593
+```
+
+[DecentViewers](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/DecentViewers.java)
+adds 26.4.1 to the plugin's own v26_2 lookup in memory. The server still reports
+its real version. The plugin's asynchronous visibility and animation scans hand
+per-viewer callbacks to the player's scheduler. A retired player or disabled
+session drops queued work. Join and quit cleanup run in the event itself so a
+late quit cannot clear a new connection's page. Synchronous range queries and
+direct line updates with remote viewers are refused.
+
+[DecentClicks](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/DecentClicks.java)
+uses Paper's unknown-entity event on the viewer's region in place of the Netty
+interceptor. Main-hand interactions pass through the plugin's own ID, visibility,
+range and cooldown checks. The plugin click event now reports the actual thread
+context. Its horizontal range check does not enforce a vertical reach limit.
+Keep privileged commands and rewards out of these actions.
+
+```sh
+python3 -B dev/compat/check_holograms.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/holograms" "$DECENT_HOLOGRAMS"
+```
+
+On each boot, two non-operators see personalized text 8,192 blocks apart,
+leave range, exchange locations and click the separate invisible hitboxes.
+One reconnects with the same UUID while the other stays online. The check
+requires both left and right messages, no replies to remote or stale IDs, and
+removal of the text and hitbox. It verifies the original plugin SHA-256 and
+requires four region workers. Run `python3 -B -m unittest test_holograms`
+from this directory for the verifier's negative controls.
+
+This covers static text and message clicks. The bundled NBT-API warned it could
+not load. Custom item data, the display module, simultaneous page changes,
+command and teleport actions, placeholders from other plugins, shift clicks,
+editor workflows and behavior under high load remain unverified.
+
+The adapter targets [d0by's GPLv3 plugin](https://github.com/DecentSoftware-eu/DecentHolograms/tree/2.10.1).
+Upstream commits [8f00c78d](https://github.com/DecentSoftware-eu/DecentHolograms/commit/8f00c78d6fd34d9325ed4807d7f4342acf013bb2)
+and [627ff7d6](https://github.com/DecentSoftware-eu/DecentHolograms/commit/627ff7d60b48f6c9833bc005f7cdcd9378b2b37b)
+reuse that version adapter for 26.3 and 26.4. Sugarcane supplies the 26.4.1
+mapping and owner routing. No plugin source or JAR is bundled.
+
 ## Inventory ownership
 
 Paper feature 0010 checks the viewer's tick owner on entry to both synchronous `openInventory` overloads. On 26.4, an off-owner call from DonutOrders 1.0.3 reached `initMenu` after the client had received a window, two other plugins had received an off-owner inventory event and the server had assigned the new container. The earlier check leaves the previous view in place. The [DonutOrders adapter](#donutorders-103-on-264) now schedules two specific menu callbacks on the viewer. The server cannot promise the synchronous return value of a deferred open.
