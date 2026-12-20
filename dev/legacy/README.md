@@ -43,3 +43,25 @@ done
 ```
 
 The positive test observes both client channels after a transfer of over 4,000 blocks, drops an early connection, exercises a fixed block and chunk, and checks cancellation, configuration reload, disable and diagnostics. The two controls must reject all four legacy plugins with the vanilla tag intact. One has no opt-in file. The other alters a resource in each copy after fingerprinting. See `result.json` and `console.log` per trial. Never install the lab fixtures in production.
+
+## Concurrent AuraSkills menus
+
+AuraSkills 2.4.2 declares Folia support. With two viewers in separate regions,
+Slate could apply metadata to a shared filler while another region was using it.
+The resulting menu exception could disconnect a viewer. For the tested archive,
+opt in with this line in `config/sugarcane-legacy.properties` before startup.
+
+```properties
+bridge.auraskills-fill=c1fb8cd4c5bb74d10a856493abeb1f0b5f7877cccb845081f2f8c1aabadb7148
+```
+
+Sugarcane clones the item returned at each of the two template reads in
+`FillData.placeInMenu`. The original JAR, plugin admission and schedulers stay
+unchanged. Other builds skip the rewrite. Each trial used two non-operators
+8,192 blocks apart, 18 opens per viewer on each of two boots and checks for
+complete window contents, disconnects and errors.
+
+The 26.3 trial included ItemJoin 6.1.9-b1154 with all 24 default items.
+Both players retained the tagged sword. Other hotbar actions and animation
+timers remain unverified. The fixture is `dev/compat/check_fill.py` on
+`canvas/26.4.1` with the optional `--itemjoin` argument.

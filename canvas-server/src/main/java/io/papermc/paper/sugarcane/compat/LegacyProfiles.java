@@ -95,6 +95,12 @@ public final class LegacyProfiles {
         return HexFormat.of().formatHex(digest.digest());
     }
 
+    public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
+        if (!meta.isFoliaSupported()) return admit(file, meta);
+        AuraSkillsFill.inspect(file, meta, CONFIG.getProperty("bridge.auraskills-fill", "").trim());
+        return true;
+    }
+
     public static boolean admit(final JarFile file, final PluginMeta meta) {
         final String name = meta.getName();
         final String setting = CONFIG.getProperty(name, "").trim();

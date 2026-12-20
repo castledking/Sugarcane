@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 03:22:32 -0800
+Subject: [PATCH] Sugarcane - Inspect pinned native menu builds and isolate
+ AuraSkills fillers
+
+---
+ .../provider/type/spigot/SpigotPluginProviderFactory.java       | 2 +-
+ .../java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java     | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
+index 4b9709383ea2b0c002185ad1af7f3936df510490..727d0b2cd25e8556f2c5c1c22fb6fe7bd53a4b44 100644
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProviderFactory.java
+@@ -26,9 +26,9 @@ class SpigotPluginProviderFactory implements PluginTypeFactory<SpigotPluginProvi
+
+     @Override
+     public SpigotPluginProvider build(JarFile file, PluginDescriptionFile configuration, Path source) throws InvalidDescriptionException {
+         // Folia start - block plugins not marked as supported
+-        if (!configuration.isFoliaSupported() && !io.papermc.paper.sugarcane.compat.LegacyProfiles.admit(file, configuration)) {
++        if (!io.papermc.paper.sugarcane.compat.LegacyProfiles.acceptsBukkit(file, configuration)) {
+             throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
+         }
+         // Folia end - block plugins not marked as supported
+         // Copied from SimplePluginManager#loadPlugins
+diff --git a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+index 1ac6093d26e3a4d23c7e850d4781f05a25fdecde..ff2079b1502ac8d299a6b319b22462597dc2701a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
+@@ -404,8 +404,9 @@ public final class CraftMagicNumbers implements UnsafeValues {
+     }
+
+     @Override
+     public byte[] processClass(PluginDescriptionFile pdf, String path, byte[] clazz) {
++        clazz = io.papermc.paper.sugarcane.compat.AuraSkillsFill.adapt(pdf, path, clazz);
+         // Paper start
+         if (DISABLE_OLD_API_SUPPORT) {
+             return clazz;
+         }
