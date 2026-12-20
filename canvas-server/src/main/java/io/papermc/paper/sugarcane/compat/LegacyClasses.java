@@ -117,6 +117,7 @@ public final class LegacyClasses {
     }
 
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
+        if (OrdersAdapter.applies(meta, path)) return OrdersAdapter.adapt(path, bytes);
         if (RollbackAdapter.applies(meta, path)) return RollbackAdapter.adapt(path, bytes);
         if (AjnebAdapter.applies(meta, path)) return AjnebAdapter.adapt(path, bytes);
         if (BetterRtpAdapter.applies(meta, path)) return BetterRtpAdapter.adapt(path, bytes);

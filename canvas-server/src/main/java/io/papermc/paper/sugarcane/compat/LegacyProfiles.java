@@ -260,6 +260,8 @@ public final class LegacyProfiles {
                 SkriptInventory.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("PlayerKits2") || name.equals("Codex"))) {
                 AjnebAdapter.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("DonutOrders")) {
+                OrdersAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InventoryRollbackPlus")) {
                 RollbackAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("BetterRTP")) {

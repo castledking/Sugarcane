@@ -4,7 +4,7 @@
 
 ## Inventory ownership
 
-Paper feature 0010 checks the viewer's tick owner on entry to both synchronous `openInventory` overloads. On 26.4, an off-owner call from DonutOrders 1.0.3 reached `initMenu` after the client had received a window, two other plugins had received an off-owner inventory event and the server had assigned the new container. The earlier check leaves the previous view in place. The plugin still needs to open its menu on the viewer's entity scheduler. The server cannot promise the synchronous return value of a deferred open.
+Paper feature 0010 checks the viewer's tick owner on entry to both synchronous `openInventory` overloads. On 26.4, an off-owner call from DonutOrders 1.0.3 reached `initMenu` after the client had received a window, two other plugins had received an off-owner inventory event and the server had assigned the new container. The earlier check leaves the previous view in place. The [DonutOrders adapter](#donutorders-103-on-264) now schedules two specific menu callbacks on the viewer. The server cannot promise the synchronous return value of a deferred open.
 
 [The isolated probe](check_menus.py) opens a nine-slot chest on the owner and attempts both overloads from the global thread and a region 8,192 blocks away. It checks the original view, open and close event counts, and the two real windows received by the viewer. The second window uses the next container ID. The remote client must receive none. The four specific thread refusals per boot are deliberate. Any additional ownership diagnostic fails the test. Never install the [probe](MenuProbe.java) on a live server.
 
@@ -106,6 +106,28 @@ echo 'AdvancedBan=owner-and-async:3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be4
 python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" "$ADVANCEDBAN"
 python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
 ```
+
+## DonutOrders 1.0.3 on 26.4
+
+[The menu test](check_orders.py) uses the original DonutOrders 1.0.3, Vault 1.7.3-b131 and EssentialsX 2.22.0 archives. On both servers EssentialsX logs an unsupported server version. The test preserves this error and requires the Vault economy hook and SQLite initialization. It does not certify the economy provider.
+
+The reviewed adapter wraps the two list callbacks that render the public and personal boards. The query stays with DonutOrders. Its result follows the original viewer through the entity scheduler. Filter settings use a concurrent per-UUID table. The patch leaves the synchronous inventory API and its owner checks intact. It does not redirect the transaction, collection or delivery callbacks.
+
+The fixture pins the three normalized fingerprints in the disposable copy.
+
+```properties
+admission.default=strict
+DonutOrders=owner-and-async:39a3c9f7c4dad17d24052bd5ff9cb38b6bfba696b23b030bb635e1dd82872a42
+Vault=owner-and-async:8fd07124d2aa312ef69b82af673ccd0a1ac6d72fbf86aaa5dcb4a2384aafc9f7
+Essentials=owner-and-async:b5ae41f3172db314213bc5ebfece3d1a93aeb9cc8a4693175d76c2cd4f3caefe
+```
+
+```sh
+python3 -B dev/compat/check_orders.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/boards" "$ORDERS" "$VAULT" "$ESSENTIALS"
+python3 -B dev/compat/check_orders.py --paper "$PAPER" "$MOJANG" "$EULA" "$TEMP/boards-paper" "$ORDERS" "$VAULT" "$ESSENTIALS"
+```
+
+Two non-operators start 8,192 blocks apart and use `/orders` at the same time. One changes sorting twice and the other changes the item filter twice. Both visit personal orders, return to the board, close it and run `/orders yours`. The test verifies the selected labels in each player's packets, repeats after restart and checks for an intact empty database. No purchase, payout, delivery, cancellation or refund was exercised. Menus containing existing orders and custom layouts remain untested.
 
 ## InventoryRollbackPlus on 26.4
 
