@@ -109,6 +109,39 @@ python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" 
 python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
 ```
 
+## DeluxeMenus 1.14.1 on 26.4
+
+The [two-player menu test](check_deluxe.py) uses DeluxeMenus 1.14.1-Release and PlaceholderAPI 2.12.3. Automatic admission alone does not install the menu adapter. For this build the runner writes the following profile to the isolated server's `config/sugarcane-legacy.properties`.
+
+```properties
+admission.default=strict
+DeluxeMenus=owner-and-async:3533de2484f77ba23db05f4ff3a53b227cc916ec8f2be36dc0045a3266d067b9
+```
+
+Before the change, the global inventory guard rejected both opens. The adapter moves item construction, refreshes and repeating placeholder updates to the viewing player's scheduler. Nested Bukkit tasks inherit that owner. A menu must start on the viewer's owner and cannot use a different player as placeholder context. The viewer set supports concurrent traversal and the last-menu table allows null values under synchronization. Reloading the plugin while players are using menus remains untested.
+
+The adapter maps this build's item tag provider to the 26.4 custom data component and reapplies DeluxeMenus' configured marker on explicit refresh. The [probe](DeluxeProbe.java) records the actual stacks at open and click, including the plugin's persistent item marker, typed string, byte, short and integer fields and a changing viewer placeholder. Both stock Paper and the original fork lacked the reflective NMS hook. The Paper control also dropped the marker after refresh. No item escape was observed. The checker records those control differences and requires the tags and marker on the fork.
+
+Two non-operators 8,192 blocks apart attempt a denied command, open personalized menus, refresh different pages, navigate, close, reopen and disconnect with updates active. Both clients repeat the sequence after restart. The checker requires cancelled clicks, empty cursors and no menu materials in their inventories at quit. PlaceholderAPI cannot download its hash list in isolation. The test retains that error and only uses an internal test expansion. External expansions, economy side effects, arbitrary console commands, linked inventories and paid purchases are outside this sample. Expensive placeholder logic now costs viewer tick time.
+
+```sh
+python3 -B dev/compat/check_deluxe.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/dm" "$DELUXEMENUS" "$PLACEHOLDERAPI"
+python3 -B dev/compat/check_deluxe.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/dm-paper" "$DELUXEMENUS" "$PLACEHOLDERAPI" --paper
+```
+
+## BetonQuest 3.4 on 26.4
+
+[The quest regression](check_quest.py) uses 3.4.0-DEV-59 with the existing scheduler profile. No plugin-specific server adapter is needed for this scenario. Both players receive the same command objective. One player finishes it and retries before shutdown. The other completes it after restart while the first tries again. The test checks a single completion message, two emeralds counted by Minecraft, seven points and a completion tag per player. It reads SQLite after each shutdown and requires the unfinished objective to persist for only its owner. Both players also open their backpacks. The isolated runs cannot fetch updates. This does not cover NPCs, combat objectives, external databases or token integrations.
+
+```properties
+BetonQuest=owner-and-async:002adca8404e2dc27dba1b0368c8315f61543319cfbebfff68b506b956ebdb59
+```
+
+```sh
+python3 -B dev/compat/check_quest.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/quest" "$BETONQUEST"
+python3 -B dev/compat/check_quest.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/quest-paper" "$BETONQUEST" --paper
+```
+
 ## WorldEdit and FastAsyncWorldEdit on 26.4
 
 [The two-player test](check_edits.py) runs unmodified editors separately with four Sugarcane workers or on Paper. Both WorldEdit 7.4.6-beta-02+2c90a77a1 and 7.4.7-beta-01+113916974 declare Folia support. They use no legacy adapter. The older build warns about the Minecraft version on both servers.
