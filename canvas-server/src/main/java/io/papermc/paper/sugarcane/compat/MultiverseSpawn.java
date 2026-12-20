@@ -17,7 +17,7 @@ import org.objectweb.asm.Handle;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
-/** Multiverse-Core 5.9.0 checks first-import terrain before Folia can run a region task. */
+/** Multiverse-Core 5.8.1 and 5.9.0 check first-import terrain before Folia can run a region task. */
 public final class MultiverseSpawn {
     private static final String TYPE = "org/mvplugins/multiverse/core/world/LoadedMultiverseWorld";
     private static final String READ = "(Lorg/bukkit/World;)Lorg/bukkit/Location;";
@@ -27,7 +27,8 @@ public final class MultiverseSpawn {
     private MultiverseSpawn() {}
 
     static void review(PluginMeta plugin, String fingerprint) {
-        if ("07a092b12b3ddf77e34324604105692e9dfecbe878676b9860636562b044afdd".equals(fingerprint)) {
+        if ("07a092b12b3ddf77e34324604105692e9dfecbe878676b9860636562b044afdd".equals(fingerprint)
+                || "3f99a60ce67885a2f8ff79887c3b48d5adc5599ce8fb3f984144e43738e199aa".equals(fingerprint)) {
             ENABLED.put(plugin, true);
         }
     }

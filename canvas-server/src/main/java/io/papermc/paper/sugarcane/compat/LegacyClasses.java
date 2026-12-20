@@ -123,6 +123,7 @@ public final class LegacyClasses {
         if (RollbackAdapter.applies(meta, path)) return RollbackAdapter.adapt(path, bytes);
         if (AjnebAdapter.applies(meta, path)) return AjnebAdapter.adapt(path, bytes);
         if (BetterRtpAdapter.applies(meta, path)) return BetterRtpAdapter.adapt(path, bytes);
+        if (PartiesAdapter.applies(meta, path)) return PartiesAdapter.adapt(bytes);
         if (TradeProAdapter.applies(meta, path)) return TradeProAdapter.adapt(path, bytes);
         if (SkriptInventory.applies(meta, path)) return SkriptInventory.adapt(bytes);
         boolean impl = (IMPL + ".class").equals(path);

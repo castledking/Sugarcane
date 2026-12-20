@@ -9,6 +9,16 @@ class SchedulerMessages(unittest.TestCase):
                "\n[INFO]: Stopping server\n[INFO]: [Example] Disabling Example v1.2\n")
         return assess(trace,{"name":"Example"})
 
+    def test_self_disable_warning_before_server_stop(self):
+        msg = "[08:50:30 WARN]: [Example] Disabling the Example plugin."
+        self.assertEqual(self.status(msg)["status"], "failed-or-disabled")
+        self.assertEqual(self.status(msg.replace("[Example]", "[Other]"))["status"], "started")
+
+    def test_legacy_class_conversion_failure_before_enable(self):
+        msg = "[ERROR]: Fatal error trying to convert Example v4.0.0:path/Example.class"
+        self.assertEqual(self.status(msg)["status"], "started-with-errors")
+        self.assertEqual(self.status(msg.replace("Example v", "ExampleX v"))["status"], "started")
+
     def test_fawe_async_command_and_linkage_failures(self):
         banner = "[ERROR]: Error occurred executing player action\n"
         cause = "java.lang.NoSuchFieldError: currentTick\n"

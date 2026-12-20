@@ -1,19 +1,19 @@
 # Sugarcane release lines
 
-The proposed layout keeps each Minecraft version on its own branch. The Paper line runs traditional Paper simulation. The Canvas line uses region threading and Sugarcane's legacy compatibility layer. Keep the existing default branch until the release process and the desired default flavor are settled.
+The repository keeps each Minecraft version on its own branch. The Paper line runs traditional Paper simulation. The Canvas line uses region threading and Sugarcane's legacy compatibility layer. The default branch tracks Canvas 26.4.1. The older [Paper fork](https://github.com/castledking/Sugarcane-paper) retains historical releases.
 
 | Minecraft | Paper source today | Canvas source today | Port status |
 | --- | --- | --- | --- |
-| 26.4.1 | `main` at `586c4a62ea` | `canvas/26.4.1` | Local candidates tested below |
-| 26.4 | `build-14` at `dd4d70c472` | `feature/canvas-26.4` | Keep the last 26.4 revisions separate from 26.4.1 |
-| 26.3 | `ver/26.3` | `feature/canvas-26.3` | Earlier owner-aware timers. Later adapters still need backporting |
-| 26.2 | `ver/26.2` | [Canvas a631d9d](https://github.com/CraftCanvasMC/Canvas/tree/a631d9d7f16e2ea127cb731a31775206877038be) | Feasibility review only |
-| 26.1.2 | `ver/26.1.2` | [Canvas abd7a65](https://github.com/CraftCanvasMC/Canvas/tree/abd7a65bc838bdb26e8b1146c3a48f0e0104416d) | Feasibility review only |
-| 1.21.11 | `ver/1.21.11` | [Canvas f67ba08](https://github.com/CraftCanvasMC/Canvas/tree/f67ba0858e89da80ae773c8d813c8f786d5c46a9) | Feasibility review only |
+| 26.4.1 | `paper/26.4.1` at `586c4a62ea` | `canvas/26.4.1` | Local candidates tested below |
+| 26.4 | `paper/26.4` at `dd4d70c472` | `canvas/26.4` | Keep the last 26.4 revisions separate from 26.4.1 |
+| 26.3 | `paper/26.3` | `canvas/26.3` | Earlier owner-aware timers. Later adapters still need backporting |
+| 26.2 | `paper/26.2` | [Canvas a631d9d](https://github.com/CraftCanvasMC/Canvas/tree/a631d9d7f16e2ea127cb731a31775206877038be) | Feasibility review only |
+| 26.1.2 | `paper/26.1.2` | [Canvas abd7a65](https://github.com/CraftCanvasMC/Canvas/tree/abd7a65bc838bdb26e8b1146c3a48f0e0104416d) | Feasibility review only |
+| 1.21.11 | `paper/1.21.11` | [Canvas f67ba08](https://github.com/CraftCanvasMC/Canvas/tree/f67ba0858e89da80ae773c8d813c8f786d5c46a9) | Feasibility review only |
 
 ## Packaging
 
-The target names are `paper/<version>` and `canvas/<version>`. Include the flavor in every new asset name. A single release tag can contain assets from multiple branches. Record the exact commit and SHA-256 for each asset separately because the tag itself points at only one commit. Keep existing release URLs and checksums intact wherever possible.
+The versioned branch names are `paper/<version>` and `canvas/<version>`. Include the flavor in every new asset name. A single release tag can contain assets from multiple branches. Record the exact commit and SHA-256 for each asset separately because the tag itself points at only one commit. Keep existing release URLs and checksums intact wherever possible.
 
 Build both launchers with the same positive `BUILD_NUMBER`. Use `:paper-server:createPaperclipJar` on Paper and `:canvas-server:sugarcaneJar` on Canvas after applying the corresponding patches. Stage a 26.x pair in a fresh directory from this branch with Python 3.11 or newer.
 

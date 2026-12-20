@@ -10,7 +10,8 @@ from boot import BOX, JAVA, digest
 
 HERE = Path(__file__).resolve().parent
 ESSENTIALS = "bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6"
-CORE = "5eef63454113aa9a0fe1b2e7a624c24b6020b0cbd16f9b2575b102a8f719de1c"
+CORES = {"bc3f34e2d747fdf024f44868747bb016b08fa11d98ccb4ffcac958f083151a83",
+         "5eef63454113aa9a0fe1b2e7a624c24b6020b0cbd16f9b2575b102a8f719de1c"}
 
 
 def run(source, server, root):
@@ -19,8 +20,8 @@ def run(source, server, root):
     if any(p.is_symlink() for p in source.rglob("*")):
         raise ValueError("Use a self-contained disposable lab without symlinks")
     jars = {digest(p): p.name for p in (source / "plugins").glob("*.jar")}
-    if CORE not in jars or ESSENTIALS not in jars:
-        raise ValueError("Expected stock Multiverse-Core 5.9.0 and EssentialsX 2.22.0")
+    if len(CORES.intersection(jars)) != 1 or ESSENTIALS not in jars:
+        raise ValueError("Expected stock Multiverse-Core 5.8.1 or 5.9.0 and EssentialsX 2.22.0")
     shutil.copytree(source, root)
     shutil.copy2(server, root / "server.jar")
     config = root / "plugins/Essentials/config.yml"

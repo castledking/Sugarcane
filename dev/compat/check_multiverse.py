@@ -7,6 +7,7 @@ import re
 
 import yaml
 
+CORE_581 = "bc3f34e2d747fdf024f44868747bb016b08fa11d98ccb4ffcac958f083151a83"
 PLUGINS = {
     "Multiverse-Core": "5eef63454113aa9a0fe1b2e7a624c24b6020b0cbd16f9b2575b102a8f719de1c",
     "Multiverse-Inventories": "6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f",
@@ -18,7 +19,9 @@ WORLDS = {"world": "minecraft:overworld", "world_nether": "minecraft:the_nether"
 
 def check(root):
     result = json.loads((root / "result.json").read_text())
-    if result["minecraft"] != "26.4.1" or {p["name"]: p["sha256"] for p in result["plugins"]} != PLUGINS:
+    expected = {**PLUGINS, "Multiverse-Core": CORE_581}
+    jars = {p["name"]: p["sha256"] for p in result["plugins"]}
+    if result["minecraft"] != "26.4.1" or jars not in (PLUGINS, expected):
         raise ValueError("Expected the exact 26.4.1 Multiverse fixture")
     worlds = yaml.safe_load((root / "world-copy/plugins/Multiverse-Core/worlds.yml").read_text())
     for phase in ("first", "restart"):

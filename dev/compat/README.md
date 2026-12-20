@@ -482,3 +482,20 @@ saved spawn 8,192 blocks away on each boot, and a payment of 5 from 17 points
 that must leave 12 and 5 after restart. It uses operators and the default
 join settings. It does not cover respawn groups, kits, random spawns or
 non-operator permissions. Append `--paper` to run the same control on Paper.
+
+## Parties and service checks on 26.4.1
+
+[PartiesAdapter](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PartiesAdapter.java) recognizes a single Parties 3.2.9 fingerprint under an owner-and-async profile. Its private command worker normally schedules a synchronous event and waits on a latch. The adapter dispatches only the party pre-create, pre-invite, pre-join and pre-chat events on the global tick. The worker waits up to five seconds for the real listener decision. An exception or timeout aborts the command. Pending callbacks check the original session before delivery. An event already executing cannot be rolled back on timeout. This grants no world or player ownership to listeners. Plugins that use player or block APIs directly in these events need their own owner-aware code.
+
+Run both commands with JDK 25 and Bubblewrap. Use local copies of the exact six unmodified plugin builds in [services.json](services.json). Supply the extracted server libraries for probe compilation. The separate cache directory mirrors the manifest's relative file paths. Supply dependency files only, never server data or credentials. Maven paths are relative to Maven Central, except FoliaLib on JitPack. Plan flattens its Maven paths. The English language asset comes from the nightcore-spigot checkout at `270a47f09c2670b34d97fa495cba7d9eaa790114`, file `assets/en.yml`. The manifest records hashes and contains no third-party binaries.
+
+```sh
+python3 -B dev/compat/check_services.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$CACHE" "$TEMP/services" \
+  "$PARTIES" "$PAPI" "$ROCKET" "$PLAN" "$NIGHTCORE" "$CRATES"
+python3 -B dev/compat/check_services.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$CACHE" "$TEMP/services-paper" \
+  "$PARTIES" "$PAPI" "$ROCKET" "$PLAN" "$NIGHTCORE" "$CRATES" --paper
+```
+
+The [observer](ServiceProbe.java) denies one creation, records event context, and grants limited Parties permissions to two synthetic users. One guest has operator status. The clients exercise creation, invitation, acceptance, two-way party chat, membership after restart, permission-dependent placeholder text and the crate editor window. The verifier checks two Plan SQLite sessions per player across a restart. Crate payouts, holograms, analytics web access and arbitrary event listeners are outside this sample. Plan geolocation and update notifications and the Parties update check are off. PlaceholderAPI's hash-list download remains enabled and fails in the offline namespace. The verifier permits only that specific PlaceholderAPI error.
+
+The [Multiverse checks](check_multiverse.py) and [travel exercise](check_travel.py) now accept the exact 5.8.1 build as well as 5.9.0. Use only one core per fixture. Both builds use the same initial spawn read signature and identical create command class. On 5.8.1, the cold import saved a region-checked Nether spawn. The restart retained it. The travel fixture separately verified world creation and permissions, arrival and cancellation with EssentialsX. Its unsupported server warning remains.

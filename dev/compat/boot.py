@@ -96,6 +96,10 @@ def assess(text,meta):
     # service. Only accept the plugin's own, named banner before shutdown.
     inactive=bool(re.search(r"^\[[^\]\r\n]*INFO\]: "+name+r" \| Status: Disabled[ \t]*\r?$",
                             run,re.M|re.I))
+    # FancyNpcs can announce self-disable without a Bukkit disable line until shutdown.
+    inactive = inactive or bool(re.search(
+        r"^\[[^\]\r\n]*WARN\]: \["+name+r"\] Disabling the "+name+r" plugin\.[ \t]*\r?$",
+        run, re.M | re.I))
     stopped=bool(re.search(r"\] Disabling "+name+r"(?: v|$)",stop,re.M|re.I))
     rejected=bool(re.search(r"Could not load plugin '"+name+r" v[^']+' as it is not marked as supporting Folia",run,re.I))
     failed=bool(re.search(r"Error occurred while (?:loading|enabling|disabling) "+name+r"(?: v| )",text,re.I))
@@ -118,6 +122,8 @@ def assess(text,meta):
             r"com\.sk89q\.worldedit\.bukkit\.adapter\.impl\.fawe\.", text, re.M))
     # ItemJoin, among others, uses [Plugin_ERROR] for failures while staying enabled.
     errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"(?:_ERROR)?\]",text,re.I))
+    # A failed legacy class conversion can fall back to the original bytecode and still enable.
+    errors += len(re.findall(r"ERROR\]: Fatal error trying to convert "+name+r" v[^: \r\n]+:", text, re.I))
     denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))
     missing=bool(re.search(r"Unknown/missing dependency plugins: .* to run '"+name+r"'",text,re.I))
     if rejected:
