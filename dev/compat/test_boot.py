@@ -9,6 +9,19 @@ class SchedulerMessages(unittest.TestCase):
                "\n[INFO]: Stopping server\n[INFO]: [Example] Disabling Example v1.2\n")
         return assess(trace,{"name":"Example"})
 
+    def test_fawe_async_command_and_linkage_failures(self):
+        banner = "[ERROR]: Error occurred executing player action\n"
+        cause = "java.lang.NoSuchFieldError: currentTick\n"
+        frame = "\tat editor.jar//com.sk89q.worldedit.bukkit.adapter.impl.fawe.v26_4.NativeAccess.run(NativeAccess.java:64)"
+        def classified(message):
+            text = ("[INFO]: [FastAsyncWorldEdit] Enabling FastAsyncWorldEdit v2.16.4\n" + message
+                    + "\n[INFO]: Stopping server\n[INFO]: [FastAsyncWorldEdit] Disabling FastAsyncWorldEdit v2.16.4\n")
+            return assess(text, {"name": "FastAsyncWorldEdit"})["status"]
+        self.assertEqual(classified("[ERROR]: [com.fastasyncworldedit.core.FaweCache] Catching"), "started-with-errors")
+        self.assertEqual(classified(banner + cause + frame), "started-with-errors")
+        self.assertEqual(classified(banner + cause + "\tat other.Plugin.run(Plugin.java:2)\n" + frame), "started")
+        self.assertEqual(classified("[ERROR]: An unexpected error while handling a FastAsyncWorldEdit command"), "started-with-errors")
+
     def test_error_suffix_does_not_hide_an_unsupported_server(self):
         self.assertEqual("started-with-errors", self.status("[ERROR]: [Example_ERROR] unsupported")["status"])
         self.assertEqual("started", self.status("[ERROR]: [ExampleExt_ERROR] unsupported")["status"])

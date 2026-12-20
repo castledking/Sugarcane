@@ -260,6 +260,9 @@ public final class LegacyProfiles {
                 SkriptInventory.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("PlayerKits2") || name.equals("Codex"))) {
                 AjnebAdapter.review(meta, actual);
+            } else if (!auto && rule.profile() == Profile.OWNER_AND_ASYNC_WORKER && name.equals("FastAsyncWorldEdit")
+                    && "true".equals(CONFIG.getProperty("bridge.fawe", "").trim())) {
+                FaweAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("DonutOrders")) {
                 OrdersAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InventoryRollbackPlus")) {

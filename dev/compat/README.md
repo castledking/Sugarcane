@@ -93,19 +93,58 @@ python3 -B dev/compat/check_portals.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" 
 
 ## AdvancedBan 2.3.0
 
-**Blocked on the four-worker fork.** The unmodified release bundle fails strict admission. Both the offline 26.4 Paper control and the fork with a per-build profile enabled the plugin on a fresh world and after restart. Running a real moderation command exposed a failure those lifecycle checks missed.
+**Passed the scoped ban regression with the pinned profile on the current four-worker fork.** The online target was kicked, denied on retry and after restart, then allowed back after unban. The other player stayed connected. This replaces the earlier result below for the tested actions.
+
+**Original failure.** The unmodified release bundle fails strict admission. Both the offline 26.4 Paper control and the fork with a per-build profile enabled the plugin on a fresh world and after restart. Running a real moderation command exposed a failure those lifecycle checks missed.
 
 The console banned one of two unprivileged, whitelisted test guests using the plugin's namespaced command. Paper disconnected the target with the test reason. On the fork the player stayed connected for the entire eight-second observation window and had to disconnect voluntarily. Both servers refused the retry before and after restart and allowed a new session following unban. The other guest stayed online throughout each boot.
 
 On the fork, creation and revocation both tried to use `BukkitMethods.runSync` from an asynchronous callback with no known owner. Revocation reached `callRevokePunishmentEvent` even though login enforcement had already changed. A database write or a successful next login cannot establish that all moderation events ran. Keep the scheduler refusal and test the target's actual connection before approving any adapter. This trial does not exercise authenticated logins, proxy bans, third-party listeners or an external database.
 
-Use an accepted EULA, a fresh output directory per run and a temporary profile file outside the server. The fork regression exits nonzero for the known failure after recording both sessions in `result.json`. The Paper run must pass.
+Use an accepted EULA, a fresh output directory per run and a temporary profile file outside the server. Both runs must pass. A failed check exits nonzero after saving the sessions in `result.json`.
 
 ```sh
 echo 'AdvancedBan=owner-and-async:3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be41b48acdaec6c0ac7aa' > "$TEMP/ban.properties"
 python3 -B dev/compat/check_ban.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/ban-paper" "$ADVANCEDBAN"
 python3 -B dev/compat/check_ban.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/ban-fork" "$ADVANCEDBAN" --region --profiles "$TEMP/ban.properties"
 ```
+
+## WorldEdit and FastAsyncWorldEdit on 26.4
+
+[The two-player test](check_edits.py) runs unmodified editors separately with four Sugarcane workers or on Paper. Both WorldEdit 7.4.6-beta-02+2c90a77a1 and 7.4.7-beta-01+113916974 declare Folia support. They use no legacy adapter. The older build warns about the Minecraft version on both servers.
+
+**FAWE is experimental and disabled by default.** Automatic admission alone still leaves the missing MinecraftServer.currentTick field. Only the 2.16.4-SNAPSHOT+947c8c5 archive with SHA-256 `7a15d6e1890ad4d28e76cd1dcdd4879ee8b042f31baea334a2e46b740d84f169` was tested. Use a disposable server. The runner installs these settings in config/sugarcane-legacy.properties for the bridged trial.
+
+```properties
+admission.default=strict
+FastAsyncWorldEdit=owner-and-async-worker:f080c2426a4f45b25a6907483958c4fb90c00e8cc9a17e5d853be06d08c69bae
+bridge.fawe=true
+```
+
+Use the same FAWE configuration on both sides with `--serial-history`. The bridge requires preloading off. The runner sets the queue worker count independently of the server's region workers.
+
+```yaml
+queue:
+  preload-chunk-count: 0
+  parallel-threads: 1
+history:
+  send-before-history: false
+```
+
+The in-memory adapter uses FAWE's timer, runs its queue pump on the global scheduler, snapshots sections and resolves lazy block entity tags on the owner. It routes queued writes, ticket additions, lighting and chunk refreshes by chunk. A snapshot request releases the section lock before asking the owner. A worker can wait for the snapshot. A tick thread must already own the chunk. Writes recheck the loaded chunk identity before starting. A request that expires before starting cannot run later. No missing server tick field is recreated.
+
+The test gives two synthetic operators selections 8,192 blocks apart. Each selection crosses one local chunk boundary. Both use `//pos1`, `//pos2`, `//set`, `//count`, `//replace` and `//undo`. [EditProbe](EditProbe.java) checks four target cells, four untouched neighbors and two block light values. It samples again after a delay and before any edits on restart. The second boot repeats the count, replacement and undo. With `--barrels`, each selection has a neighboring barrel with seven emeralds that must survive every observation, including restart.
+
+```sh
+python3 -B dev/compat/check_edits.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/we" "$WORLDEDIT"
+python3 -B dev/compat/check_edits.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/we-paper" "$WORLDEDIT" --paper
+python3 -B dev/compat/check_edits.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/fawe" "$FAWE" --fawe-bridge --serial-history --barrels
+python3 -B dev/compat/check_edits.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/fawe-paper" "$FAWE" --paper --serial-history --barrels
+```
+
+Use Java 25, cached 26.4 libraries including the Bukkit API, an accepted EULA and new output paths. The runner uses an isolated network namespace. For a negative control omit `--fawe-bridge` on Sugarcane. To try the parallel history defaults, replace `--serial-history` with `--no-preload`. On Paper one such attempt reported undo while two of four cells stayed glowstone through restart. The cause remains uncertain.
+
+This covers small, disjoint edits to loaded blocks. It does not establish atomicity across chunks, a single operation across distant regions, protection hooks, concurrent edits to the same cells, block entity edits, entity or biome changes, large pastes, unload races, shutdown mid-edit or crash recovery. A rejected chunk can leave a partial edit. Keep the bridge out of production.
 
 ## DonutOrders 1.0.3 on 26.4
 

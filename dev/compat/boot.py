@@ -105,6 +105,16 @@ def assess(text,meta):
         r"(?:Plugin |\bTask(?: #\d+)? for )"+name+r" v\S+"
         r"(?: in world [^\r\n]+? at -?\d+, -?\d+)? generated an exception|"
         r"Unhandled exception executing command .* in plugin "+name+r" v\S+)",text,re.I))
+    # FAWE logs some worker failures without a plugin prefix. Match the
+    # command's exact plugin name or the first adapter frame of the linkage
+    # error, never a later frame that happens to involve another plugin.
+    if meta["name"] == "FastAsyncWorldEdit":
+        faults |= bool(re.search(
+            r"ERROR\]: \[com\.fastasyncworldedit\.[^\]]+\] Catching\s*$|"
+            r"ERROR\]: An unexpected error while handling a FastAsyncWorldEdit command\s*$|"
+            r"ERROR\]: Error occurred executing player action\r?\n"
+            r"java\.lang\.NoSuchFieldError: [^\r\n]*\r?\n[ \t]+at (?:[^\r\n ]+\.jar//)?"
+            r"com\.sk89q\.worldedit\.bukkit\.adapter\.impl\.fawe\.", text, re.M))
     # ItemJoin, among others, uses [Plugin_ERROR] for failures while staying enabled.
     errors=len(re.findall(r"(?:ERROR|SEVERE)\]: \["+name+r"(?:_ERROR)?\]",text,re.I))
     denied=bool(re.search(r"\[SugarcaneLegacy\] "+name+r" [^\n]* denied \(",text))
