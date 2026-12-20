@@ -180,6 +180,7 @@ public final class LegacyProfiles {
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
         AuraSkillsFill.inspect(file, meta, CONFIG.getProperty("bridge.auraskills-fill", "").trim());
+        DisguisesAdapter.inspect(file, meta);
         SpigotProxyConfig.inspect(meta, file);
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);

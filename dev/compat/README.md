@@ -1152,3 +1152,22 @@ crosses, follows through both world changes on both boots, and no ownership
 error is logged. Pets in unloaded chunks are not in the index and are not
 recalled. The unpatched build logs ownership exceptions on both boots and
 the wolf never arrives.
+
+## LibsDisguises 26.12.15 on Canvas 26.4.1
+
+Supply a reviewed archive (`945e69c2…68e5d2` free or `af746cfa…6b946`
+premium) and its packetevents dependency. Both are admitted automatically
+by exact fingerprint with no compatibility config file.
+
+```sh
+python3 -B dev/compat/check_disguises.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/disguises" "$LIBSDISGUISES" "$PACKETEVENTS"
+```
+
+These builds ship no `v26_R4_Folia` reflection manager, so stock Folia
+startup fails before any disguise values load. The reviewed build loads its
+v26_R4 manager instead, with the entity tracker using the ownership-checked
+moonrise lookup the missing Folia class provided. The fixture disguises one
+player as a cow through the vendor API, has a second player verify the
+disguise type, then clears it, on both boots. Packet-level self-view after
+long same-world teleports is not covered here.
