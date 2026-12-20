@@ -290,6 +290,12 @@ public final class LegacyProfiles {
                 PrimeSellerAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("GriefPrevention")) {
                 ClaimAccrual.review(meta, actual);
+            } else if (rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("LifeStealZ")) {
+                LifeStealStorage.review(meta, actual);
+            } else if (rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("PotionStacker")) {
+                PotionStackerAdapter.review(meta, actual);
+            } else if (rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("EasyCommandBlocker")) {
+                CommandBlockerAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ChatColor2")) {
                 ChatColorAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ExperienceTome")) {

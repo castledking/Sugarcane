@@ -923,3 +923,116 @@ python3 -B dev/compat/check_logout.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "
 Two non-operators receive only the timer command grant from the probe. Both clients see the countdown after a protocol 779 attack and the expired reply after the default ten-second timeout. The defender reconnects safely after expiry. A second hit followed by a tagged disconnect produces one punishment and death, clears the opponent’s tag, and requires a respawn on reconnect. The clients swap roles after restart. The first punishment must persist, and the final saved count must be one per player.
 
 The handler is `EntityHandler_26_1_R1`, which BlueSlimeCore selects explicitly for 26.4.1. The update checker cannot reach Hangar inside the isolated lab. Expiry events run on the global scheduler. The probe records cached identities for these events and reads player state on the owning region. No expansion, third-party listener, kick or ranged damage behavior was tested. The earlier 11.4.0.0.1156 pair still has its own fallback warning.
+
+## LifeStealZ 2.21.1 on Canvas 26.4.1
+
+The following three server adapters check the admitted plugin's name, version,
+legacy declaration and full content fingerprint. They run in the class loader
+under owner-and-async admission and leave the input files unchanged. The trials
+use explicit pins and strict admission. Automatic admission of the same content
+can select these adapters too. The trials below cover the pinned path.
+
+```properties
+LifeStealZ=owner-and-async:b484c2d6f448ae900f8f4bacbd064f2cf5b6617c3e39a145c601de3c3d06f130
+```
+
+```sh
+python3 -B dev/compat/check_hearts.py "$SERVER" "$MOJANG" "$EULA" "$TEMP/hearts" "$LIFESTEALZ"
+```
+
+LifeStealZ 2.21.1 shares one SQLite connection between simultaneous callers.
+Its storage methods close their checkouts with try-with-resources. On e06d00163b,
+withdrawal and reuse in different regions closed another player's connection
+or statement on both boots. Subsequent saves could hide the failure. The server
+now gives each checkout a separate connection to the plugin's original URL.
+The plugin still does synchronous database work. A slow disk or competing
+writer can still delay an operation.
+
+Two non-operators on distinct loopback addresses withdraw a heart concurrently
+8,192 blocks apart and consume it. The fixture compares the actual heart item,
+the two `/hearts` replies, max health and the UUIDs and values in SQLite at
+each step. It brings the players together for a lethal attack and requires a
+respawn, a transfer of one heart and matching health after restart. The players
+switch roles on the second boot. Append `--verify-only` to recheck the evidence.
+This does not test ranged kills across regions, elimination, revives, third-party
+hooks or other database providers. The update service is unreachable in the lab.
+
+## PotionStacker 1.0.0 on Canvas 26.4.1
+
+The [original 1.0.0 JAR](https://cdn.modrinth.com/data/zpoqD4CV/versions/iCl5bnaf/PotionStacker.jar)
+has SHA-256 `b5aedd1bd0765d6657968d9ee7c3b09923af9d00fdafebcfc4e829cedd2e8230`.
+The test writes `admission.default=strict` and the following pin.
+
+```properties
+PotionStacker=owner-and-async:ec52147b84b958cb07b59566721d60b48824628629f41a803b777cf9cea23d7e
+```
+
+```sh
+python3 -B dev/compat/check_potions.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/potions" "$POTIONSTACKER"
+python3 -B dev/compat/check_potions.py "$CONTROL" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/blocked" "$POTIONSTACKER" --control
+```
+
+Use e06d00163 for the blocked-use control. Two non-operators in survival,
+8,192 blocks apart, pick up water and awkward potions as item entities and
+repeat the actions after restart. The original listener changes the stack
+size correctly, but sets the cooldown in the interaction event. Vanilla then
+sees an active cooldown before it can use the potion. On that control the
+clients still receive cooldown packets, yet no launch or consumption occurs.
+
+The exact-build adapter keeps the existing cancellation branch and applies
+a one-second vanilla use-cooldown component during the plugin's stack
+normalization. Successful launches and completed drinks start the cooldown.
+The probe vetoes each player's first splash launch on each boot. The test
+checks that the veto costs nothing, each allowed throw delivers exactly one
+matching projectile, early retries fail, an interrupted drink costs nothing,
+a full drink adds one glass bottle, and an off-hand lingering potion works.
+After restart, two new pickups refill the saved 14-stack to 16 without
+altering the extra potion. Vanilla stone remains unchanged.
+
+The component persists on items after shutdown, including if the plugin is
+later removed. A stack with different components may stay separate until
+normalized. Existing custom cooldowns are retained. This trial covers player
+inventory, pickups, drinking and throws. It does not cover brewing stations,
+container automation, custom potion effects, pack clients or arbitrary
+cross-plugin use rules.
+
+## LPC and EasyCommandBlocker on Canvas 26.4.1
+
+Use the original LPC 3.7.2, EasyCommandBlocker 1.20.1 and LuckPerms 5.5.96 JARs.
+Point `LP_LIBS` at a private copy of `plugins/LuckPerms/libs`. Each case needs a new output folder.
+The fixture sets strict admission and verifies the plugin inputs before each start.
+
+```sh
+python3 -B dev/compat/check_lpc.py "$SERVER" "$MOJANG" "$EULA" "$LP_LIBS" "$TEMP/lpc" "$LPC" "$ECB" "$LP"
+python3 -B dev/compat/check_lpc.py "$SERVER" "$MOJANG" "$EULA" "$LP_LIBS" "$TEMP/custom" "$LPC" "$ECB" "$LP" --case custom
+python3 -B dev/compat/check_lpc.py "$CONTROL" "$MOJANG" "$EULA" "$LP_LIBS" "$TEMP/control" "$LPC" "$ECB" "$LP" --case control
+```
+
+Append `--verify-only` to compare a saved run with its logs and client packets. Two non-operators
+8,192 blocks apart get different LuckPerms prefixes and colors. Each sends one unsigned
+chat message per boot. Both players must receive each formatted message exactly once.
+Both may run `/list` and hold Bukkit plugin-list and version permissions. Only RidgeTest
+gets `easycommandblocker.bypass.commands`. The ordinary player must receive a denial for
+`/plugins` and `/bukkit:pl` while RidgeTest sees all three plugins. All grants happen on
+the first boot, so the second boot tests persistence.
+
+On e06d00163b the stock `/ver` action tried to dispatch a console command from the
+player's region before cancelling the original event. The control requires both the
+dispatch failure and the version leak on each boot. The reviewed build cancels the
+blocked command before its actions and applies the bundled kick to the original
+player on their owner via the plugin API. This bypasses console command processing
+and uses the PLUGIN kick cause. The test requires the exact disconnect message.
+A separate custom-action run substitutes a harmless console message. It must leave
+the command blocked and report the unsupported action without logging or sending
+its contents. Arbitrary console actions, signed chat, tab-completion filtering and
+external listener overrides are outside this check. The update check cannot reach
+its upstream site inside the isolated network.
+
+```properties
+LPC=owner-and-async:339efd4656aee7890ecac9bf9e45baa7071a17feb56135df4e460841bf9a1581
+EasyCommandBlocker=owner-and-async:b5bc554701f4a5ec4637b0ba24d9582d9f6acfa29472b3fa5c50c8789a5667bb
+```
+
+LPC needs no plugin-specific transformation in this test. The EasyCommandBlocker
+adapter recognizes only the exact bundled kick template. A changed console action
+stays blocked and produces one diagnostic per plugin instance.
