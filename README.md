@@ -1,3 +1,5 @@
+![Sugarcane](https://repository-images.githubusercontent.com/1504155505/024b613d-0079-42dd-a047-1e75f950bbb9)
+
 # Sugarcane on Canvas · Minecraft 26.4.1
 
 This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
