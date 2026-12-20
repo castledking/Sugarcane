@@ -864,3 +864,62 @@ The panel calls an unsupported global tick getter from per-region tick events.
 Its subsequent scan would access worlds and entities outside the current region.
 Do not force a profile for this build. The check applies only to that fingerprint
 and leaves server tick counters and thread checks intact.
+
+## HMCCosmetics 2.9.3 on Canvas 26.3
+
+The [26.3 adapter](https://github.com/castledking/Sugarcane/blob/9ddbb3c5d3a8fbe201970f56d26a76ef10a6aea2/dev/legacy/README.md#hmccosmetics-293-on-263)
+targets one local assembly of the [published common module](https://repo.hibiscusmc.com/releases/com/hibiscusmc/HMCCosmetics/2.9.3/).
+The module lacks a plugin descriptor. The lab used the descriptor settings
+and Triumph GUI relocation from [upstream at 4bfdc527](https://github.com/HibiscusMC/HMCCosmetics/tree/4bfdc5277e2cfe38bbbacbfb0f2c3a07cfae76bd)
+([license](https://github.com/HibiscusMC/HMCCosmetics/blob/4bfdc5277e2cfe38bbbacbfb0f2c3a07cfae76bd/license.md)).
+The same JAR was used on the control and the candidate. A separately packaged
+release needs its own fingerprint review and tests.
+
+Use the pinned assembly, HibiscusCommons 0.9.4, Minecraft 26.3 and an offline
+Maven cache with dependency POMs and Commons Lang 3.17.0. The fixture configures
+strict admission and writes the exact owner-and-async pin in each disposable copy.
+Use a fresh output directory for each run.
+
+```sh
+python3 -B dev/compat/check_hmc.py "$SERVER263" "$TEMP/hats" "$MOJANG263" "$EULA" "$HMC293" "$HIBISCUS094" "$HIBCACHE"
+python3 -B dev/compat/check_hmc.py "$SERVER263" "$TEMP/online" "$MOJANG263" "$EULA" "$HMC293" "$HIBISCUS094" "$HIBCACHE" --case granted --stop-online
+python3 -B dev/compat/check_hmc.py "$SERVER263" "$TEMP/rejoin" "$MOJANG263" "$EULA" "$HMC293" "$HIBISCUS094" "$HIBCACHE" --case rejoin
+python3 -B dev/compat/check_hmc.py "$CONTROL263" "$TEMP/control" "$MOJANG263" "$EULA" "$HMC293" "$HIBISCUS094" "$HIBCACHE" --control
+```
+
+Append `--verify-only` to the same command to recheck saved evidence. Each
+case uses two non-operators 8,192 blocks apart on protocol 777 and two boots.
+
+- The default run checks direct hat grants and a separate parent permission
+  fixture that leaves both hats locked. The first pair equips baseball and
+  frog hats, restores them after restart and removes them. The second pair
+  sees denials on both boots. Both checks inspect menu and equipment packets,
+  real inventories and SQLite values by UUID.
+- `--stop-online` stops with both players connected and their menus open.
+  The hats must survive the first stop and remain removed after the second.
+- `--case rejoin` delays the first player's load with an exclusive SQLite
+  lock. The player disconnects and reconnects while the lock is held. Only
+  the replacement session may initialize. Database triggers check for exactly
+  one insert per player per boot, including after removal and re-equipping.
+- `--control` requires the observed failure on 25ac5aa49c. The four joins
+  failed to schedule initialization and all eight menu requests returned
+  `Invalid Player!` despite clean startup and shutdown.
+
+This covers self-service hats with SQLite and default Bukkit viewer search.
+Viewers outside the current owner are filtered. Network-thread packet hooks
+pass through, so vanilla resyncs may temporarily hide cosmetics. Cross-region
+viewers, resource packs, wardrobes, backpacks, hidden-state persistence,
+hot reload and database failure recovery remain outside this result.
+
+## CombatLogX 11.7 on Canvas 26.4.1
+
+Use the two top-level JARs from [Jenkins build 1357](https://jenkins.sirblobman.xyz/job/SirBlobman/job/CombatLogX/job/main/1357/) without expansions. The ZIP SHA-256 is `9c9f577dbc52c4ccffd398ce977dafbd1d5d47812c4f514c220561a8d2790b9e`. The bundled BlueSlimeCore is byte-identical to [2.9.10.Beta-544 on Hangar](https://hangar.papermc.io/SirBlobman/BlueSlimeCore/versions/2.9.10.Beta-544). Both JARs declare Folia support in their Paper descriptors.
+
+```sh
+python3 -B dev/compat/check_logout.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/logout" \
+    "$COMBATLOGX" "$BLUESLIMECORE"
+```
+
+Two non-operators receive only the timer command grant from the probe. Both clients see the countdown after a protocol 779 attack and the expired reply after the default ten-second timeout. The defender reconnects safely after expiry. A second hit followed by a tagged disconnect produces one punishment and death, clears the opponent’s tag, and requires a respawn on reconnect. The clients swap roles after restart. The first punishment must persist, and the final saved count must be one per player.
+
+The handler is `EntityHandler_26_1_R1`, which BlueSlimeCore selects explicitly for 26.4.1. The update checker cannot reach Hangar inside the isolated lab. Expiry events run on the global scheduler. The probe records cached identities for these events and reads player state on the owning region. No expansion, third-party listener, kick or ranged damage behavior was tested. The earlier 11.4.0.0.1156 pair still has its own fallback warning.
