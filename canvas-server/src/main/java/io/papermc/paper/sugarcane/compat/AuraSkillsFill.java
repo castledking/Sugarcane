@@ -30,14 +30,14 @@ public final class AuraSkillsFill {
     private AuraSkillsFill() {}
 
     static void inspect(JarFile file, PluginDescriptionFile meta, String setting) {
-        if (setting.isEmpty() || !"AuraSkills".equals(meta.getName())) return;
+        if (!"AuraSkills".equals(meta.getName())) return;
         try {
-            if (PIN.equals(setting) && meta.isFoliaSupported() && "2.4.2".equals(meta.getVersion())
+            if (meta.isFoliaSupported() && "2.4.2".equals(meta.getVersion())
                     && PIN.equals(LegacyProfiles.fingerprint(file))) {
                 ENABLED.add(meta);
                 return;
             }
-            LOGGER.warn("Skipped AuraSkills menu isolation. Check version and bridge.auraskills-fill fingerprint.");
+            LOGGER.warn("Skipped AuraSkills menu isolation. Check version and jar build.");
         } catch (IOException | SecurityException ex) {
             LOGGER.warn("Could not verify AuraSkills menu build", ex);
         }

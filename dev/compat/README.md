@@ -1106,8 +1106,9 @@ payments across owners.
 
 ## PlayTimeManager 4.0.0 on Canvas 26.4.1
 
-Supply the reviewed archive (`79ce2992…0a9bc`) and pin it under strict
-admission. The runner writes the fingerprint rule itself.
+Supply the reviewed archive (`79ce2992…0a9bc`). It is admitted automatically
+by exact fingerprint; set `LAB_AUTO=1` to run this check with no
+compatibility config file at all.
 
 ```sh
 python3 -B dev/compat/check_playtime.py "$CANVAS" "$MOJANG" "$EULA" \
@@ -1129,7 +1130,8 @@ those two exits remains fail-closed and untested.
 ## PetTeleport_Improved 1.0.0 on Canvas 26.4.1
 
 Supply the reviewed archive (`ad644349…23801`). The runner builds the
-disposable PetLab fixture and pins the plugin under strict admission.
+disposable PetLab fixture. The plugin is admitted automatically by exact
+fingerprint; set `LAB_AUTO=1` to run with no compatibility config file.
 **Keep PetLab out of live plugin directories.**
 
 ```sh

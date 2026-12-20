@@ -57,6 +57,10 @@ def main():
     subprocess.run(["jar", "--create", "--file", probe, "--date=2026-01-01T00:00:00Z", "-C", classes, "."], check=True)
     args.profiles = args.out / "profiles.properties"
     args.profiles.write_text("\n".join(RULES) + "\n")
+    if os.environ.get("LAB_AUTO"):
+        # Drag-and-drop proof: no compatibility config file at all.
+        args.profiles.unlink()
+        args.profiles, args.auto = None, True
     args.out = args.out / "run"
     args.region, args.players, args.delay, args.jars = True, True, 0, [args.plugin, probe]
     boot.main(args, runner=run)

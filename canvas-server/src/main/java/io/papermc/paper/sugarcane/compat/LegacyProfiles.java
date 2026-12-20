@@ -79,8 +79,6 @@ public final class LegacyProfiles {
         LOGGER.warn("Denied world routing for {}. Check bridge.world-router.", meta.getName());
     }
 
-    private static final String TELEPORT_PREFIX = "bridge.teleport-materials.";
-
     private LegacyProfiles() {}
 
     static boolean hasTeleportReaders() {
@@ -91,28 +89,12 @@ public final class LegacyProfiles {
         return TELEPORT_READERS.containsKey(meta);
     }
 
+    // Destination snapshots are immutable reads. When the operator enables the
+    // teleport veto, every Bukkit plugin without external libraries may use them.
     private static void checkTeleportPin(final JarFile file, final PluginDescriptionFile meta) {
-        final String pin = CONFIG.getProperty(TELEPORT_PREFIX + meta.getName());
-        if (pin == null) return;
-        try {
-            if (playerTeleportVeto() && meta.getLibraries().isEmpty() && pin.trim().matches("[0-9a-f]{64}")
-                    && pin.trim().equals(fingerprint(file))) {
-                TELEPORT_READERS.put(meta, Boolean.TRUE);
-                LOGGER.info("Enabled destination material snapshots for {}", meta.getDisplayName());
-                return;
-            }
-        } catch (IOException | SecurityException ex) {
-            LOGGER.warn("Cannot verify teleport reader {}", meta.getName(), ex);
-        }
-        LOGGER.warn("Denied destination snapshot profile for {}. Check veto option, dependencies and exact jar pin.", meta.getName());
-    }
-
-    static boolean nightcoreFormat() {
-        return NightcoreFormat.PIN.equals(CONFIG.getProperty("bridge.nightcore-format", "").trim());
-    }
-
-    static boolean codexXp() {
-        return "true".equals(CONFIG.getProperty("bridge.codex-xp", "").trim());
+        if (!playerTeleportVeto() || !meta.getLibraries().isEmpty()) return;
+        TELEPORT_READERS.put(meta, Boolean.TRUE);
+        LOGGER.info("Enabled destination material snapshots for {}", meta.getDisplayName());
     }
 
     static boolean playerTeleportVeto() {
@@ -209,7 +191,7 @@ public final class LegacyProfiles {
         return true;
     }
 
-    private static boolean strictDefault() {
+    static boolean strictDefault() {
         return "strict".equals(CONFIG.getProperty("admission.default", "").trim());
     }
 
@@ -224,10 +206,25 @@ public final class LegacyProfiles {
         // owner-and-async routing with a loud warning, unless admission.default=strict.
         final boolean auto = setting.isEmpty() && !strictDefault() && !meta.isFoliaSupported()
             && meta instanceof PluginDescriptionFile;
-        if (setting.isEmpty() && !auto) return false;
+        // Bundled reviews are keyed to exact jar fingerprints, so an unconfigured
+        // exact build needs no local pin to receive its reviewed profile.
         final Reviewed builtin = REVIEWED.getOrDefault(name, PACKS.get(name));
-        final Reviewed rule;
-        if (auto) {
+        String actual = null;
+        boolean builtinAuto = false;
+        if (builtin != null && setting.isEmpty() && !strictDefault()) {
+            try {
+                actual = fingerprint(file);
+                builtinAuto = builtin.fingerprint().equals(actual);
+            } catch (IOException | SecurityException ex) {
+                LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);
+                return false;
+            }
+        }
+        if (setting.isEmpty() && !auto && !builtinAuto && !TeamsAdapter.requested(meta, setting)) return false;
+        Reviewed rule;
+        if (builtinAuto) {
+            rule = builtin;
+        } else if (auto) {
             rule = new Reviewed(Profile.OWNER_AND_ASYNC, "");
         } else if (TeamsAdapter.requested(meta, setting)) {
             rule = new Reviewed(Profile.ASYNC_ONLY, TeamsAdapter.PIN);
@@ -262,7 +259,7 @@ public final class LegacyProfiles {
             return false;
         }
         try {
-            final String actual = fingerprint(file);
+            if (actual == null) actual = fingerprint(file);
             // The panel expects one global end-of-tick callback and walks all worlds.
             // This build throws on every region tick before it can do that work.
             if (auto && name.equals("VexBot") && "c3ca8900778c19b9f750860cd6fe57cfeeca0a98a473af8b697dbf51f9d5311c".equals(actual)) {
@@ -270,9 +267,14 @@ public final class LegacyProfiles {
                     + "cannot run from per-region ServerTickEndEvent. Use a region-aware build.", meta.getDisplayName());
                 return false;
             }
-            if (!auto && !rule.fingerprint().equals(actual)) {
+            if (!auto && !builtinAuto && !rule.fingerprint().equals(actual)) {
                 LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
                 return false;
+            }
+            // The exact reviewed FAWE build submits edits from its own workers, so
+            // drop-in admission upgrades it to the worker profile on fingerprint alone.
+            if (auto && name.equals("FastAsyncWorldEdit") && FaweAdapter.PIN.equals(actual)) {
+                rule = new Reviewed(Profile.OWNER_AND_ASYNC_WORKER, actual);
             }
             if (TeamsAdapter.requested(meta, setting)) {
                 TeamsAdapter.review(meta, actual);
@@ -280,7 +282,7 @@ public final class LegacyProfiles {
                 MultiverseSpawn.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Portals")) {
                 PortalsHook.review(meta, actual);
-            } else if (!auto && rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("DecentHolograms")) {
+            } else if (rule.profile() == Profile.OWNER_AND_ASYNC && name.equals("DecentHolograms")) {
                 DecentViewers.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("Essentials") || name.equals("EssentialsSpawn"))) {
                 LegacyTravel.review(meta, actual);
@@ -308,10 +310,9 @@ public final class LegacyProfiles {
                 SkriptInventory.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("PlayerKits2") || name.equals("Codex"))) {
                 AjnebAdapter.review(meta, actual);
-            } else if (!auto && rule.profile() == Profile.OWNER_AND_ASYNC_WORKER && name.equals("FastAsyncWorldEdit")
-                    && "true".equals(CONFIG.getProperty("bridge.fawe", "").trim())) {
+            } else if (rule.profile() == Profile.OWNER_AND_ASYNC_WORKER && name.equals("FastAsyncWorldEdit")) {
                 FaweAdapter.review(meta, actual);
-            } else if (!auto && rule.profile().ownerAndAsync() && name.equals("DeluxeMenus")) {
+            } else if (rule.profile().ownerAndAsync() && name.equals("DeluxeMenus")) {
                 DeluxeAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("DonutOrders")) {
                 OrdersAdapter.review(meta, actual);
@@ -324,10 +325,11 @@ public final class LegacyProfiles {
             } else if (rule.profile().ownerAndAsync() && name.equals("Parties")) {
                 PartiesAdapter.review(meta, actual);
             }
-            if (auto) {
-                LOGGER.warn("Auto-admitted unreviewed legacy plugin {} under experimental {} compatibility"
-                    + " (jar fingerprint {}). Pin {}=owner-and-async:{} in {} to review this exact build,"
-                    + " or {}=deny to block it.", meta.getDisplayName(), rule.profile(), actual, name, actual, FILE, name);
+            if (auto && !builtinAuto) {
+                LOGGER.warn("Auto-admitted legacy plugin {} under experimental {} compatibility"
+                    + " (jar fingerprint {}). Exact reviewed builds enable their Sugarcane adapters"
+                    + " automatically. Set {}=deny in {} to block it, or admission.default=strict"
+                    + " to require explicit pins.", meta.getDisplayName(), rule.profile(), actual, name, FILE);
             }
         } catch (IOException | SecurityException ex) {
             LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);

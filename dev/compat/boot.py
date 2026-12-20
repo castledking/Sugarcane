@@ -293,7 +293,7 @@ def main(a, *, runner=None, player_version="26.4.1"):
         if not any(rule.startswith("admission.default=") for rule in rules):
             rules.insert(0,"admission.default=strict")
         (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
-    elif getattr(a,"region",False):
+    elif getattr(a,"region",False) and not getattr(a,"auto",False):
         (root/"config/sugarcane-legacy.properties").write_text("admission.default=strict\n")
     players=getattr(a,"players",False)
     props=PROPERTIES.replace("server-port=0","server-port=25566")
@@ -333,6 +333,8 @@ def main(a, *, runner=None, player_version="26.4.1"):
         if digest(dest)!=row["sha256"]: raise ValueError("Jar changed")
     result=dict(minecraft=version,java=25,network="isolated",plugins=jars,server=digest(a.server),
                 profiles=rules if a.profiles else [],players=2 if players else 0,post_start_seconds=None if players else a.delay)
+    if getattr(a,"auto",False):
+        result["admission"]="auto-default"
     for phase in ("first","restart"):
         if any(digest(root/"plugins"/p.name)!=j["sha256"] for p,j in zip(a.jars,jars)):
             raise RuntimeError("Input changed before restart")
@@ -361,6 +363,7 @@ if __name__=="__main__":
     parser.add_argument("--rtp-config",type=Path,help="Run the private two-client BetterRTP probe with its generated config")
     parser.add_argument("--rtp-no-queue",action="store_true",help="Turn off background queuing only in the disposable copy")
     parser.add_argument("--profiles",type=Path,help="Explicit jar fingerprints for a separate opt-in experiment")
+    parser.add_argument("--auto",action="store_true",help="Drop-in mode: write no compatibility config at all")
     parser.add_argument("--delay",type=int,default=6)
     parser.add_argument("jars",type=lambda s:Path(s).resolve(),nargs="+")
     main(parser.parse_args())

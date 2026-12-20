@@ -61,11 +61,12 @@ public final class FaweAdapter {
     private static final Set<PluginMeta> REVIEWED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final ScopedValue<LevelChunk> APPLYING = ScopedValue.newInstance();
 
+    static final String PIN = "f080c2426a4f45b25a6907483958c4fb90c00e8cc9a17e5d853be06d08c69bae";
+
     private FaweAdapter() {}
 
     static void review(PluginMeta meta, String fingerprint) {
-        if ("FastAsyncWorldEdit".equals(meta.getName())
-                && "f080c2426a4f45b25a6907483958c4fb90c00e8cc9a17e5d853be06d08c69bae".equals(fingerprint)) REVIEWED.add(meta);
+        if ("FastAsyncWorldEdit".equals(meta.getName()) && PIN.equals(fingerprint)) REVIEWED.add(meta);
     }
 
     static boolean applies(PluginMeta meta, String path) {

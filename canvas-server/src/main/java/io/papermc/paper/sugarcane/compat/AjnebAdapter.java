@@ -46,7 +46,7 @@ public final class AjnebAdapter {
         String root = REVIEWED.get(meta);
         return root != null && path.startsWith(root) && (path.equals(root + INVENTORIES + ".class")
             || path.equals(root + DATA + ".class") || path.equals(UPDATE + ".class")
-            || (path.equals(ACTIONS + ".class") && LegacyProfiles.codexXp()));
+            || path.equals(ACTIONS + ".class"));
     }
 
     private static LegacyCompat.Session session() {

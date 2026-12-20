@@ -21,7 +21,7 @@ For a numbered local candidate, set `BUILD_NUMBER=16` on the second Gradle invoc
 
 ## Compatibility
 
-- This branch tries eligible legacy Bukkit plugins automatically and logs a warning. Use `admission.default=strict` in `config/sugarcane-legacy.properties` for opt-in testing. Read the [compatibility guide](dev/legacy/README.md) and [player tests](dev/compat/README.md#skript-and-invsee-on-264) before interpreting a green plugin list.
+- This branch tries eligible legacy Bukkit plugins automatically and logs a warning. Exact reviewed builds enable their Sugarcane adapters automatically by jar fingerprint; no per-plugin pins are needed. Use `admission.default=strict` in `config/sugarcane-legacy.properties` for opt-in testing. Read the [compatibility guide](dev/legacy/README.md) and [player tests](dev/compat/README.md#skript-and-invsee-on-264) before interpreting a green plugin list.
 - Use an entity scheduler for an entity that can move, a region scheduler for a fixed block or chunk, and the global scheduler for global work. Preload asynchronously. Recheck ownership and session identity in callbacks. A teleport's submission result alone cannot establish arrival.
 - [GlobalTimers](dev/region-tests/GlobalTimers.java) is a **test-only source adapter** for explicitly reviewed global tasks. It preserves cancellation handles and distinguishes plugin generations. It rejects `callSyncMethod`. It is independent of the runtime bridge.
 - Cross-region synchronous reads, forced waits, global plugin reload, arbitrary Bukkit event replay, commands with unknown targets and unreviewed plugin binaries remain unsupported.
