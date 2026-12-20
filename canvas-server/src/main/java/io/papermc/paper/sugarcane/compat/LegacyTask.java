@@ -26,7 +26,7 @@ final class LegacyTask implements BukkitTask {
 
     @Override public int getTaskId() { return this.id; }
     @Override public Plugin getOwner() { return this.session.plugin; }
-    @Override public boolean isSync() { return true; }
+    @Override public boolean isSync() { return this.owner != Owner.Async.INSTANCE; }
     @Override public boolean isCancelled() { return this.cancelled; }
 
     boolean running() { return this.running; }

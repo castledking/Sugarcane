@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 04:24:51 -0800
+Subject: [PATCH] Sugarcane - Dispatch opt-in async timers and retain native
+ cancellation
+
+---
+ .../org/bukkit/craftbukkit/scheduler/CraftScheduler.java     | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+index a7575afa6ee7c3869bfe180f95c0278b31ad4551..eaeea96b731da8d133d91c2af27530984201c743 100644
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -241,7 +241,6 @@ public class CraftScheduler implements BukkitScheduler {
+     }
+ 
+     public BukkitTask runTaskTimerAsynchronously(Plugin plugin, Object runnable, long delay, long period) {
+-        io.papermc.paper.sugarcane.compat.LegacyCompat.unsupported(plugin, "async task");
+         CraftScheduler.validate(plugin, runnable);
+         if (delay < 0L) {
+             delay = 0;
+@@ -251,6 +250,8 @@ public class CraftScheduler implements BukkitScheduler {
+         } else if (period < CraftTask.NO_REPEATING) {
+             period = CraftTask.NO_REPEATING;
+         }
++        BukkitTask bridged = io.papermc.paper.sugarcane.compat.LegacyCompat.scheduleAsync(plugin, runnable, delay, period);
++        if (bridged != null) return bridged;
+         return this.handle(new CraftAsyncTask(this.asyncScheduler.runners, plugin, runnable, this.nextId(), period), delay); // Paper
+     }
+ 
+@@ -316,12 +317,12 @@ public class CraftScheduler implements BukkitScheduler {
+     @Override
+     public void cancelTasks(final Plugin plugin) {
+         Preconditions.checkArgument(plugin != null, "Cannot cancel tasks of null plugin");
+-        if (io.papermc.paper.sugarcane.compat.LegacyCompat.cancelTasks(plugin)) return;
+         // Paper start
+         if (!this.isAsyncScheduler) {
+             this.asyncScheduler.cancelTasks(plugin);
+         }
+         // Paper end
++        if (io.papermc.paper.sugarcane.compat.LegacyCompat.cancelTasks(plugin)) return;
+         final CraftTask task = new CraftTask(
+                 new Runnable() {
+                     @Override

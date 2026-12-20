@@ -22,14 +22,17 @@ WorldEditHotKey=reviewed
 
 For a locally audited Bukkit plugin such as the fixture, use its exact descriptor name and `owner-timers:<fingerprint>`. This profile excludes custom loaders and declared libraries. Review external dependencies, class loading, shared mutable state, all callback captures and direct world accesses first. A fingerprint confirms which code was reviewed. It cannot establish thread safety. All plugins still run with server privileges and can call unsafe third-party code. There is no sandbox or automatic conversion of an arbitrary plugin.
 
+For independent background work, use `owner-and-async:<fingerprint>` instead of `owner-timers`. The opt-in adds immediate, delayed and repeating Bukkit async tasks from the same plugin within a bound call. They use Folia's async scheduler with 50 ms per tick on the wall clock. An async task can schedule another async task. Synchronous work submitted from the async callback is rejected because it has no region owner. Detached worker submissions stay blocked. Callbacks already running when a plugin is disabled cannot be interrupted.
+
 ## Execution model
 
 [Paper feature 0004](../../canvas-server/paper-patches/features/) hooks the two provider paths, lifecycle, listener and command entry points, Bukkit scheduler and two HUD operations. The server-side [bridge](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/) binds context for the duration of one plugin invocation. It never waits on another owner or replays an event later.
 
 - A timer created in `onEnable` uses the global region. Only use it for global-safe work. A supported player or entity event and an entity-sent Bukkit plugin command use that entity's scheduler. Tasks created from a task inherit its target. Retirement drops the pending callback.
+- Inventory open, close, click and drag timers follow the acting player. This grants no ownership of a remote container or other viewers. An automated transfer has no implied player.
 - A block or chunk event uses its world and chunk address. Execution rechecks ownership and skips a chunk that is no longer loaded. Region timers do not add a chunk ticket. They can wait while a region sleeps.
 - Runnable, consumer and BukkitRunnable synchronous timers use Folia ticks with a minimum one-tick delay. A Bukkit sync handle means execution on the identified owner. Two regions can execute the same plugin concurrently. There is no global ordering guarantee. Cancel by handle, ID or plugin. Disable closes the enable session, revokes queued callbacks and fences deferred HUD deliveries. Cancellation cannot interrupt plugin code already executing.
-- Unsupported timer contexts include unowned or asynchronous events, arbitrary worker threads, callbacks loaded by another plugin and unknown senders. `callSyncMethod` and asynchronous Bukkit timers fail with diagnostics. Use Folia's async scheduler for independent work. Use entity and region schedulers for mutations. Direct cross-owner reads, synchronous cross-region teleport, arbitrary shared state, NMS access, inventory transactions, hot classloader reloads and server `/reload` have no compatibility guarantee. Native plugins keep their original checks.
+- Unsupported synchronous timer contexts include unowned or asynchronous events, arbitrary worker threads, callbacks loaded by another plugin and unknown senders. `callSyncMethod` remains unsupported. Async Bukkit timers require the separate opt-in above. Use Folia's async scheduler for independent work. Use entity and region schedulers for mutations. Direct cross-owner reads, synchronous cross-region teleport, arbitrary shared state, NMS access, inventory transactions, hot classloader reloads and server `/reload` have no compatibility guarantee. Native plugins keep their original checks.
 
 ## Repeat the disposable tests
 
@@ -42,7 +45,7 @@ for mode in positive strict drift; do
 done
 ```
 
-The positive test observes both client channels after a transfer of over 4,000 blocks, drops an early connection, exercises a fixed block and chunk, and checks cancellation, configuration reload, disable and diagnostics. The two controls must reject all four legacy plugins with the vanilla tag intact. One has no opt-in file. The other alters a resource in each copy after fingerprinting. See `result.json` and `console.log` per trial. Never install the lab fixtures in production.
+The positive test observes both client channels after a transfer of over 4,000 blocks, drops an early connection, exercises a fixed block and chunk, and checks cancellation, configuration reload, disable and diagnostics. The two controls must reject all five legacy plugins with the vanilla tag intact. One has no opt-in file. The other alters a resource in each copy after fingerprinting. See `result.json` and `console.log` per trial. Never install the lab fixtures in production.
 
 ## Concurrent AuraSkills menus
 
@@ -65,3 +68,13 @@ The 26.3 trial included ItemJoin 6.1.9-b1154 with all 24 default items.
 Both players retained the tagged sword. Other hotbar actions and animation
 timers remain unverified. The fixture is `dev/compat/check_fill.py` on
 `canvas/26.4.1` with the optional `--itemjoin` argument.
+
+## OldCombatMechanics 2.8.1 on 26.3
+
+The default updater and the join-time player store both request async tasks. For the reviewed build, set the following line in `config/sugarcane-legacy.properties` before starting the server.
+
+```properties
+OldCombatMechanics=owner-and-async:5e7614b4001ba851e7101e89209cd78ad29e78de3bbf95aa48ef845a7a2f0b7a
+```
+
+The two-player trial in `dev/compat/check_combat.py` on `canvas/26.4.1` uses protocol 777 and the unchanged 26.3 plugin. It measures damage from actual attack packets with the target guarding and after release. Update checks cannot reach remote services during these tests. This does not establish compatibility with the later packet and item components in Minecraft 26.4 or 26.4.1.

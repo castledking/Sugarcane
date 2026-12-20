@@ -6,6 +6,12 @@ import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.block.BlockRedstoneEvent;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.world.ChunkPopulateEvent;
@@ -81,6 +87,15 @@ public final class LegacyProbe extends JavaPlugin implements Listener {
             return;
         }
         log("JOIN " + p.getName());
+        if (p.getName().equals("Stay")) {
+            scheduler.runTask(this, () -> {
+                var view = p.openInventory(Bukkit.createInventory(null, 9));
+                check(view != null, "failed to open test menu");
+                Bukkit.getPluginManager().callEvent(new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                    0, ClickType.LEFT, InventoryAction.NOTHING));
+                p.closeInventory();
+            });
+        }
         if (!p.getName().equals("Travel")) return;
 
         scheduler.runTask(this, () -> {
@@ -131,6 +146,18 @@ public final class LegacyProbe extends JavaPlugin implements Listener {
         }
         return true;
     }
+
+    private void menu(org.bukkit.entity.HumanEntity viewer, String operation) {
+        if (!viewer.getName().equals("Stay")) return;
+        Bukkit.getScheduler().runTask(this, () -> {
+            check(Bukkit.isOwnedByCurrentRegion(viewer), operation);
+            log(operation);
+        });
+    }
+
+    @EventHandler public void opened(InventoryOpenEvent event) { menu(event.getPlayer(), "OPEN"); }
+    @EventHandler public void clicked(InventoryClickEvent event) { menu(event.getWhoClicked(), "CLICK"); }
+    @EventHandler public void closed(InventoryCloseEvent event) { menu(event.getPlayer(), "CLOSE"); }
 
     @EventHandler public void block(BlockRedstoneEvent event) {
         var block = event.getBlock();

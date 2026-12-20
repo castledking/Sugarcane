@@ -127,22 +127,41 @@ public final class LegacyCompat {
         Session session = session(plugin);
         if (session == null) return null;
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
-        if (frame == null || frame.session != session || frame.owner == null
+        if (frame == null || frame.session != session || frame.owner == null || frame.owner == Owner.Async.INSTANCE
             || plugin.getClass().getClassLoader() != callback.getClass().getClassLoader()) {
             throw denied(session, "schedule", null, "missing owner or foreign callback");
         }
-        if (session.profile != Profile.OWNER_TIMERS && session.profile != Profile.TPS_HUD) {
+        if (session.profile != Profile.OWNER_TIMERS && session.profile != Profile.OWNER_AND_ASYNC
+            && session.profile != Profile.TPS_HUD) {
             throw denied(session, "schedule", frame.owner, "profile does not permit timers");
         }
+        return submit(session, frame.owner, callback, Math.max(1, delay), period);
+    }
+
+    public static BukkitTask scheduleAsync(Plugin plugin, Object callback, long delay, long period) {
+        Session session = session(plugin);
+        if (session == null) return null;
+        if (session.profile != Profile.OWNER_AND_ASYNC) {
+            throw denied(session, "async task", null, "outside the supported timer API");
+        }
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        if (frame == null || frame.session != session
+            || callback.getClass().getClassLoader() != plugin.getClass().getClassLoader()) {
+            throw denied(session, "async task", null, "missing plugin context or foreign callback");
+        }
+        return submit(session, Owner.Async.INSTANCE, callback, delay, period);
+    }
+
+    private static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
         LegacyTask task;
         synchronized (session) {
-            if (!session.live()) throw denied(session, "schedule", frame.owner, "plugin disabled");
+            if (!session.live()) throw denied(session, "schedule", owner, "plugin disabled");
             do {
                 int id = IDS.updateAndGet(old -> old == Integer.MAX_VALUE ? ID_BASE + 1 : old + 1);
-                task = new LegacyTask(id, session, frame.owner, callback, period);
+                task = new LegacyTask(id, session, owner, callback, period);
             } while (TASKS.putIfAbsent(task.getTaskId(), task) != null);
         }
-        task.submit(Math.max(1, delay));
+        task.submit(delay);
         return task;
     }
 
@@ -173,9 +192,12 @@ public final class LegacyCompat {
     }
 
     public static boolean cancelTask(int id) {
-        if (id <= ID_BASE || id > IDS.get()) return false;
+        if (id <= ID_BASE) return false;
         LegacyTask task = TASKS.get(id);
-        if (task != null) task.cancel();
+        // A second cancellation must not reach CraftScheduler.handle, which throws on Folia.
+        // Check the live map before the high-water mark in case the id counter has wrapped.
+        if (task == null) return id <= IDS.get();
+        task.cancel();
         return true;
     }
 

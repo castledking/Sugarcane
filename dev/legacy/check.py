@@ -45,6 +45,7 @@ def prepare(a):
     subprocess.run(JAVA + ["-Dpaperclip.patchonly=true", "-jar", a.server], cwd=out, check=True, timeout=180)
     cp = os.pathsep.join(str(p) for folder in ("libraries", "versions") for p in sorted((out / folder).rglob("*.jar")))
     for name, extra in (("Observer", "folia-supported: true\ncommands:\n  finishprobe: {}\n"),
+                        ("AsyncProbe", ""),
                         ("LegacyProbe", "commands:\n  '/redo': {}\n")):
         classes = out / name
         subprocess.run(["javac", "-proc:none", "-cp", cp, "-d", classes, ROOT / (name + ".java")], check=True)
@@ -55,9 +56,10 @@ def prepare(a):
     if a.case != "strict":
         config = "".join(n + "=reviewed\n" for n in NAMES)
         config += "LegacyProbe=owner-timers:" + fingerprint(out / "plugins/LegacyProbe.jar") + "\n"
+        config += "AsyncProbe=owner-and-async:" + fingerprint(out / "plugins/AsyncProbe.jar") + "\n"
         (out / "config/sugarcane-legacy.properties").write_text(config)
     if a.case == "drift":
-        for name in (*NAMES, "LegacyProbe"):
+        for name in (*NAMES, "LegacyProbe", "AsyncProbe"):
             with ZipFile(out / "plugins" / (name + ".jar"), "a") as jar:
                 jar.writestr("modified.txt", b"changed after review")
     return port
@@ -89,7 +91,7 @@ class Check(Run):
                     self.queue.put_nowait("FAIL " + s)
                 if "Jar fingerprint mismatch" in s:
                     self.events.append("MISMATCH " + s)
-                if "[Observer] LAB " in s or "[LegacyProbe] LAB " in s:
+                if any(f"[{name}] LAB " in s for name in ("Observer", "LegacyProbe", "AsyncProbe")):
                     msg = s.split("] LAB ", 1)[1]
                     print(msg, flush=True)
                     self.events.append(msg)
@@ -115,21 +117,22 @@ class Check(Run):
         if self.case != "positive":
             require(not any(e.startswith("ENABLED ") for e in self.events), "unexpected admission")
             require(any(e.startswith("HOLDABLE ") and e != "HOLDABLE 0" for e in self.events), "missing vanilla tag")
-            for name in (*NAMES, "LegacyProbe"):
+            for name in (*NAMES, "LegacyProbe", "AsyncProbe"):
                 require(any(e.startswith("REJECTED ") and name in e for e in self.events), "missing rejection " + name)
                 if self.case == "drift":
                     require(any(e.startswith("MISMATCH ") and name in e for e in self.events), "missing mismatch " + name)
             return
-        for name in (*NAMES, "LegacyProbe"):
+        for name in (*NAMES, "LegacyProbe", "AsyncProbe"):
             require("ENABLED " + name in self.events, "missing " + name)
         require("HOLDABLE 0" in self.events, "pack did not replace the vanilla tag")
+        await self.seen("ASYNC_OK")
         await self.seen("ROTATED")
         short = await self.player("Retire")
         short.close()
         await short.task
         stay = await self.player("Stay")
         travel = await self.player("Travel")
-        for marker in ("HOTKEY", "COMMAND", "BLOCK", "CHUNK", "ARRIVED 4096", "DENIED foreign callback",
+        for marker in ("OPEN", "CLICK", "CLOSE", "HOTKEY", "COMMAND", "BLOCK", "CHUNK", "ARRIVED 4096", "DENIED foreign callback",
                        "DENIED async task", "DENIED callSyncMethod"):
             await self.seen(marker)
         await asyncio.sleep(3.3)
@@ -149,6 +152,7 @@ class Check(Run):
         counts = [len(c.payloads) for c in (stay, travel)]
         await asyncio.sleep(1.4)
         require(counts == [len(c.payloads) for c in (stay, travel)], "HUD continued sending after disable")
+        require(self.events.count("ASYNC_OK") == 1, "async timer did not self-cancel")
         require(self.events.count("ROTATED") == 1, "repeating consumer did not self-cancel")
 
 
