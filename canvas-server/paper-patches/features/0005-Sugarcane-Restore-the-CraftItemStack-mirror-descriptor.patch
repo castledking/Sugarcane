@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 03:00:42 -0800
+Subject: [PATCH] Sugarcane - Restore the CraftItemStack mirror descriptor
+
+---
+ .../org/bukkit/craftbukkit/inventory/CraftItemStack.java     | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java b/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
+index 41a1b8f90dda3b6fb1e11e18c9ec97d0ab2af1c6..76947f85d6bc01e6d09cb227305b491f97da414d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
+@@ -161,8 +161,13 @@ public final class CraftItemStack extends ItemStack {
+         };
+     }
+
+     public static ItemStack asBukkitMirror(net.minecraft.world.item.ItemStack original) {
++        return asCraftMirror(original);
++    }
++
++    // Sugarcane - preserve the exact return type linked by older plugins without copying the handle.
++    public static CraftItemStack asCraftMirror(net.minecraft.world.item.ItemStack original) {
+         return new CraftItemStack((original == null || original.isEmpty()) ? null : original);
+     }
+
+     public static ItemPredicate asCriterionConditionItem(ItemStack key) {
