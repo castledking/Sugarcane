@@ -82,6 +82,11 @@ def is_reviewed_generator(path, row, fingerprint):
             and fingerprint(path) == "8d2392d0454ff11f8a1ee57041d170d50baca4edde78022be15f7c460f44254e")
 
 
+def is_reviewed_teams(path, row, fingerprint):
+    return (row["name"] == "BetterTeams" and row["version"] == "5.1.9" and row["async_only_eligible"]
+            and fingerprint(path) == "feda6a5f39ab8de62614b4e176bcb8f1a7050e91c493c7f78651ade7964787d5")
+
+
 def is_reviewed_event(path, row, fingerprint):
     # Match only the explicitly reviewed versions and loader contents in LegacyProfiles.
     reviews = {
@@ -240,6 +245,7 @@ def main(a, *, runner=None, player_version="26.4.1"):
             if value=="reviewed" and name in inputs and name not in selected:
                 if not (is_reviewed_pack(*inputs[name],fingerprint)
                         or is_reviewed_generator(*inputs[name],fingerprint)
+                        or is_reviewed_teams(*inputs[name],fingerprint)
                         or is_reviewed_event(*inputs[name],fingerprint)):
                     raise ValueError("Profile must pin an exact reviewed build")
                 selected.add(name)

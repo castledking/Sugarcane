@@ -102,12 +102,14 @@ public final class LegacyCompat {
             plugin.setEnabled(true);
             return;
         }
+        if (profile == Profile.ASYNC_ONLY) TeamsAdapter.checkScoreboard(plugin);
         Session session = new Session(plugin, profile);
         if (ACTIVE.putIfAbsent(plugin.getName(), session) != null) {
             throw new IllegalStateException("Duplicate compatibility session for " + plugin.getName());
         }
         try {
             ScopedValue.where(CURRENT, new Frame(session, Owner.Global.INSTANCE, null)).run(() -> TradeProAdapter.enable(session));
+            if (session.live()) ChatColorAdapter.prepareData(plugin);
             if (session.live() && profile == Profile.TPS_HUD) {
                 // This exact build uses these two outgoing channels without registering them.
                 Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, "tpshud:handshake");
@@ -284,10 +286,30 @@ public final class LegacyCompat {
         });
     }
 
+    private static Session commandSession(Command command) {
+        if (command instanceof PluginCommand bukkit) return session(bukkit.getPlugin());
+        // BooksawCommand is registered directly on CommandMap, with no PluginCommand wrapper.
+        if (command.getClass().getName().equals("com.booksaw.betterTeams.BooksawCommand")) {
+            Session teams = ACTIVE.get("BetterTeams");
+            if (teams != null && teams.live() && TeamsAdapter.reviewed(teams.plugin)
+                    && command.getClass().getClassLoader() == teams.plugin.getClass().getClassLoader()) return teams;
+        }
+        return null;
+    }
+
+    static Session teamTimer(Plugin plugin, Object callback) {
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        if (frame == null || frame.session.plugin != plugin || !TeamsAdapter.reviewed(plugin)
+                || callback.getClass().getClassLoader() != plugin.getClass().getClassLoader()) {
+            throw new UnsupportedOperationException("BetterTeams timer outside its reviewed callback");
+        }
+        return frame.session;
+    }
+
     public static void command(Command command, CommandSender sender, String label, String[] args) {
         WorldRouting routing = WorldRouting.current();
         if (routing != null && routing.blocks(command, sender)) return;
-        Session session = command instanceof PluginCommand bukkit ? session(bukkit.getPlugin()) : null;
+        Session session = commandSession(command);
         if (session == null) {
             command.execute(sender, label, args);
             return;

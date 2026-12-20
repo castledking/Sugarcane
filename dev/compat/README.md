@@ -599,3 +599,25 @@ python3 -B dev/compat/check_swaps.py material "$CANVAS" "$MOJANG" "$EULA" "$TEMP
 The unmodified archives are pinned in [check_swaps.py](check_swaps.py). ExperienceTome 1.2.0 documents AIR as an empty recipe slot. Its adapter translates those keys into spaces while preserving surrounding ingredients. PurpurBars 4.0.0 deliberately omits its API version. Only its two GUI icon methods get modern material references. Other recipe and class conversions keep normal Bukkit rules.
 
 On two fresh accounts, the fixture checks a rejected occupied corner, a valid recipe through Bukkit's crafting API, real sneak/use and use packets, and exact stored and player XP through restart. It also checks the two PurpurBars menu icons and matching boss bar add/remove IDs. It checks MendingBeGone 1.3.2 on a pickaxe and enchanted book in a disposable inventory, including retention of Efficiency II. No villager trades, transfer between players, or boss bar metric accuracy were tested.
+
+## BetterTeams and ChatColor2 on Canvas 26.4.1
+
+[check_teams.py](check_teams.py) pins three original JARs by SHA-256. It uses the [BetterTeams 5.1.9 master build](https://github.com/booksaw/BetterTeams/actions/runs/40216597571) at tag commit `6e97d837dc69419c1c589eccd099f722b92dc641`, [ChatColor2 1.14.2](https://modrinth.com/plugin/chatcolor/version/njAeUh5h) and PlaceholderAPI 2.12.3. Run in a new directory with Java 25, an accepted EULA and the 26.4.1 Mojang JAR.
+
+```sh
+python3 -B dev/compat/check_teams.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/teams" "$BETTER_TEAMS" "$CHAT_COLOR" "$PAPI"
+```
+
+Use these settings in `config/sugarcane-legacy.properties` for a private test copy.
+
+```properties
+admission.default=strict
+BetterTeams=reviewed
+ChatColor2=owner-and-async:249db8eff268d41072608412e4e190a3a362596b8d1978815f1a6f0171c69c10
+```
+
+Set **useTeams to false** in `plugins/BetterTeams/config.yml` before enabling BetterTeams. The reviewed adapter refuses startup if this is missing or true, before enabling the plugin. This setting disables vanilla scoreboard integration. Its default name tag implementation tries to create scoreboard teams on a player's region and can leave partially created teams. Test with fresh data. The fixture also sets `checkUpdates: false` for isolation and `invite: 4` for a four-second expiry test. It retains the default delayed extension startup with no external extensions installed.
+
+BetterTeams declares Folia support. The exact reviewed profile uses async task tracking for its custom command class. Two synchronous sites are adapted during loading. Global ticks handle extension startup and invitation deadlines. Online expiry notifications execute on the current recipient's entity scheduler. A disconnected recipient loses the expired entry in the team's copy-on-write invitation list. These changes do not authorize arbitrary synchronous Bukkit timers. No scoreboard guard is relaxed.
+
+ChatColor2 is a legacy Bukkit plugin. Its pinned adapter prepares the YAML player directory after enable and handles the 26.4.1 version check for RGB. The test selects RGB and named colors, then inspects both clients' chat packets on both boots. It checks membership and player colors through remote placeholders, refusal after online and disconnected invite expiry, re-invitation, persistence, leaving and removal of the team prefix. Two synthetic operators run 8,192 blocks apart. The offline PlaceholderAPI hash-list fetch is an explicit recorded error. External expansions, SQL, ordinary player permissions, third-party extensions, combat, raids and high concurrency are outside this sample.

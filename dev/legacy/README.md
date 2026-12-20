@@ -17,6 +17,10 @@ python3 -B dev/legacy/check_loaders.py "$SERVER" "$MOJANG" "$EULA" "$OUT"'
 
 With the original Paper control and the earlier Sugarcane build, append `--expect-failure` to the Python invocation to require the specific closed-jar failure. The patched jar has to disable the dependency, resolve a missing class normally and find the surviving provider. The test covers lookups that start after disable. In-flight lookups, general plugin reload and safe cleanup of plugin-owned resources need separate tests.
 
+## BetterTeams 5.1.9 on Canvas 26.4.1
+
+The [two-player BetterTeams and ChatColor2 fixture](../compat/README.md#betterteams-and-chatcolor2-on-canvas-2641) documents a separate `BetterTeams=reviewed` option for one native build that also uses legacy Bukkit timers. Set `useTeams: false` in the BetterTeams config before starting it. The reviewed adapter rejects the unsupported scoreboard mode at startup. The generic async-only option does not install the BetterTeams adapter.
+
 ## Select reviewed builds
 
 On a disposable instance, put only the entries you need in `config/sugarcane-legacy.properties` and restart. In strict mode, removing a legacy plugin's rule blocks it at the next start. Without the strict setting, removing a rule restores automatic admission for eligible Bukkit plugins. A per-plugin `deny` blocks a legacy build. The server never edits plugin descriptors.

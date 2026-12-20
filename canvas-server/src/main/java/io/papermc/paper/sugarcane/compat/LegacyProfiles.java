@@ -195,7 +195,8 @@ public final class LegacyProfiles {
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
-        if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
+        String setting = CONFIG.getProperty(meta.getName(), "").trim();
+        if (setting.startsWith("async-only:") || TeamsAdapter.requested(meta, setting)) {
             admit(file, meta);
         }
         return true;
@@ -221,6 +222,8 @@ public final class LegacyProfiles {
         final Reviewed rule;
         if (auto) {
             rule = new Reviewed(Profile.OWNER_AND_ASYNC, "");
+        } else if (TeamsAdapter.requested(meta, setting)) {
+            rule = new Reviewed(Profile.ASYNC_ONLY, TeamsAdapter.PIN);
         } else if (meta.isFoliaSupported()) {
             if (!(meta instanceof PluginDescriptionFile) || !setting.matches("async-only:[0-9a-f]{64}")) {
                 LOGGER.warn("Denied async bridge for {}. Expected an exact native Bukkit pin.", name);
@@ -257,12 +260,16 @@ public final class LegacyProfiles {
                 LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
                 return false;
             }
-            if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Core")) {
+            if (TeamsAdapter.requested(meta, setting)) {
+                TeamsAdapter.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Core")) {
                 MultiverseSpawn.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("Essentials") || name.equals("EssentialsSpawn"))) {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {
                 LegacyClasses.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("ChatColor2")) {
+                ChatColorAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ExperienceTome")) {
                 LegacyMaterials.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Skript")) {
