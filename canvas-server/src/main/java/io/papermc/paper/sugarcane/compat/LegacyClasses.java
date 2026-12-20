@@ -117,6 +117,8 @@ public final class LegacyClasses {
     }
 
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
+        bytes = AuraSkillsFill.adapt(meta, path, bytes);
+        bytes = PortalsHook.adapt(meta, path, bytes);
         bytes = SpigotProxyConfig.adapt(meta, path, bytes);
         bytes = AuthRegistration.adapt(meta, path, bytes);
         bytes = LegacyMaterials.adapt(meta, path, bytes);

@@ -246,6 +246,14 @@ def main(a, *, runner=None, player_version="26.4.1"):
             name,_,value=rule.partition("=")
             if name=="admission.default" and value in ("strict","auto"):
                 continue
+            if name=="bridge.auraskills-fill" and name not in selected and "AuraSkills" in inputs:
+                jar,meta=inputs["AuraSkills"]
+                if (not meta["declares_folia"] or meta["descriptor"]!="plugin.yml" or meta["version"]!="2.4.2"
+                        or value!="c1fb8cd4c5bb74d10a856493abeb1f0b5f7877cccb845081f2f8c1aabadb7148"
+                        or fingerprint(jar)!=value):
+                    raise ValueError("Expected the reviewed AuraSkills menu build")
+                selected.add(name)
+                continue
             if name=="bridge.nightcore-format" and name not in selected and "nightcore" in inputs:
                 jar,meta=inputs["nightcore"]
                 if (not meta["declares_folia"] or meta["descriptor"]!="paper-plugin.yml" or meta["version"]!="2.15.1"

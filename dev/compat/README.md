@@ -144,7 +144,25 @@ python3 -B dev/compat/check_quest.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/quest" "
 python3 -B dev/compat/check_quest.py "$PAPER" "$MOJANG" "$EULA" "$TEMP/quest-paper" "$BETONQUEST" --paper
 ```
 
-## WorldEdit and FastAsyncWorldEdit on 26.4
+## WorldEdit and FastAsyncWorldEdit on 26.4 and 26.4.1
+
+### Startup with a failed editor on 26.4.1
+
+FAWE 2.16.3+44adc13 selected its 1.21.11 adapter, failed on the missing
+`Registries.CONFIGURED_FEATURE` field and left a command factory behind.
+Building help triggered a second exception and aborted server startup.
+Sugarcane now excludes commands owned by disabled plugins from automatic
+topics, aliases and plugin indexes. Enabled plugin factories still run normally.
+
+Multiverse-Portals 5.3.0 also tried to link WorldEdit classes after the provider
+had disabled. That failure left a closed loader in Multiverse-Core's destination
+registry. For the reviewed Portals fingerprint under owner-and-async routing,
+the listener constructor now checks `PluginManager.isPluginEnabled("WorldEdit")`.
+Other plugin lookups and subsequent lifecycle events are unchanged.
+This lets Portals start without the optional editor. The original 2.16.3 editor
+remains disabled. No registry entries or Minecraft versions are fabricated.
+
+### Experimental edit coverage
 
 [The two-player test](check_edits.py) runs unmodified editors separately with four Sugarcane workers or on Paper. Both WorldEdit 7.4.6-beta-02+2c90a77a1 and 7.4.7-beta-01+113916974 declare Folia support. They use no legacy adapter. The older build warns about the Minecraft version on both servers.
 
@@ -177,7 +195,11 @@ python3 -B dev/compat/check_edits.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 python3 -B dev/compat/check_edits.py "$PAPER" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/fawe-paper" "$FAWE" --paper --serial-history --barrels
 ```
 
-Use Java 25, cached 26.4 libraries including the Bukkit API, an accepted EULA and new output paths. The runner uses an isolated network namespace. For a negative control omit `--fawe-bridge` on Sugarcane. To try the parallel history defaults, replace `--serial-history` with `--no-preload`. On Paper one such attempt reported undo while two of four cells stayed glowstone through restart. The cause remains uncertain.
+Use Java 25, matching cached libraries including the Bukkit API, an accepted EULA and new output paths. The runner uses an isolated network namespace. For a negative control omit `--fawe-bridge` on Sugarcane. To try the parallel history defaults, replace `--serial-history` with `--no-preload`. On Paper one such attempt reported undo while two of four cells stayed glowstone through restart. The cause remains uncertain.
+
+The 26.4.1 run used FAWE 2.16.4-SNAPSHOT+947c8c5 with the v26_4 adapter,
+serial history and adjacent barrels. Do not use tree, structure or feature
+generation with this build. Those paths still reference removed registry fields.
 
 This covers small, disjoint edits to loaded blocks. It does not establish atomicity across chunks, a single operation across distant regions, protection hooks, concurrent edits to the same cells, block entity edits, entity or biome changes, large pastes, unload races, shutdown mid-edit or crash recovery. A rejected chunk can leave a partial edit. Keep the bridge out of production.
 
@@ -203,7 +225,12 @@ python3 -B dev/compat/check_orders.py --paper "$PAPER" "$MOJANG" "$EULA" "$TEMP/
 
 Two non-operators start 8,192 blocks apart and use `/orders` at the same time. One changes sorting twice and the other changes the item filter twice. Both visit personal orders, return to the board, close it and run `/orders yours`. The test verifies the selected labels in each player's packets, repeats after restart and checks for an intact empty database. No purchase, payout, delivery, cancellation or refund was exercised. Menus containing existing orders and custom layouts remain untested.
 
-## InventoryRollbackPlus on 26.4
+## InventoryRollbackPlus on 26.4 and 26.4.1
+
+On 26.4.1 the reviewed JAR's `MCVersion.fromMcVersion` tried to resolve a missing
+enum constant. Its parser alone now maps the exact input `26.4.1` to `26.4`
+and selects the existing `v26_R6` adapter. Other releases, pre-releases and
+server version queries are untouched.
 
 The adapter matches InventoryRollbackPlus 1.8.6 by normalized fingerprint under an owner-and-async profile. It transforms the reviewed classes during loading. The archived JAR and its descriptor stay unchanged. The isolated fixture uses the following entries in `config/sugarcane-legacy.properties`.
 
@@ -702,3 +729,43 @@ python3 check_wire.py grim "$SERVER_263" "$MOJANG_263" "$EULA" "$LIBRARIES_263" 
 | 26.4.1 | 5.13.2 and 5.13.2, client protocols 777 and 779 | 2.15.2+4c03c4a6-SNAPSHOT | Untested here |
 
 The Via test checks the protocol reported by the plugin and two direct replies per player on each boot. ViaBackwards 4.2.0 failed initialization. PacketEvents must match each incoming unsigned command to its sender and handler exactly once and unregister the listener with no unmatched packets. Version 2.15.1 reported protocol 778 on native 779 connections. GrimAC uses its own bundled PacketEvents. Only the update lookup is off. The probe checks the registered player UUID, name, world and presence of checks. It makes no claim about detection accuracy.
+
+## Concurrent AuraSkills menus
+
+AuraSkills 2.4.2 declares Folia support. With two viewers in separate regions,
+Slate could apply metadata to a shared filler while another region was using it.
+The resulting menu exception could disconnect a viewer. For the tested archive,
+opt in with this line in `config/sugarcane-legacy.properties` before startup.
+
+```properties
+bridge.auraskills-fill=c1fb8cd4c5bb74d10a856493abeb1f0b5f7877cccb845081f2f8c1aabadb7148
+```
+
+Sugarcane clones the item returned at each of the two template reads in
+`FillData.placeInMenu`. The original JAR, plugin admission and schedulers stay
+unchanged. Other builds skip the rewrite. Each trial used two non-operators
+8,192 blocks apart, 18 opens per viewer on each of two boots and checks for
+complete window contents, disconnects and errors.
+
+Run [check_fill.py](check_fill.py) with Java 25 and a local library cache
+containing AuraSkills' Adventure dependencies, their parent POMs and annotations.
+The optional 26.3 pair also requires sqlite-jdbc 3.42.0.0.
+
+```sh
+python3 -B dev/compat/check_fill.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/fill" "$AURASKILLS"
+python3 -B dev/compat/check_fill.py "$CANVAS_263" "$MOJANG_263" "$EULA" "$LIBRARIES" "$TEMP/pair" "$AURASKILLS" --itemjoin "$ITEMJOIN"
+```
+
+The 26.3 run used ItemJoin 6.1.9-b1154 with all 24 defaults. Both players
+kept the tagged sword before and after the menu tests. The 26.4 and 26.4.1
+runs used AuraSkills alone. This does not validate ItemJoin's animation
+tasks or newer server versions.
+
+## VexBot tick callbacks on 26.4.1
+
+Automatic admission skips the observed VexBot 3.3.37+paper-mc26.4 archive
+(SHA-256 `017ce7f3ca56b77e075e6d9c0cc095864bc0031401963af93cf7b56cc3942264`).
+The panel calls an unsupported global tick getter from per-region tick events.
+Its subsequent scan would access worlds and entities outside the current region.
+Do not force a profile for this build. The check applies only to that fingerprint
+and leaves server tick counters and thread checks intact.

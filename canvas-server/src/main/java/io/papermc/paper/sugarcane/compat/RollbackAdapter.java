@@ -37,6 +37,7 @@ import org.objectweb.asm.tree.VarInsnNode;
 /** InventoryRollbackPlus 1.8.6. Keep storage work async and resume on the original live entity. */
 public final class RollbackAdapter {
     private static final String BASE = "me/danjono/inventoryrollback/";
+    private static final String MC_VERSION = "com/nuclyon/technicallycoded/inventoryrollback/bukkitversion/MCVersion";
     private static final String COMMANDS = BASE + "commands/Commands";
     private static final String SAVE = BASE + "inventory/SaveInventory";
     private static final String LISTENER = BASE + "listeners/ClickGUI";
@@ -50,7 +51,7 @@ public final class RollbackAdapter {
     private static final String HANDLE = "Ljava/lang/invoke/MethodHandle;";
     private static final String BRIDGE = Type.getInternalName(RollbackAdapter.class);
     private static final Set<PluginMeta> REVIEWED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<String> CLASSES = Set.of(COMMANDS, SAVE, PREVIEW, MENU + "PlayerMenu", MENU + "RollbackListMenu",
+    private static final Set<String> CLASSES = Set.of(MC_VERSION, COMMANDS, SAVE, PREVIEW, MENU + "PlayerMenu", MENU + "RollbackListMenu",
         MENU + "MainMenu", CLICK + "1", CLICK + "2", CLICK + "3", CLICK + "4", CLICK + "5", CLICK + "6", LISTENER);
 
     private RollbackAdapter() {}
@@ -63,7 +64,7 @@ public final class RollbackAdapter {
     }
 
     static boolean applies(PluginMeta meta, String path) {
-        return path.startsWith(BASE) && path.endsWith(".class") && CLASSES.contains(path.substring(0, path.length() - 6))
+        return path.endsWith(".class") && CLASSES.contains(path.substring(0, path.length() - 6))
             && REVIEWED.contains(meta);
     }
 
@@ -161,7 +162,8 @@ public final class RollbackAdapter {
         } else {
             ClassNode node = new ClassNode();
             reader.accept(node, ClassReader.EXPAND_FRAMES | ClassReader.SKIP_DEBUG);
-            if (type.equals(COMMANDS)) commands(node);
+            if (type.equals(MC_VERSION)) versionParser(node);
+            else if (type.equals(COMMANDS)) commands(node);
             else if (type.equals(PREVIEW)) preview(node);
             else if (type.equals(LISTENER)) chestFeedback(node);
             else if (type.startsWith(CLICK)) worker(node);
@@ -169,6 +171,22 @@ public final class RollbackAdapter {
             node.accept(writer);
         }
         return writer.toByteArray();
+    }
+
+    // 1.8.6 uses v26_R6 for 26.4 but lacks the 26.4.1 enum constant. Keep the
+    // alias inside its version lookup, never change what Bukkit reports to plugins.
+    public static String lookupVersion(String version) {
+        return "26.4.1".equals(version) ? "26.4" : version;
+    }
+
+    private static void versionParser(ClassNode node) {
+        MethodNode parser = method(node, "fromMcVersion");
+        if ((parser.access & Opcodes.ACC_STATIC) == 0 || !parser.desc.equals("(Ljava/lang/String;)L" + MC_VERSION + ";")) {
+            throw new IllegalStateException("Unexpected InventoryRollbackPlus version parser");
+        }
+        parser.instructions.insert(new VarInsnNode(Opcodes.ASTORE, 0));
+        parser.instructions.insert(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "lookupVersion", "(Ljava/lang/String;)Ljava/lang/String;", false));
+        parser.instructions.insert(new VarInsnNode(Opcodes.ALOAD, 0));
     }
 
     private static MethodNode method(ClassNode node, String name) {

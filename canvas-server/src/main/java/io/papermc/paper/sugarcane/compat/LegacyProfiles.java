@@ -197,6 +197,7 @@ public final class LegacyProfiles {
     /** Native Bukkit plugins keep their normal admission, even if an optional async pin is stale. */
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
+        AuraSkillsFill.inspect(file, meta, CONFIG.getProperty("bridge.auraskills-fill", "").trim());
         SpigotProxyConfig.inspect(meta, file);
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
@@ -262,6 +263,13 @@ public final class LegacyProfiles {
         }
         try {
             final String actual = fingerprint(file);
+            // The panel expects one global end-of-tick callback and walks all worlds.
+            // This build throws on every region tick before it can do that work.
+            if (auto && name.equals("VexBot") && "c3ca8900778c19b9f750860cd6fe57cfeeca0a98a473af8b697dbf51f9d5311c".equals(actual)) {
+                LOGGER.warn("Skipped automatic admission of {}. Its control panel needs a single global tick and "
+                    + "cannot run from per-region ServerTickEndEvent. Use a region-aware build.", meta.getDisplayName());
+                return false;
+            }
             if (!auto && !rule.fingerprint().equals(actual)) {
                 LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
                 return false;
@@ -270,6 +278,8 @@ public final class LegacyProfiles {
                 TeamsAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Core")) {
                 MultiverseSpawn.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("Multiverse-Portals")) {
+                PortalsHook.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && (name.equals("Essentials") || name.equals("EssentialsSpawn"))) {
                 LegacyTravel.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("InvSeePlusPlus")) {

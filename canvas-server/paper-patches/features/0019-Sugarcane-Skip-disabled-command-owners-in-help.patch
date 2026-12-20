@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 03:30:55 -0800
+Subject: [PATCH] Sugarcane - Skip disabled plugin commands during help
+ initialization
+
+---
+ .../org/bukkit/craftbukkit/help/SimpleHelpMap.java   | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/help/SimpleHelpMap.java b/src/main/java/org/bukkit/craftbukkit/help/SimpleHelpMap.java
+index 70b45a7d41f4bafac3b9738129d74af30e36b2a8..e92c9aff3016ccd318f65e9c99d6250d64ba5c1b 100644
+--- a/src/main/java/org/bukkit/craftbukkit/help/SimpleHelpMap.java
++++ b/src/main/java/org/bukkit/craftbukkit/help/SimpleHelpMap.java
+@@ -197,12 +197,13 @@ public class SimpleHelpMap implements HelpMap {
+             }
+         }
+     }
+
+     private String getCommandPluginName(Command command) {
+-        if (command instanceof PluginIdentifiableCommand) {
+-            return ((PluginIdentifiableCommand) command).getPlugin().getName();
++        if (command instanceof PluginIdentifiableCommand identified) {
++            final var owner = identified.getPlugin();
++            return owner.isEnabled() ? owner.getName() : null; // Sugarcane - skip disabled owners in plugin indexes too
+         }
+         if (command instanceof VanillaCommandWrapper wrapper) {
+             return wrapper.helpCommandNamespace;
+         }
+         if (command instanceof BukkitCommand) {
+@@ -213,12 +214,15 @@ public class SimpleHelpMap implements HelpMap {
+
+     private boolean commandInIgnoredPlugin(Command command, Set<String> ignoredPlugins) {
+         if ((command instanceof BukkitCommand) && ignoredPlugins.contains("Bukkit")) {
+             return true;
+         }
+-        if (command instanceof PluginIdentifiableCommand && ignoredPlugins.contains(((PluginIdentifiableCommand) command).getPlugin().getName())) {
+-            return true;
++        if (command instanceof PluginIdentifiableCommand identified) {
++            // Sugarcane - a failed enable may leave dynamic commands and help factories
++            // behind. Calling them after disable can abort startup for the entire server.
++            final var owner = identified.getPlugin();
++            return !owner.isEnabled() || ignoredPlugins.contains(owner.getName());
+         }
+         return false;
+     }
+
+     @Override

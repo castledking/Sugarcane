@@ -20,9 +20,13 @@ class RollbackAdapterTest {
         when(plugin.getName()).thenReturn("InventoryRollbackPlus");
         String pin = "58dbab0962c48730241fe7bd2d235a296cc41fa0fdb99f0249cb1fe1d0f7bc85";
         String path = "me/danjono/inventoryrollback/listeners/ClickGUI";
+        String version = "com/nuclyon/technicallycoded/inventoryrollback/bukkitversion/MCVersion.class";
         RollbackAdapter.review(plugin, "0".repeat(64));
+        assertFalse(RollbackAdapter.applies(plugin, version));
         assertFalse(RollbackAdapter.applies(plugin, path + "$2.class"));
         RollbackAdapter.review(plugin, pin);
+        assertTrue(RollbackAdapter.applies(plugin, version));
+        assertFalse(RollbackAdapter.applies(plugin, "another/" + version));
         assertTrue(RollbackAdapter.applies(plugin, path + "$2.class"));
         assertTrue(RollbackAdapter.applies(plugin, path + "$6.class"));
         assertFalse(RollbackAdapter.applies(plugin, path + "$7.class"));
@@ -31,6 +35,15 @@ class RollbackAdapterTest {
         when(other.getName()).thenReturn("Other");
         RollbackAdapter.review(other, pin);
         assertFalse(RollbackAdapter.applies(other, path + ".class"));
+    }
+
+    @Test
+    void onlyTestedPatchVersionUsesTheExistingAdapter() {
+        assertEquals("26.4", RollbackAdapter.lookupVersion("26.4.1"));
+        for (String other : List.of("26.4", "26.4.10", "26.4.1-pre1", "26.5", "1.21.11")) {
+            assertEquals(other, RollbackAdapter.lookupVersion(other));
+        }
+        assertNull(RollbackAdapter.lookupVersion(null));
     }
 
     @Test
