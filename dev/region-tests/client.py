@@ -56,6 +56,9 @@ class Client:
     def observe_play(self, pid, data):
         """Hook for command tests that inspect the messages received by this player."""
 
+    def show_dialog(self, data):
+        """Optional configuration-phase dialog handler."""
+
     async def read(self):
         try:
             while not self.closed:
@@ -84,6 +87,8 @@ class Client:
                         self.send(pid, data)
                     elif pid == 15:
                         self.send(7, var(0))
+                    elif pid == 19:
+                        self.show_dialog(data)
                     elif pid == 20:
                         self.send(9)
                     elif pid == 3:

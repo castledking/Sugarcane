@@ -543,3 +543,24 @@ python3 -B dev/compat/check_packs.py "$CANVAS_263" "$MOJANG_263" "$EULA" "$LIBRA
 ```
 
 The protocol 777 fixture disables automatic updates on a disposable copy. Two clients open private nine-slot packs and use inventory clicks to deposit different items. The [probe](PackProbe.java) checks each exact stack, other slots, cursor and player inventory on initial deposit, reopen and restart. Directly setting a slot in the open menu missed the plugin's change tracking in an earlier probe. Minepacks warns that Paper support is experimental. The same JAR explicitly disabled itself on 26.4.1, so the 26.3 test does not count toward the 26.4 comparison.
+
+## AuthMe and WorldGuard proxy settings on 26.4.1
+
+AuthMe 6.0.1-b2770 requested shutdown during startup because `Server.Spigot.getConfig()` was missing. The same issue reproduced on a 26.4.1 Paper development build. The WorldGuard 7.0.19+2400-f395a16 server report also uses the old `getPaperConfig()` method.
+
+[SpigotProxyConfig](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/SpigotProxyConfig.java) recognizes the loader fingerprints of these two Folia-declared builds. It maps just three methods to detached snapshots of the individual BungeeCord and Velocity flags. The snapshots contain no proxy secret. Other readers keep their own fallback logic. No admission, authentication or scheduler policy changes are required.
+
+Use the four original plugin archives and offline Maven cache entries pinned in [auth.json](auth.json). Supply the server's extracted libraries for compiling the probe and a separate cache rooted at the directory containing the Maven group paths. Each invocation needs a fresh output directory.
+
+```sh
+python3 -B dev/compat/check_auth.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$CACHE" "$TEMP/forms" \
+    "$AUTHME" "$WORLDEDIT" "$WORLDGUARD" "$PACKETEVENTS"
+python3 -B dev/compat/check_auth.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$CACHE" "$TEMP/explicit" \
+    "$AUTHME" "$WORLDEDIT" "$WORLDGUARD" "$PACKETEVENTS" --explicit
+python3 -B dev/compat/check_auth.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$CACHE" "$TEMP/flags" \
+    "$AUTHME" "$WORLDEDIT" "$WORLDGUARD" "$PACKETEVENTS" --flags
+```
+
+**Default registration remains unreliable.** In three fresh two-client trials, the account persisted every time. Only one trial automatically signed the player in after registration. The other two correctly failed the default check. In all three trials, the returning player signed in through the pre-join dialog after restart, used the probe command, logged out and lost access. A second player cancelled registration and never reached the command handler. The probe checks both clients' attempts, the server's execution log and the replies.
+
+The `--explicit` run sets `settings.registration.forceLoginAfterRegister` in the disposable copy. It requires the new account to remain signed out until a separate sign-in after restart. The `--flags` run uses no clients and tests BungeeCord alone, then Velocity alone. The player tests have both flags off. WorldGuard reported all three combinations correctly. These checks exclude real proxy traffic, premium accounts, GeoIP, permissions providers, inventory protection and production authentication. PacketEvents 2.15.1 was present. Keep the disposable output private.

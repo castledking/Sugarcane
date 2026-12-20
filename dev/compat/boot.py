@@ -195,7 +195,9 @@ def boot(root,phase,jars,delay,players=False):
 def summarize(log,exit_code,jars):
     text=log.read_text(errors="replace")
     match=re.search(r"\[TickRegionScheduler\] Initialized \S+ scheduler entry with (\d+) target thread",text)
-    return dict(exit=exit_code,ready=')! For help, type "help"' in text,
+    # A plugin can request shutdown during enable, before the server prints Done.
+    startup = text.partition("Stopping server")[0]
+    return dict(exit=exit_code,ready=')! For help, type "help"' in startup,
                 stopped="Stopping server" in text,workers=int(match[1]) if match else None,
                 unsafe_diagnostics=sum(text.count(msg) for msg in ("Thread failed main thread check",
                    "Unsupported in region threading","Cannot read world asynchronously","Cannot modify server settings off of the global region")),

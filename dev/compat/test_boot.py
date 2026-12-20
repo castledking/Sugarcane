@@ -1,9 +1,21 @@
 """Regression tests for plugin attribution in the paired boot ledger."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
-from boot import assess, is_reviewed_event, is_reviewed_generator, is_reviewed_pack, reviewed_packs
+from boot import assess, summarize, is_reviewed_event, is_reviewed_generator, is_reviewed_pack, reviewed_packs
 
 
 class SchedulerMessages(unittest.TestCase):
+    def test_shutdown_during_enable_does_not_count_as_ready(self):
+        done = '[INFO]: Done (1s)! For help, type "help"\n'
+        stop = '[INFO]: Stopping server\n'
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / 'server.log'
+            log.write_text(stop + done)
+            self.assertFalse(summarize(log, 0, [])["ready"])
+            log.write_text(done + stop)
+            self.assertTrue(summarize(log, 0, [])["ready"])
+
     def status(self,message):
         trace=("\n[INFO]: [Example] Enabling Example v1.2\n"+message+
                "\n[INFO]: Stopping server\n[INFO]: [Example] Disabling Example v1.2\n")
