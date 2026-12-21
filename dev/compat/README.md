@@ -1208,6 +1208,22 @@ outside this sample; combined trials (DeluxeMenus, BetterTeams,
 skript-placeholders) already exercised those plugins' own expansions
 through PlaceholderAPI with players.
 
+## Kingdoms 1.17.10-BETA — blocked upstream (XSeries generation)
+
+Keep off the passing list. With dependencies cached, Kingdoms disables
+itself on both boots: its shaded XSeries derives the NMS package version
+from the old versioned CraftBukkit package name, which no longer exists on
+Mojang-mapped 26.x servers, so version detection yields null and it looks
+up `net.minecraft.server.null.ServerPlayer` / `EntityPlayer` before giving
+up. This is an upstream XSeries/Kingdoms generation gap (that XSeries
+line's supported range ends at the 1.21 generation), not a region-threading
+failure: it reproduces before any world access, and Kingdoms' deep NMS
+usage (turrets, invasions) would need real 26.x mappings behind the
+detection fix. Sugarcane will not fake versioned CraftBukkit packages or
+NMS class names to get past detection. Disposition: blocked on an upstream
+Kingdoms build with current XSeries; the premium trial JAR is no longer on
+disk locally, so retesting also needs it re-supplied.
+
 ## FancyHolograms and FancyNpcs versions
 
 FlameMC's requested exact builds (FancyHolograms 2.11.0+193, FancyNpcs
