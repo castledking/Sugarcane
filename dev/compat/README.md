@@ -1171,3 +1171,23 @@ moonrise lookup the missing Folia class provided. The fixture disguises one
 player as a cow through the vendor API, has a second player verify the
 disguise type, then clears it, on both boots. Packet-level self-view after
 long same-world teleports is not covered here.
+
+## PlaceholderAPI 2.12.3 on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_papi.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/papi" "$PLACEHOLDERAPI"
+```
+
+The pinned JAR (`fde03259…a437`) starts cleanly on both boots with its own
+supported offline settings (`check_updates`, `cloud_enabled` and
+`detect_malicious_expansions` set to false in the seeded config; the JAR is
+digest-checked unmodified). Earlier "Errors" classifications were solely
+the anti-malware hash-list download failing in network isolation, which is
+inconclusive for region threading. A test-only expansion
+([PapiProbe.java](PapiProbe.java)) is resolved by two players 8,192 blocks
+apart for themselves and each other on both boots, with zero plugin
+errors. eCloud downloads and third-party expansions beyond the probe are
+outside this sample; combined trials (DeluxeMenus, BetterTeams,
+skript-placeholders) already exercised those plugins' own expansions
+through PlaceholderAPI with players.
