@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "region-scheduling",
+  "validity": {
+    "status": "valid",
+    "evidence": "per-worker CPU sums match window totals; clocks liveness gated in rails file"
+  },
+  "parity_status": "not-applicable",
   "decision": "no-patch-warranted",
   "fixture": "Canvas AFFINITY scheduler; TechBench clocks workloads; per-worker ThreadMXBean CPU split; ActiveProcessorCount pinned per run",
   "source": "lab bench-sched-s1/s2/s4 and bench-sched2-m2/m4/m8 run logs (parsed)",

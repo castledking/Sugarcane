@@ -1,0 +1,857 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "redstone-clocks-saturation-external",
+  "decision": "no-patch-warranted",
+  "fixture": "dev/compat/saturation_series.py over external_bench EXT_SCENARIO=clocks: observer-pair clocks at 100/200/400/800/1600/3200, concentrated (one area) vs distributed (4 clusters 600 blocks apart); 2 CPUs (-XX:ActiveProcessorCount=2, -Xmx2G), flat world, forceloaded, 20 s gametime window. Series stops after first run below 15 TPS window average or first failed run; skipped higher counts are untested, not zero",
+  "source": "lab saturation-1/saturation.json (parsed; per-run result.json kept in lab)",
+  "results": [
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.12,
+      "server_reported_avg_tick_ms_max": 5.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 14, 'sampled': 24}, {'lit': 10, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 19.99,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.281,
+      "server_reported_avg_tick_ms_max": 15.3,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 9, 'answered': 14, 'sampled': 24}, {'lit': 9, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.33,
+      "server_reported_avg_tick_ms_max": 13.5,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 15, 'sampled': 24}, {'lit': 8, 'answered': 15, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.345,
+      "server_reported_avg_tick_ms_max": 13.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.325,
+      "server_reported_avg_tick_ms_max": 13.5,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 4, 'sampled': 24}, {'lit': 3, 'answered': 4, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "concentrated",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.29,
+      "server_reported_avg_tick_ms_max": 15.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 2, 'sampled': 24}, {'lit': 2, 'answered': 2, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.156,
+      "server_reported_avg_tick_ms_max": 3.2,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 19.98,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.155,
+      "server_reported_avg_tick_ms_max": 10.2,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.212,
+      "server_reported_avg_tick_ms_max": 10.3,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.313,
+      "server_reported_avg_tick_ms_max": 13.7,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.314,
+      "server_reported_avg_tick_ms_max": 12.3,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 3, 'sampled': 24}, {'lit': 2, 'answered': 3, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "layout": "distributed",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.287,
+      "server_reported_avg_tick_ms_max": 13.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 1, 'sampled': 24}, {'lit': 1, 'answered': 1, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.283,
+      "server_reported_avg_tick_ms_max": 10.5,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 14, 'sampled': 24}, {'lit': 10, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 19.98,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.327,
+      "server_reported_avg_tick_ms_max": 12.2,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 9, 'answered': 14, 'sampled': 24}, {'lit': 9, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.355,
+      "server_reported_avg_tick_ms_max": 11.9,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 15, 'sampled': 24}, {'lit': 10, 'answered': 15, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 19.99,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.33,
+      "server_reported_avg_tick_ms_max": 12.4,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.396,
+      "server_reported_avg_tick_ms_max": 12.3,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 4, 'sampled': 24}, {'lit': 3, 'answered': 4, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "concentrated",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.504,
+      "server_reported_avg_tick_ms_max": 16.6,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 2, 'sampled': 24}, {'lit': 2, 'answered': 2, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.163,
+      "server_reported_avg_tick_ms_max": 4.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.159,
+      "server_reported_avg_tick_ms_max": 4.8,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.04,
+      "gametime_ticks_per_sec_min": 19.65,
+      "process_cpu_cores_avg": 0.229,
+      "server_reported_avg_tick_ms_max": 7.1,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.348,
+      "server_reported_avg_tick_ms_max": 12.3,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.384,
+      "server_reported_avg_tick_ms_max": 12.5,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 3, 'sampled': 24}, {'lit': 2, 'answered': 3, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "layout": "distributed",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.392,
+      "server_reported_avg_tick_ms_max": 13.4,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 1, 'sampled': 24}, {'lit': 1, 'answered': 1, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.289,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 14, 'sampled': 24}, {'lit': 10, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 18.47,
+      "process_cpu_cores_avg": 0.378,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 8, 'answered': 14, 'sampled': 24}, {'lit': 7, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.434,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 15, 'sampled': 24}, {'lit': 10, 'answered': 15, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.558,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 7, 'sampled': 24}, {'lit': 2, 'answered': 7, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 19.99,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.491,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 4, 'sampled': 24}, {'lit': 2, 'answered': 4, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "concentrated",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.458,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 2, 'sampled': 24}, {'lit': 1, 'answered': 2, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 19.98,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.147,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 5, 'answered': 5, 'sampled': 24}, {'lit': 5, 'answered': 5, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 19.64,
+      "process_cpu_cores_avg": 0.227,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 4, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.33,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 18.38,
+      "process_cpu_cores_avg": 0.393,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 6, 'sampled': 24}, {'lit': 4, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 19.75,
+      "process_cpu_cores_avg": 0.363,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 3, 'sampled': 24}, {'lit': 0, 'answered': 3, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "layout": "distributed",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.417,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 1, 'sampled': 24}, {'lit': 1, 'answered': 1, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 19.98,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.197,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 10, 'answered': 14, 'sampled': 24}, {'lit': 10, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.26,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 9, 'answered': 14, 'sampled': 24}, {'lit': 8, 'answered': 14, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 19.92,
+      "process_cpu_cores_avg": 0.346,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 9, 'answered': 15, 'sampled': 24}, {'lit': 9, 'answered': 15, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.395,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 9, 'sampled': 24}, {'lit': 4, 'answered': 9, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.02,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.377,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 4, 'sampled': 24}, {'lit': 2, 'answered': 4, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "concentrated",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 19.95,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.335,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 2, 'sampled': 24}, {'lit': 2, 'answered': 2, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 100,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.107,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 200,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.157,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 3, 'answered': 6, 'sampled': 24}, {'lit': 5, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 400,
+      "status": "valid",
+      "avg_tps_window": 19.99,
+      "gametime_ticks_per_sec_min": 19.73,
+      "process_cpu_cores_avg": 0.35,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 6, 'sampled': 24}, {'lit': 2, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 800,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 18.2,
+      "process_cpu_cores_avg": 0.324,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 6, 'sampled': 24}, {'lit': 4, 'answered': 6, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 1600,
+      "status": "valid",
+      "avg_tps_window": 20.0,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.415,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 2, 'answered': 3, 'sampled': 24}, {'lit': 2, 'answered': 3, 'sampled': 24}]"
+      }
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "layout": "distributed",
+      "clocks": 3200,
+      "status": "valid",
+      "avg_tps_window": 20.01,
+      "gametime_ticks_per_sec_min": 0.0,
+      "process_cpu_cores_avg": 0.391,
+      "server_reported_avg_tick_ms_max": null,
+      "tick_instrument": "tick-query",
+      "allocation_rate": null,
+      "validity": {
+        "status": "valid",
+        "evidence": "lamp probes answered=True lit_any=True samples=[{'lit': 1, 'answered': 1, 'sampled': 24}, {'lit': 1, 'answered': 1, 'sampled': 24}]"
+      }
+    }
+  ],
+  "max_clocks_sustained_avg_tps_ge_19": {
+    "vanilla-concentrated": 3200,
+    "vanilla-distributed": 3200,
+    "paper-concentrated": 3200,
+    "paper-distributed": 3200,
+    "canvas-concentrated": 3200,
+    "canvas-distributed": 3200,
+    "sugarcane-concentrated": 3200,
+    "sugarcane-distributed": 3200
+  },
+  "validity": {
+    "status": "valid",
+    "evidence": "per-run clone+fill lamp probes in results[].validity; rows with invalid-fixture status are not chartable"
+  },
+  "parity_status": "not-applicable (throughput only; lamp activity only proves clocks ran)",
+  "limitations": [
+    "Window-average TPS includes the post-build settle; gametime series minima are jittery - compare window averages and elapsed ticks",
+    "Regionized jars report no vanilla tick-query MSPT (null by design); Paper-family mspt fallback is a 5 s average, not per-tick execution",
+    "Build issues ~7 RCON commands per clock, so failure at high counts can be build-phase overload; such rows are status=failed, never converted into TPS values",
+    "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark"
+  ]
+}

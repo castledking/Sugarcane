@@ -22,14 +22,23 @@ async def exercise(server, phase):
         async with asyncio.timeout(20):
             while abs(player.positions[-1][0] - 4104.5) > .05:
                 await asyncio.sleep(.1)
-        # Frozen night: villagers repeatedly attempt sleep between scares
+        # Cycled time: frozen night never fires the panic/gossip summon
+        # triggers (villagers stay in REST and sensors stay quiet), so
+        # alternate 40 s night (sleep) with 40 s day (wake + panic).
         server.stdin.write(b"gamerule doDaylightCycle false\ntime set 14000\n")
         await server.stdin.drain()
         await asyncio.sleep(3)
         results["build"] = await player.command("villagerbench build golem 20")
-        for cycle in range(6):
-            await asyncio.sleep(60)
-            results[f"inspect-{cycle}"] = await player.command(f"villagerbench inspect golem-cycle-{cycle}")
+        await asyncio.sleep(5)
+        for cycle in range(4):
+            await asyncio.sleep(40)
+            results[f"inspect-night-{cycle}"] = await player.command(f"villagerbench inspect golem-night-{cycle}")
+            server.stdin.write(b"time set 1000\n")
+            await server.stdin.drain()
+            await asyncio.sleep(40)
+            results[f"inspect-day-{cycle}"] = await player.command(f"villagerbench inspect golem-day-{cycle}")
+            server.stdin.write(b"time set 14000\n")
+            await server.stdin.drain()
         results["clear"] = await player.command("villagerbench clear")
         await asyncio.sleep(2)
         results["online"] = not player.task.done()

@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "compat-layer",
+  "validity": {
+    "status": "valid",
+    "evidence": "routed values cross-checked against native in both boots"
+  },
+  "parity_status": "passed-tested-scenarios",
   "decision": "no-patch-warranted",
   "fixture": "CompatBench: same probe jar native (folia-supported) vs routed (auto-admitted OWNER_AND_ASYNC); p50 medians",
   "source": "docs/performance-audit.md 'Measured: compatibility layer' (transcribed)",

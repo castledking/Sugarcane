@@ -137,28 +137,42 @@ def build_clocks(rcon, count=100, layout="concentrated"):
 
 def probe_activity(rcon, workdir, lamps, sample=24):
     """Count lit lamps among a sample; called twice to see transitions.
-    RCON bodies can be empty on Bukkit, so fall back to log feedback."""
+    `execute if` feedback reaches neither RCON bodies nor the log on
+    Bukkit-family servers (verified interactively), so instead clone each
+    sampled lamp to a scratch row and count lit copies with one
+    fill-replace. `fill` feedback is observable on every jar (RCON body
+    on vanilla, System-chat log line on Paper-family). Non-destructive."""
     picks = lamps[:: max(1, len(lamps) // sample)][:sample]
     log_path = workdir / "server.log"
-    counts = []
-    for _ in range(2):
+    sx, sy, sz = 0, 120, -60  # scratch row inside the forceloaded area
+
+    def fill_count(command):
         mark = log_path.stat().st_size if log_path.exists() else 0
-        passed = 0
-        answered = 0
-        for x, y, z in picks:
-            out = vcmd(rcon, f"execute if block {x} {y} {z} redstone_lamp[lit=true]")
-            if "passed" in out.lower() or "failed" in out.lower():
-                answered += 1
-                if "passed" in out.lower():
-                    passed += 1
-        if answered == 0 and log_path.exists():
-            time.sleep(1)
+        out = vcmd(rcon, command)
+        nums = re.findall(r"filled (\d+) block", out)
+        if nums:
+            return int(nums[0])
+        if "No blocks were filled" in out:
+            return 0
+        time.sleep(1)
+        if log_path.exists():
             with log_path.open("rb") as fh:
                 fh.seek(mark)
-                tail = fh.read().decode(errors="replace").lower()
-            passed = tail.count("test passed")
-            answered = passed + tail.count("test failed")
-        counts.append({"lit": passed, "answered": answered, "sampled": len(picks)})
+                tail = fh.read().decode(errors="replace")
+            nums = re.findall(r"filled (\d+) block", tail)
+            if nums:
+                return int(nums[0])
+        return 0
+
+    counts = []
+    for _ in range(2):
+        end = sx + len(picks) * 2
+        fill_count(f"fill {sx} {sy} {sz} {end} {sy} {sz} air")
+        for i, (x, y, z) in enumerate(picks):
+            vcmd(rcon, f"clone {x} {y} {z} {x} {y} {z} {sx + i * 2} {sy} {sz}")
+        lit = fill_count(f"fill {sx} {sy} {sz} {end} {sy} {sz} air replace redstone_lamp[lit=true]")
+        rest = fill_count(f"fill {sx} {sy} {sz} {end} {sy} {sz} air replace redstone_lamp")
+        counts.append({"lit": lit, "answered": lit + rest, "sampled": len(picks)})
         time.sleep(2)
     return counts
 
@@ -244,7 +258,10 @@ def main():
             if layout == "distributed":
                 for fx, fz in ((0, 0), (600, 0), (0, 600), (600, 600)):
                     vcmd(rcon, f"forceload add {fx-180} {fz-96} {fx+180} {fz+480}")
-            vcmd(rcon, "forceload add -192 -96 192 480")
+            # Concentrated rows extend to z=(count//20)*6-30; forceload must
+            # cover every clock or high counts silently stop ticking.
+            zmax = max(480, (count // 20) * 6 + 32)
+            vcmd(rcon, f"forceload add -192 -96 192 {zmax}")
             time.sleep(10)
             baseline = [tick_ms(rcon) for _ in range(5)]
             lamps = build_clocks(rcon, count, layout)

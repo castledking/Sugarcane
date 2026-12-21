@@ -153,6 +153,10 @@ def main():
           "software": "Sugarcane (Canvas edition, branch canvas/26.4.1, with patch 0025 allocation fixes)"},
          ["baseline", "rails-loops-60", "rails-loops-180", "redstone-clocks-100",
           "redstone-clocks-300", "pistons-wall-100", "pistons-wall-300"]),
+        ("bench-pistons-1", "pistons-wall-internal",
+         {"commit": "adafafd35a", "server_jar_sha256_16": "16be16b7cd1c90d8",
+          "software": "Sugarcane (Canvas edition, branch canvas/26.4.1, patch 0025); TECH_SIM=8 so all 30 wall rows block-tick"},
+         ["baseline", "pistons-wall-300"]),
     ]
     for run_name, bench_id, meta_override, labels in tech_runs:
         log = lab / run_name / "run" / "first.log"
@@ -184,6 +188,11 @@ def main():
                                        "evidence": f"carts={lv['minecarts']} moving_at_sample={lv['minecarts_moving_at_sample']} (trains bunch; motion partially exercised)"}
             if label in craters:
                 row["crater"] = craters[label]
+            if label.startswith("pistons") and "validity" not in row and label in validity_by_label:
+                vc = validity_by_label[label]
+                active = vc.get("piston_transitions", 0) > 0 and vc.get("drive_executions", 0) > 0
+                row["validity"] = {"status": "valid" if active else "invalid-fixture",
+                                   "evidence": f"drive_executions={vc.get('drive_executions')} piston_transitions={vc.get('piston_transitions')} max_extended={vc.get('piston_max_extended')}/{vc.get('pistons')}"}
             results.append(row)
         payload = {
             **COMMON, **meta_override, "benchmark": bench_id, "decision": "no-patch-warranted",
@@ -207,7 +216,7 @@ def main():
             payload["limitations"].append("Explosion block/resistance/exposure paths already carry Paper+Moonrise caches upstream (ExplosionBlockCache, cached rays)")
         else:
             payload["limitations"] += [
-                "Liveness samples are deterministic and phase-locked to the (synchronized) observer clocks: identical counts across reruns. pistons_extended=0 at the sample instant in every run, so piston extension itself is unexercised/unverified by this fixture; piston-row CPU includes clocks and dust but piston motion is not isolated",
+                "In bench-tech-5 piston rows, extension read 0: that fixture generation placed branch repeaters with reversed diode FACING (vanilla FACING points toward the input block), so its piston rows are invalid-fixture and price clocks+dust only. Corrected wall with full validity (9600 transitions, 300/300 extended) is exported separately as pistons-wall-internal",
                 "Minecarts bunch into trains on the loops (42/174 moving at the sample instant at 180 carts; 6 carts lost deterministically), so rail numbers price collision-heavy train traffic, not free-running single carts",
                 "Lab and live SF both run redstone-implementation: VANILLA; measured dust cost is Mojang's DefaultRedstoneWireEvaluator, with Eigencraft/Alternate Current available only as behavior-changing operator config",
             ]
@@ -240,7 +249,7 @@ def main():
         if not log_file.exists():
             return None
         text = log_file.read_text(errors="replace")
-        stats, _, _ = parse_stats(text)
+        stats, _, _, _ = parse_stats(text)
         threads = {}
         for m in re.finditer(r"TECHBENCH_THREAD label=(\S+) thread=(.+?) cpu_ms=(\d+) ticks=(\d+)", text):
             threads.setdefault(m.group(1), {})[m.group(2)] = int(m.group(3))
@@ -334,6 +343,7 @@ def main():
             "fixture": "dev/compat/external_bench.py EXT_SCENARIO=clocks: 100 RCON-built observer-pair clocks with dust lines and lamps; gametime tick-rate series shared instrument",
             "source": "lab ext-clocks-*/result.json (parsed)",
             "results": [{"software": k, **slim_clocks(v)} for k, v in clocks_ext.items()],
+            "validity": {"status": "inconclusive", "evidence": "these runs predate the clone+fill lamp probe (execute-if feedback is invisible over Bukkit RCON); lamp activity was not recorded. Superseded by redstone-clocks-saturation-external, whose 100-clock rows carry valid lamp evidence on all four jars"},
             "limitations": ["100 clocks does not saturate any tested server at this scale; internal 300-clock bench differentiates further",
                             "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark"],
         })
@@ -380,8 +390,48 @@ def main():
             "limitations": ["Explosions are randomized; single-run set identity is never expected even on the same jar"],
         })
 
+    # External clock saturation series (100..3200, stop below 15 TPS avg)
+    sat_file = lab / "saturation-1" / "saturation.json"
+    if sat_file.exists():
+        sat = json.loads(sat_file.read_text())
+        rows = []
+        for rec in sat:
+            res = rec.get("result") or {}
+            rows.append({
+                "software": rec["label"].rsplit("-", 2)[0], "software_jar": rec.get("jar"),
+                "layout": rec.get("layout"), "clocks": rec.get("clocks"),
+                "status": rec.get("status"), "avg_tps_window": rec.get("avg_tps_window"),
+                "gametime_ticks_per_sec_min": res.get("gametime_ticks_per_sec_min"),
+                "process_cpu_cores_avg": res.get("process_cpu_cores_avg"),
+                "server_reported_avg_tick_ms_max": res.get("tick_query_ms_max"),
+                "tick_instrument": res.get("tick_instrument"),
+                "allocation_rate": None,
+                "validity": res.get("validity"),
+            })
+        sustained = {}
+        for row in rows:
+            key = f"{row['software']}-{row['layout']}"
+            if row["status"] == "valid" and (row["avg_tps_window"] or 0) >= 19.0:
+                sustained[key] = max(sustained.get(key, 0), row["clocks"])
+        write(out_dir, "redstone-clocks-saturation-external", {
+            **COMMON, "benchmark": "redstone-clocks-saturation-external", "decision": "no-patch-warranted",
+            "fixture": "dev/compat/saturation_series.py over external_bench EXT_SCENARIO=clocks: observer-pair clocks at 100/200/400/800/1600/3200, concentrated (one area) vs distributed (4 clusters 600 blocks apart); 2 CPUs (-XX:ActiveProcessorCount=2, -Xmx2G), flat world, forceloaded, 20 s gametime window. Series stops after first run below 15 TPS window average or first failed run; skipped higher counts are untested, not zero",
+            "source": "lab saturation-1/saturation.json (parsed; per-run result.json kept in lab)",
+            "results": rows, "max_clocks_sustained_avg_tps_ge_19": sustained,
+            "validity": {"status": "valid", "evidence": "per-run clone+fill lamp probes in results[].validity; rows with invalid-fixture status are not chartable"},
+            "parity_status": "not-applicable (throughput only; lamp activity only proves clocks ran)",
+            "limitations": [
+                "Window-average TPS includes the post-build settle; gametime series minima are jittery - compare window averages and elapsed ticks",
+                "Regionized jars report no vanilla tick-query MSPT (null by design); Paper-family mspt fallback is a 5 s average, not per-tick execution",
+                "Build issues ~7 RCON commands per clock, so failure at high counts can be build-phase overload; such rows are status=failed, never converted into TPS values",
+                "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark",
+            ],
+        })
+    else:
+        print("skip saturation: saturation.json missing")
+
     # Iron golem production cycles
-    golem_log = next((lab / d / "run" / "first.log" for d in ("bench-golem-2", "bench-golem-1") if (lab / d / "run" / "first.log").exists()), lab / "bench-golem-1" / "run" / "first.log")
+    golem_log = next((lab / d / "run" / "first.log" for d in ("bench-golem-3", "bench-golem-2", "bench-golem-1") if (lab / d / "run" / "first.log").exists()), lab / "bench-golem-1" / "run" / "first.log")
     if golem_log.exists():
         text = golem_log.read_text(errors="replace")
         series = [{"label": m.group(1), "villagers": int(m.group(2)), "golems_in_world": int(m.group(3))}
@@ -391,7 +441,7 @@ def main():
                   "panicking": int(m.group(6)), "wants_golem": int(m.group(7))}
                  for m in re.finditer(r"VILLAGERBENCH_GATES label=(\S+) now=\d+ with_home=(\d+) slept_recent=(\d+) never_slept=(\d+) min_slept_age=-?\d+ golem_detected_recently=(\d+) panicking=(\d+) wants_golem=(\d+)", text)]
         paper_series = []
-        paper_log = lab / "bench-golem-paper" / "run" / "first.log"
+        paper_log = next((lab / d / "run" / "first.log" for d in ("bench-golem-paper2", "bench-golem-paper") if (lab / d / "run" / "first.log").exists()), lab / "bench-golem-paper" / "run" / "first.log")
         if paper_log.exists():
             ptext = paper_log.read_text(errors="replace")
             paper_series = [{"label": m.group(1), "golems_in_world": int(m.group(3))}
@@ -400,8 +450,8 @@ def main():
             write(out_dir, "iron-golem-production", {
                 **COMMON, "commit": "364f36212a", "benchmark": "iron-golem-production",
                 "decision": "no-patch-warranted",
-                "fixture": "VillagerBench golem scenario: 20 penned villagers, 20 beds, LOS-toggled zombie (15 s stone/glass ring) at frozen night; inspect every 60 s for 6 cycles",
-                "source": "lab bench-golem-2 (gates-instrumented) or bench-golem-1 run logs + bench-golem-paper control (parsed)",
+                "fixture": "VillagerBench golem scenario v2: 20 penned villagers, 20 beds, LOS zombie; time cycled 40 s night 14000 (sleep) / 40 s day 1000 (wake+panic), 4 cycles. Frozen night (v1) produced 0 golems on Sugarcane AND Paper with identical gates - invalid fixture, superseded",
+                "source": "lab bench-golem-3 (cycled, gates-instrumented) + bench-golem-paper2 same-fixture positive control (parsed)",
                 "results": series, "gates": gates, "paper_positive_control": paper_series,
                 "validity": {"status": ("valid" if any(r["golems_in_world"] > 0 for r in series)
                                         else "invalid-fixture" if gates and all(g["slept_recent"] == 0 and g["with_home"] == 0 for g in gates)

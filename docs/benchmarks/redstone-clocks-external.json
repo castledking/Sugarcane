@@ -35,6 +35,15 @@
       "gametime_ticks_elapsed_in_window": 402
     },
     {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "clocks": 100,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": null,
+      "gametime_ticks_per_sec_median": 19.95,
+      "gametime_ticks_elapsed_in_window": 404
+    },
+    {
       "software": "sugarcane",
       "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
       "clocks": 100,
@@ -44,6 +53,10 @@
       "gametime_ticks_elapsed_in_window": 407
     }
   ],
+  "validity": {
+    "status": "inconclusive",
+    "evidence": "these runs predate the clone+fill lamp probe (execute-if feedback is invisible over Bukkit RCON); lamp activity was not recorded. Superseded by redstone-clocks-saturation-external, whose 100-clock rows carry valid lamp evidence on all four jars"
+  },
   "limitations": [
     "100 clocks does not saturate any tested server at this scale; internal 300-clock bench differentiates further",
     "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark"

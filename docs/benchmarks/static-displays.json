@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "static-displays",
+  "validity": {
+    "status": "valid",
+    "evidence": "entity counts and tracker deltas verified in audit"
+  },
+  "parity_status": "not-applicable",
   "decision": "no-patch-warranted",
   "fixture": "DisplayBench: static ItemDisplay grid, Interaction hitbox on every second display, one region; region-thread CPU via ThreadMXBean",
   "source": "docs/performance-audit.md 'Measured: static display entities' (transcribed)",

@@ -347,14 +347,16 @@ public final class TechBench extends JavaPlugin {
                 for (int r = 0; r < rows; r++) {
                     int oz = baseZ + r * 6 - rows * 3;
                     int ox = baseX - 40;
-                    // Trunk dust line one block north of the repeaters: a repeater
-                    // facing south reads input from behind (north), so the trunk
-                    // must run behind the branch repeaters, not through them.
+                    // Trunk dust line one block north of the repeaters: diode
+                    // FACING=NORTH reads input from the north block, so the trunk
+                    // must run on the input side of the branch repeaters.
                     for (int dx = -14; dx <= 20; dx++) {
                         set(new Location(world, ox + dx, y - 1, oz), Material.STONE);
                         set(new Location(world, ox + dx, y - 1, oz - 1), Material.STONE);
                     }
-                    for (int dx = -10; dx <= 19; dx++) set(new Location(world, ox + dx, y, oz - 1), Material.REDSTONE_WIRE);
+                    // Physics placement: wire placed without it keeps default
+                    // NONE connection shapes and emits 0 to the repeaters.
+                    for (int dx = -10; dx <= 19; dx++) setP(new Location(world, ox + dx, y, oz - 1), Material.REDSTONE_WIRE);
                     // Plugin-driven 10-tick 50% duty drive (observer pulses are too
                     // short for piston block events; this exercises real motion).
                     // Mid-line so dust signal (15-block decay) reaches every piston.
@@ -377,17 +379,29 @@ public final class TechBench extends JavaPlugin {
                         piston.setBlockData(dir, false);
                         set(pistonAt.clone().add(0, 1, 0), Material.STONE);
                     }
-                    // Branch into each piston through a repeater: repeater input
-                    // reads wire power regardless of wire connection shapes (mass
-                    // same-tick wire placement leaves stale shapes), and its strong
-                    // output drives the piston directly.
+                    // Branch into each piston through a repeater. Vanilla diode
+                    // FACING points toward the INPUT block (DiodeBlock reads
+                    // pos.relative(FACING)), so NORTH reads the trunk wire at
+                    // oz-1 and outputs south into the piston at oz+1. (SOUTH
+                    // here silently reversed every branch: valid fixture bug.)
                     for (int pIdx = 0; pIdx < 10; pIdx++) {
                         Block branch = setP(new Location(world, ox + pIdx * 2, y, oz), Material.REPEATER);
                         org.bukkit.block.data.type.Repeater rep =
                             (org.bukkit.block.data.type.Repeater) branch.getBlockData();
-                        rep.setFacing(org.bukkit.block.BlockFace.SOUTH);
+                        rep.setFacing(org.bukkit.block.BlockFace.NORTH);
                         rep.setDelay(1);
                         branch.setBlockData(rep, true);
+                    }
+                    // Trunk wire was placed before the repeaters existed, so its
+                    // south connection shape is stale NONE and it emits 0 into
+                    // each repeater despite POWER=15. Set it explicitly.
+                    for (int pIdx = 0; pIdx < 10; pIdx++) {
+                        Block w = world.getBlockAt(ox + pIdx * 2, y, oz - 1);
+                        if (w.getBlockData() instanceof org.bukkit.block.data.type.RedstoneWire rw) {
+                            rw.setFace(org.bukkit.block.BlockFace.SOUTH,
+                                org.bukkit.block.data.type.RedstoneWire.Connection.SIDE);
+                            w.setBlockData(rw, true);
+                        }
                     }
                     for (int pIdx = 0; pIdx < 10; pIdx++) {
                         Block p = world.getBlockAt(ox + pIdx * 2, y, oz + 1);

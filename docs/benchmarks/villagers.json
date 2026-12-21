@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "villagers",
+  "validity": {
+    "status": "valid",
+    "evidence": "brain/POI activity present in sampler attribution"
+  },
+  "parity_status": "partial: golem production tracked in iron-golem-production",
   "decision": "no-patch-warranted",
   "fixture": "VillagerBench: librarians in one region, trading-hall pits vs open roam, frozen work-time daylight",
   "source": "docs/performance-audit.md 'Measured: villagers' (transcribed)",

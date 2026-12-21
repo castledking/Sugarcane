@@ -13,40 +13,163 @@
   },
   "benchmark": "iron-golem-production",
   "decision": "no-patch-warranted",
-  "fixture": "VillagerBench golem scenario: 20 penned villagers, 20 beds, LOS-toggled zombie (15 s stone/glass ring) at frozen night; inspect every 60 s for 6 cycles",
-  "source": "lab bench-golem-1/run/first.log VILLAGERBENCH_INSPECT lines (parsed)",
+  "fixture": "VillagerBench golem scenario v2: 20 penned villagers, 20 beds, LOS zombie; time cycled 40 s night 14000 (sleep) / 40 s day 1000 (wake+panic), 4 cycles. Frozen night (v1) produced 0 golems on Sugarcane AND Paper with identical gates - invalid fixture, superseded",
+  "source": "lab bench-golem-3 (cycled, gates-instrumented) + bench-golem-paper2 same-fixture positive control (parsed)",
   "results": [
     {
-      "label": "golem-cycle-0",
+      "label": "golem-night-0",
       "villagers": 20,
       "golems_in_world": 0
     },
     {
-      "label": "golem-cycle-1",
+      "label": "golem-day-0",
       "villagers": 20,
-      "golems_in_world": 0
+      "golems_in_world": 2
     },
     {
-      "label": "golem-cycle-2",
+      "label": "golem-night-1",
       "villagers": 20,
-      "golems_in_world": 0
+      "golems_in_world": 2
     },
     {
-      "label": "golem-cycle-3",
+      "label": "golem-day-1",
       "villagers": 20,
-      "golems_in_world": 0
+      "golems_in_world": 2
     },
     {
-      "label": "golem-cycle-4",
+      "label": "golem-night-2",
       "villagers": 20,
-      "golems_in_world": 0
+      "golems_in_world": 2
     },
     {
-      "label": "golem-cycle-5",
+      "label": "golem-day-2",
       "villagers": 20,
-      "golems_in_world": 0
+      "golems_in_world": 2
+    },
+    {
+      "label": "golem-night-3",
+      "villagers": 20,
+      "golems_in_world": 2
+    },
+    {
+      "label": "golem-day-3",
+      "villagers": 20,
+      "golems_in_world": 2
     }
   ],
+  "gates": [
+    {
+      "label": "golem-night-0",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 0,
+      "panicking": 0,
+      "wants_golem": 19
+    },
+    {
+      "label": "golem-day-0",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-night-1",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-day-1",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-night-2",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-day-2",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-night-3",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    },
+    {
+      "label": "golem-day-3",
+      "with_home": 19,
+      "slept_recent": 19,
+      "never_slept": 1,
+      "golem_detected_recently": 20,
+      "panicking": 0,
+      "wants_golem": 0
+    }
+  ],
+  "paper_positive_control": [
+    {
+      "label": "golem-night-0",
+      "golems_in_world": 0
+    },
+    {
+      "label": "golem-day-0",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-night-1",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-day-1",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-night-2",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-day-2",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-night-3",
+      "golems_in_world": 1
+    },
+    {
+      "label": "golem-day-3",
+      "golems_in_world": 1
+    }
+  ],
+  "validity": {
+    "status": "valid",
+    "evidence": "gates rows mirror Villager.wantsToSpawnGolem (slept<24000t, no golem-detected) + HOME bed ownership + panicking; paper_positive_control must spawn for fixture validity"
+  },
+  "parity_status": "compare golems_in_world series against paper_positive_control",
   "limitations": [
     "Fixture drives sleep/panic with a plugin-toggled LOS ring, not a natural water-bob farm",
     "Production RATE parity vs vanilla (golems/hour over long windows) not measured"

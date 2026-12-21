@@ -93,6 +93,11 @@
     "Vanilla redstone update order, rail timing, piston order: not yet externally verified",
     "Explosion block/resistance/exposure paths already carry Paper+Moonrise caches upstream (ExplosionBlockCache, cached rays)"
   ],
+  "parity_status": "partial: liveness/crater counts only; update-order and timing parity untested",
+  "validity": {
+    "status": "valid",
+    "evidence": "craters counted per scenario"
+  },
   "parity": [
     "Crater air counts recorded per scenario in results[].crater"
   ]

@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "hoppers",
+  "validity": {
+    "status": "valid",
+    "evidence": "chain throughput equals vanilla cadence in every listener mode"
+  },
+  "parity_status": "passed-tested-scenarios",
   "decision": "no-patch-warranted",
   "fixture": "HopperBench: 1000-hopper scenarios in one region, ~266 tick windows, three listener modes (none/read/ignore)",
   "source": "docs/performance-audit.md 'Measured: hoppers' (transcribed)",

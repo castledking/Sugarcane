@@ -43,7 +43,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 0,
         "dust_powered_at_sample": 0,
-        "dust": 0
+        "dust": 0,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "valid",
+        "evidence": "carts=60 moving_at_sample=0 (trains bunch; motion partially exercised)"
       }
     },
     {
@@ -63,7 +69,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 0,
         "dust_powered_at_sample": 0,
-        "dust": 0
+        "dust": 0,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "valid",
+        "evidence": "carts=174 moving_at_sample=42 (trains bunch; motion partially exercised)"
       }
     },
     {
@@ -83,7 +95,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 0,
         "dust_powered_at_sample": 0,
-        "dust": 1000
+        "dust": 1000,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "valid",
+        "evidence": "lamps_lit=90/100 dust_powered_sample=0"
       }
     },
     {
@@ -103,7 +121,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 0,
         "dust_powered_at_sample": 0,
-        "dust": 3000
+        "dust": 3000,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "valid",
+        "evidence": "lamps_lit=153/300 dust_powered_sample=0"
       }
     },
     {
@@ -123,7 +147,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 100,
         "dust_powered_at_sample": 180,
-        "dust": 400
+        "dust": 400,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "invalid-fixture",
+        "evidence": "drive_executions=None piston_transitions=None max_extended=None"
       }
     },
     {
@@ -143,7 +173,13 @@
         "pistons_extended_at_sample": 0,
         "pistons": 300,
         "dust_powered_at_sample": 432,
-        "dust": 1200
+        "dust": 1200,
+        "repeaters_powered_at_sample": null,
+        "repeaters": null
+      },
+      "validity": {
+        "status": "invalid-fixture",
+        "evidence": "drive_executions=None piston_transitions=None max_extended=None"
       }
     }
   ],
@@ -151,8 +187,13 @@
     "Single region, one wire player, lab geometry",
     "Liveness counts are single-instant samples, not cycle-accurate parity",
     "Vanilla redstone update order, rail timing, piston order: not yet externally verified",
-    "Liveness samples are deterministic and phase-locked to the (synchronized) observer clocks: identical counts across reruns. pistons_extended=0 at the sample instant in every run, so piston extension itself is unexercised/unverified by this fixture; piston-row CPU includes clocks and dust but piston motion is not isolated",
+    "In bench-tech-5 piston rows, extension read 0: that fixture generation placed branch repeaters with reversed diode FACING (vanilla FACING points toward the input block), so its piston rows are invalid-fixture and price clocks+dust only. Corrected wall with full validity (9600 transitions, 300/300 extended) is exported separately as pistons-wall-internal",
     "Minecarts bunch into trains on the loops (42/174 moving at the sample instant at 180 carts; 6 carts lost deterministically), so rail numbers price collision-heavy train traffic, not free-running single carts",
     "Lab and live SF both run redstone-implementation: VANILLA; measured dust cost is Mojang's DefaultRedstoneWireEvaluator, with Eigencraft/Alternate Current available only as behavior-changing operator config"
-  ]
+  ],
+  "validity": {
+    "status": "inconclusive",
+    "evidence": "per-scenario validity in results[].validity"
+  },
+  "parity_status": "partial: liveness/crater counts only; update-order and timing parity untested"
 }

@@ -41,6 +41,18 @@
       "platform_stone_total": 17787
     },
     {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "tnt": 49,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": null,
+      "gametime_ticks_per_sec_min": 19.1,
+      "gametime_ticks_per_sec_median": 19.82,
+      "gametime_ticks_elapsed_in_window": 410,
+      "platform_stone_destroyed": 441,
+      "platform_stone_total": 17787
+    },
+    {
       "software": "sugarcane",
       "software_jar": "server.jar",
       "tnt": 49,
@@ -53,8 +65,13 @@
       "platform_stone_total": 17787
     }
   ],
+  "validity": {
+    "status": "valid",
+    "evidence": "platform build verified pre-ignition; destroyed counts sane (441/17787) on every jar"
+  },
+  "parity_status": "passed-tested-scenarios",
   "parity": [
-    "Platform stone destroyed identical where measured (441/17787 both)"
+    "Platform stone destroyed identical where measured (441/17787 on vanilla, paper, canvas, sugarcane)"
   ],
   "limitations": [
     "Ignitions issued sequentially over RCON, so explosions may spread across a few ticks - equivalent-workload comparison, not a single-tick spike measurement (see internal bench for spikes)",

@@ -24,6 +24,16 @@ def run(root, phase, jars, delay, players):
     cpus = os.environ.get("TECH_CPUS", "2")
     java = ["-Xmx2G" if s.startswith("-Xmx") else f"-XX:ActiveProcessorCount={cpus}" if "ActiveProcessorCount" in s
             else s for s in java]
+    if os.environ.get("TECH_SIM"):
+        # Wide fixtures (piston wall spans ~180 blocks) need every row in
+        # ticking range; lab default simulation-distance=3 leaves outer
+        # rows loaded but never block-ticked, silently undercounting work.
+        props_path = Path(root) / "server.properties"
+        props = props_path.read_text()
+        import re as _re2
+        props = _re2.sub(r"simulation-distance=\d+", f"simulation-distance={os.environ['TECH_SIM']}", props)
+        props = _re2.sub(r"view-distance=\d+", f"view-distance={os.environ['TECH_SIM']}", props)
+        props_path.write_text(props)
     if os.environ.get("TECH_THREADS"):
         cfg = Path(root) / "config/paper-global.yml"
         if cfg.exists():

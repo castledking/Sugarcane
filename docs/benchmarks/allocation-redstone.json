@@ -12,6 +12,11 @@
     "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
   },
   "benchmark": "allocation-redstone",
+  "validity": {
+    "status": "valid",
+    "evidence": "JFR sites reproduced; deterministic liveness identical pre/post patch"
+  },
+  "parity_status": "passed-tested-scenarios",
   "decision": "patch-landed",
   "fixture": "TechBench clocks/pistons windows; JFR jdk.ObjectAllocationSample at 20000/s filtered to redstone stacks (41906 of 62959 samples); ThreadMXBean alloc/CPU per tick",
   "source": "lab bench-alloc-4 (JFR, pre-patch), bench-alloc-5/6 + bench-tech-5 (patched remeasure); docs/performance-audit.md 'Measured: allocation audit'",

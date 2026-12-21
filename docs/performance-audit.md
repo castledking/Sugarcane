@@ -68,7 +68,7 @@ before any port.
 | Allocation reduction | Spot fixes only (0015); no systematic pass. Deferred candidates: `ComposterBlock.getContainer` fresh pseudo-container per hopper attempt (~420 B/attempt, hopper audit); compat event dispatch scoped frame +112 B per legacy listener call (compat audit) — revisit both in the systematic allocation pass, not as one-off patches |
 | Event listener fast paths | Paper-inherited; Sugarcane compat dispatch measured at +~270 ns and +112 B per legacy listener call (native plugins pay one map lookup); see "Measured: compatibility layer" below |
 | Async compression | Not audited yet |
-| Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Rails/redstone **measured 2026-12-20: no patch warranted** — 180 carts on powered loops within baseline noise; 100 observer clocks + dust cost +5.4–8.4 ms CPU/tick in Mojang's vanilla evaluator (lab and SF both `redstone-implementation: VANILLA`; cheaper evaluators are behavior-changing operator config); piston extension unexercised by the fixture (phase-locked sampling); see "Measured: rails, redstone, pistons" below. Block-entity specialization, palettes, visibility API not audited yet |
+| Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Rails/redstone **measured 2026-12-20: no patch warranted** — 180 carts on powered loops within baseline noise; 100 observer clocks + dust cost +5.4–8.4 ms CPU/tick in Mojang's vanilla evaluator (lab and SF both `redstone-implementation: VANILLA`; cheaper evaluators are behavior-changing operator config); piston extension initially unexercised (fixture's reversed diode FACING), corrected and priced 2026-12-21 at ~0.86 ms/tick for 300 cycling pistons; see "Measured: rails, redstone, pistons" below. Block-entity specialization, palettes, visibility API not audited yet |
 | Vanilla Preservation Audit (25 items) | Not started (0/25); checklist in research doc 1 |
 | Diagnostics ("Sugarcane Insights" concept) | Missing; spark is the current answer |
 
@@ -249,6 +249,16 @@ Roam-zombie at 500 measured 12.10 ms — indistinguishable from plain
 roam; no iron golems were produced in any window (no sleeping/gossip
 cycle in 17 s of frozen daytime, so golem summoning is unexercised by
 this fixture), and lobotomized counts were 0 (feature disabled).
+Golem production got its own validity-gated fixture (2026-12-21):
+frozen night reproduced 0 golems on Sugarcane **and** on a Paper
+26.4.1-81 positive control with identical summon-gate counters
+(19/20 HOME, slept_recent, wants_golem; panicking=0) — an invalid
+fixture, not a fork defect. Cycling 40 s night (sleep) with 40 s day
+(wake/panic) made both servers produce: Sugarcane 2 golems in the
+first day phase, Paper 1 over the cycles, with
+`GOLEM_DETECTED_RECENTLY` latching afterward. Golem *production
+parity* is therefore confirmed qualitatively (summon cadence is
+stochastic; rates were not priced).
 
 Findings:
 
@@ -435,13 +445,23 @@ Findings:
   contract). Cheaper evaluators (Eigencraft, Alternate Current)
   already ship as behavior-changing operator config; Sugarcane's
   default stays vanilla.
-- **Pistons:** the fixture's liveness sampling is deterministic and
-  phase-locked to the synchronized observer clocks (identical
-  counts across three reruns), and `pistons_extended` read 0 at the
-  sample instant every time while dust demonstrably cycled. Piston
-  extension is therefore **unexercised/unverified** here; the piston
-  rows' CPU covers clocks and dust but does not isolate piston
-  motion. No cost anomaly is visible either way.
+- **Pistons:** initially **unexercised/unverified** — the phase-locked
+  sampling read 0 extensions while dust cycled. Validity
+  instrumentation (2026-12-21) found the real cause in the fixture,
+  not the sampler: branch repeaters were placed with Bukkit facing
+  SOUTH, but vanilla diode `FACING` points *toward the input block*
+  (`DiodeBlock.getInputSignal` reads `pos.relative(FACING)`), so
+  every branch read from the piston side and output back into the
+  trunk. With facing NORTH, physics-placed trunk wire, explicit wire
+  south-face connections, and `simulation-distance=8` for this wide
+  fixture (lab default 3 left outer rows loaded but never
+  block-ticked), the wall is fully valid: **9,600 extension
+  transitions, 300/300 pistons extending** over the window. Priced
+  in that run: pistons-wall-300 region CPU 2,968 µs/tick vs 2,111
+  baseline (same boot, sim-8), i.e. **~0.86 ms/tick for 300 sticky
+  pistons cycling at 50% duty**, ~1,949 KB/tick allocation gross.
+  No anomaly; the 2026-12-20 piston table rows above remain valid
+  only as clock+dust pricing.
 
 **Decision: no rails/redstone/piston patch.** Revisit rails only if
 a live profile shows `RailState`/minecart frames prominent at
@@ -547,6 +567,50 @@ listed as open, not passed.
 designed on every axis measured; any "adaptive scheduling" proposal
 now has these baselines to beat.
 
+## Measured: external clock saturation series (2026-12-21)
+
+`dev/compat/saturation_series.py` over the RCON-only external
+harness: observer-pair clocks with 10-dust lines and lamps at
+100/200/400/800/1600/3200, concentrated (one forceloaded area) vs
+distributed (4 clusters 600 blocks apart), against Mojang vanilla
+26.4.1, Paper 26.4.1-81, Canvas 26.4.1-1066 and Sugarcane (patch
+0025 jar), all at `-Xmx2G -XX:ActiveProcessorCount=2` on a flat
+world. Activity per run is proven by clone+fill lamp probes
+(`execute if` feedback is invisible over Bukkit-family RCON —
+verified interactively; the probe clones sampled lamps to a scratch
+row and counts lit copies). Series stop rule (<15 TPS window
+average) never triggered.
+
+**Result: 48/48 valid, nothing saturates.** Every jar at every
+count in both layouts sustained 19.95–20.04 TPS window average.
+The honest reading is a floor, not a ranking: at least 3,200 of
+these external clocks are sustainable on 2 CPUs on all four
+servers, and this workload geometry cannot separate them by TPS.
+Process CPU (cores averaged over the window) at 3,200 clocks:
+concentrated — vanilla 0.29, Sugarcane 0.335, Canvas 0.458, Paper
+0.504; distributed — vanilla 0.287, Sugarcane 0.391, Paper 0.392,
+Canvas 0.417. Single runs per cell, so treat sub-0.1-core deltas as
+noise; no optimization decision is taken from them. The internal
+300-clock bench remains the differentiating redstone instrument
+(denser wiring in one region); the external series exists for
+same-version cross-jar comparability, and future saturation work
+needs a heavier per-clock load (or counts beyond 3,200, where RCON
+build time dominates) to find any jar's knee.
+
+Server-reported tick time: vanilla `tick query` max 10.2–15.3 ms
+and Paper `mspt` max 4.1–16.6 ms across the matrix; regionized
+jars report null by design (gametime series is the shared
+instrument; no MSPT is invented for them). `allocation_rate` stays
+null externally. Leaf, Folia, Purpur, ShreddedPaper, UniverseSpigot
+and FlameMC have no same-version (26.4.1) build measured here and
+render as awaiting benchmark.
+
+**Decision: no patch.** Sugarcane is not the CPU outlier in either
+layout; Canvas concentrated CPU runs hotter than Sugarcane's at
+equal counts, consistent with patch 0025's allocation reduction,
+but the effect size here is within single-run noise and is claimed
+only from the internal before/after measurement, not this series.
+
 ## Benchmark data exports
 
 `dev/compat/export_benchmarks.py` writes the measured results above
@@ -563,7 +627,7 @@ TNT row; everything else renders as "awaiting benchmark".
 4. ~~Compat-layer and event dispatch overhead measurement~~ — measured; no patch warranted (above).
 5. ~~TNT/explosions, external vanilla-comparable harness, rails and redstone~~ — measured; no patches warranted (above). Standardized JSON exported under `docs/benchmarks/`.
 6. ~~Systematic allocation pass (redstone first)~~ — patch 0025 landed with −68% measured (above); remaining queue-entry allocation deferred with profile evidence. ~~Region scheduling audit~~ — measured; no patch warranted (above).
-7. Regression coverage still open: piston motion pricing with the repeater-fed wall, iron golem production across full sleep/panic cycles, TNT duplication/cannon behavior, explosion coordinate-set comparison, and external harness categories (hoppers, rails, farms) plus same-version competitor rows as builds become available.
+7. ~~Validity-gate pass~~ — piston wall (300/300 extending, priced ~0.86 ms/tick), golem production (Paper positive control + night/day cycling; both produce), coordinate-set crater equality across Vanilla/Paper/Canvas/Sugarcane, and the external clock saturation series (below). Still open: TNT duplication/cannon behavior, golem *rate* measurement, external harness categories (hoppers, rails, farms), mixed heavy/light regions, chunk-generation contention under load, split/merge transients, and same-version competitor rows (Leaf/Folia/Purpur have no 26.4.1 builds — recorded as awaiting, never estimated).
 
 Every step updates this file with measured numbers or an explicit
 "no patch warranted" finding.
