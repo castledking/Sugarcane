@@ -13,16 +13,34 @@ LAB = Path(boot.__file__).resolve().parent
 
 def run(root, phase, jars, delay, players):
     flags = ["-Dlab.techbench=true"]
+    if os.environ.get("TECH_JFR"):
+        flags.append("-XX:StartFlightRecording=settings=/test/alloc.jfc,maxsize=1g,"
+                     f"filename=/lab/{os.environ['TECH_JFR']},dumponexit=true")
+    players_file = os.environ.get("TECH_PLAYERS", "tech_players.py")
     if phase != "first":
         with patch.object(boot, "JAVA", [boot.JAVA[0], *flags, *boot.JAVA[1:]]):
             return boot.boot(root, phase, jars, delay, False)
     java = [boot.JAVA[0], *flags, *boot.JAVA[1:]]
     java = ["-Xmx2G" if s.startswith("-Xmx") else "-XX:ActiveProcessorCount=2" if "ActiveProcessorCount" in s
             else s for s in java]
+    jfc_bind = []
+    if os.environ.get("TECH_JFR"):
+        # Profile settings with unthrottled allocation sampling (300/s default
+        # is far too sparse for a ~400 MB/s allocation workload).
+        import shutil
+        java_home = Path(shutil.which(boot.JAVA[0]) or os.environ["JAVA_HOME"]).resolve().parent.parent \
+            if not str(boot.JAVA[0]).startswith("/") else Path(boot.JAVA[0]).resolve().parent.parent
+        jfc = (java_home / "lib/jfr/profile.jfc").read_text().replace(
+            '<setting name="throttle" control="allocation-profiling">300/s</setting>',
+            '<setting name="throttle" control="allocation-profiling">20000/s</setting>')
+        jfc_path = root.parent / "alloc.jfc"
+        jfc_path.write_text(jfc)
+        jfc_bind = ["--ro-bind", jfc_path, "/test/alloc.jfc"]
     cmd = boot.BOX[:-1] + ["--hostname", "localhost", boot.BOX[-1], root, "/lab", "--chdir", "/lab",
+                           *jfc_bind,
                            "--ro-bind", LAB / "stock_players.py", "/test/stock_players.py",
                            "--ro-bind", LAB.parent / "region-tests/client.py", "/test/client.py",
-                           "--ro-bind", HERE / "tech_players.py", "/test/players.py",
+                           "--ro-bind", HERE / players_file, "/test/players.py",
                            "python3", "-Bu", "/test/players.py", phase] + java
     log_file = root.parent / (phase + ".log")
     with log_file.open("xb") as stream:
