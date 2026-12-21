@@ -30,3 +30,22 @@ Region CPU per tick is **not** wall-clock MSPT: it is the summed CPU
 time of region-scheduler threads divided by ticks in the window, and
 must not be charted on the same axis as MSPT figures from other tools
 without labelling.
+
+## Validity (required on current exports)
+
+- `validity.status` — one of `valid`, `invalid-fixture`,
+  `inconclusive`, `untested`. A benchmark's numbers may only be
+  charted when its status is `valid`; anything else must render the
+  status instead of a value.
+- `validity.evidence` — the observed proof that the intended
+  mechanic actually ran (item conservation counts, lamp transition
+  probes, piston extension transitions, villager gate counters,
+  crater sanity bounds, positive controls).
+- Per-scenario rows may carry their own `validity` when a file mixes
+  scenarios of differing validity.
+- `parity_status` is separate from validity: a fixture can be valid
+  (the mechanic ran) while vanilla parity for it is partial or
+  untested. Unavailable metrics stay `null` (for example,
+  `allocation_rate` on external runs; server-reported tick time on
+  regionized servers) — never substitute tick period for execution
+  duration or invent MSPT for regionized implementations.

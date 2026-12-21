@@ -62,7 +62,8 @@ class Nbt:
                 t = self.u8()
                 if t == 0:
                     return out
-                out[self.name()] = self.payload(t)
+                key = self.name()  # must read name before payload (RHS evaluates first)
+                out[key] = self.payload(t)
         if tag == 11:
             n = self.i32(); v = list(struct.unpack_from(f">{n}i", self.d, self.p)); self.p += 4 * n; return v
         if tag == 12:
@@ -99,7 +100,8 @@ def chunk_blocks(region_file, cx, cz):
         states = section.get("block_states")
         if not states:
             continue
-        palette = [entry.get("Name", "minecraft:air") for entry in states.get("palette", [])]
+        palette = [entry if isinstance(entry, str) else entry.get("Name", "minecraft:air")
+                   for entry in states.get("palette", [])]
         packed = states.get("data") or []
         if len(palette) == 1:
             for i in range(4096):
@@ -123,6 +125,10 @@ def scan_box(world_dir, box, wanted):
     x0, y0, z0, x1, y1, z1 = box
     found = []
     region_dir = Path(world_dir) / "region"
+    if not region_dir.exists():
+        alt = Path(world_dir) / "dimensions/minecraft/overworld/region"
+        if alt.exists():
+            region_dir = alt
     for rcx in range(x0 // 512, x1 // 512 + 1):
         for rcz in range(z0 // 512, z1 // 512 + 1):
             region_file = region_dir / f"r.{rcx}.{rcz}.mca"

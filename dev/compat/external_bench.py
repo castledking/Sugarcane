@@ -105,30 +105,80 @@ def tick_ms(rcon):
     return float(avg.group(1))
 
 
-def build_clocks(rcon, count=100):
-    """Observer-pair clocks with 10-dust lines into lamps (mirrors TechBench)."""
+def clock_origin(i, count, layout):
+    if layout == "distributed":
+        per_cluster = max(1, count // 4)
+        cluster = min(3, i // per_cluster)
+        local = i - cluster * per_cluster
+        cx, cz = ((0, 0), (600, 0), (0, 600), (600, 600))[cluster]
+        return cx + (local % 10) * 16 - 80, cz + (local // 10) * 6 - 30
+    return (i % 20) * 16 - 160, (i // 20) * 6 - 30
+
+
+def build_clocks(rcon, count=100, layout="concentrated"):
+    """Observer-pair clocks with 10-dust lines into lamps (mirrors TechBench).
+    Returns lamp positions for activity probing."""
+    lamps = []
     for i in range(count):
-        ox = (i % 10) * 16 - 80
-        oz = (i // 10) * 6 - 30
+        ox, oz = clock_origin(i, count, layout)
         vcmd(rcon, f"fill {ox-12} 99 {oz} {ox+2} 99 {oz} stone")
         vcmd(rcon, f"setblock {ox} 100 {oz} observer[facing=east]")
         vcmd(rcon, f"setblock {ox+1} 100 {oz} observer[facing=west]")
         vcmd(rcon, f"fill {ox-10} 100 {oz} {ox-1} 100 {oz} redstone_wire")
         vcmd(rcon, f"setblock {ox-11} 100 {oz} redstone_lamp")
+        lamps.append((ox - 11, 100, oz))
     # Kick each pair with a block update in front of the east-facing observer
     for i in range(count):
-        ox = (i % 10) * 16 - 80
-        oz = (i // 10) * 6 - 30
+        ox, oz = clock_origin(i, count, layout)
         vcmd(rcon, f"setblock {ox+1} 100 {oz} air")
         vcmd(rcon, f"setblock {ox+1} 100 {oz} observer[facing=west]")
+    return lamps
 
 
-def sample_gametime(rcon, seconds=20):
+def probe_activity(rcon, workdir, lamps, sample=24):
+    """Count lit lamps among a sample; called twice to see transitions.
+    RCON bodies can be empty on Bukkit, so fall back to log feedback."""
+    picks = lamps[:: max(1, len(lamps) // sample)][:sample]
+    log_path = workdir / "server.log"
+    counts = []
+    for _ in range(2):
+        mark = log_path.stat().st_size if log_path.exists() else 0
+        passed = 0
+        answered = 0
+        for x, y, z in picks:
+            out = vcmd(rcon, f"execute if block {x} {y} {z} redstone_lamp[lit=true]")
+            if "passed" in out.lower() or "failed" in out.lower():
+                answered += 1
+                if "passed" in out.lower():
+                    passed += 1
+        if answered == 0 and log_path.exists():
+            time.sleep(1)
+            with log_path.open("rb") as fh:
+                fh.seek(mark)
+                tail = fh.read().decode(errors="replace").lower()
+            passed = tail.count("test passed")
+            answered = passed + tail.count("test failed")
+        counts.append({"lit": passed, "answered": answered, "sampled": len(picks)})
+        time.sleep(2)
+    return counts
+
+
+def proc_cpu_seconds(pid):
+    try:
+        parts = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()
+        ticks = int(parts[11]) + int(parts[12])  # utime + stime (fields 14/15 overall)
+        return ticks / 100.0
+    except Exception:
+        return None
+
+
+def sample_gametime(rcon, seconds=20, pid=None):
     def gametime():
         out = vcmd(rcon, "time query gametime")
         nums = re.findall(r"\d+", out)
         return int(nums[-1]) if nums else None
 
+    cpu0 = proc_cpu_seconds(pid) if pid else None
     start_gt, start_wall = gametime(), time.time()
     samples, series = [], []
     prev_gt, prev_wall = start_gt, start_wall
@@ -141,6 +191,9 @@ def sample_gametime(rcon, seconds=20):
             prev_gt, prev_wall = now_gt, now_wall
         time.sleep(0.5)
     end_gt = gametime()
+    wall = time.time() - start_wall
+    cpu1 = proc_cpu_seconds(pid) if pid else None
+    cpu_seconds = (cpu1 - cpu0) if (cpu0 is not None and cpu1 is not None) else None
     clean = [s for s in samples if s is not None]
     return {
         "tick_query_ms_samples": clean,
@@ -148,6 +201,10 @@ def sample_gametime(rcon, seconds=20):
         "gametime_ticks_per_sec_min": min(series) if series else None,
         "gametime_ticks_per_sec_series": series,
         "gametime_ticks_elapsed": (end_gt - start_gt) if (end_gt is not None and start_gt is not None) else None,
+        "wall_seconds": round(wall, 2),
+        "process_cpu_seconds_window": round(cpu_seconds, 2) if cpu_seconds is not None else None,
+        "process_cpu_cores_avg": round(cpu_seconds / wall, 3) if cpu_seconds is not None and wall > 0 else None,
+        "allocation_rate": None,
     }
 
 
@@ -182,20 +239,33 @@ def main():
         time.sleep(15)
         import os
         if os.environ.get("EXT_SCENARIO") == "clocks":
-            vcmd(rcon, "forceload add -96 -48 96 48")
+            layout = os.environ.get("EXT_LAYOUT", "concentrated")
+            count = int(os.environ.get("EXT_CLOCKS", "100"))
+            if layout == "distributed":
+                for fx, fz in ((0, 0), (600, 0), (0, 600), (600, 600)):
+                    vcmd(rcon, f"forceload add {fx-180} {fz-96} {fx+180} {fz+480}")
+            vcmd(rcon, "forceload add -192 -96 192 480")
             time.sleep(10)
             baseline = [tick_ms(rcon) for _ in range(5)]
-            count = int(os.environ.get("EXT_CLOCKS", "100"))
-            build_clocks(rcon, count)
+            lamps = build_clocks(rcon, count, layout)
             time.sleep(3)
+            sampled = sample_gametime(rcon, 20, pid=proc.pid)
+            activity = probe_activity(rcon, workdir, lamps)
+            lit_any = any(a["lit"] > 0 for a in activity)
+            answered_any = any(a["answered"] > 0 for a in activity)
             result = {
                 "schema": 1, "benchmark": "redstone-clocks-external", "label": label,
-                "software_jar": jar.name, "clocks": count,
+                "software_jar": jar.name, "clocks": count, "layout": layout,
                 "baseline_avg_tick_ms": [s for s in baseline if s is not None],
-                **sample_gametime(rcon, 20),
+                **sampled,
+                "activity_lamps": activity,
+                "validity": {
+                    "status": "valid" if (answered_any and lit_any) else "invalid-fixture",
+                    "evidence": f"lamp probes answered={answered_any} lit_any={lit_any} samples={activity}",
+                },
                 "tick_instrument": INSTRUMENT[0], "tick_query_raw_samples": TICK_RAW,
                 "build_raw": BUILD_RAW,
-                "method": "RCON-built observer-pair clocks with 10-dust lines and lamps; gametime tick-rate series is the shared instrument; server-reported tick time included where the version exposes it.",
+                "method": "RCON-built observer-pair clocks with 10-dust lines and lamps; gametime tick-rate series is the shared instrument; process CPU from /proc stat; allocation_rate stays null externally (no identical instrument).",
             }
             (workdir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps({k: result.get(k) for k in

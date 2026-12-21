@@ -330,6 +330,37 @@ public final class VillagerBench extends JavaPlugin {
         getLogger().info("VILLAGERBENCH_INSPECT label=" + label + " villagers=" + villagers.size()
             + " golems_in_world=" + golems + " lobotomized=" + lobotomized + "/" + checked
             + " sleeping=" + sleeping);
+        // Validity gates mirroring Villager.wantsToSpawnGolem/spawnGolemIfNeeded:
+        // slept < 24000 ticks ago, no GOLEM_DETECTED_RECENTLY, bed ownership via
+        // HOME memory, panic presence for VillagerPanicTrigger, and how many meet
+        // the full gate (>=3 agreeing within 10 blocks is the panic-path quorum).
+        if (!villagers.isEmpty()) {
+            long now = villagers.getFirst().getWorld().getFullTime();
+            int withHome = 0, sleptRecent = 0, neverSlept = 0, golemDetected = 0, panicking = 0, gateMet = 0;
+            long minSleptAge = Long.MAX_VALUE;
+            for (Villager villager : villagers) {
+                if (villager.getMemory(org.bukkit.entity.memory.MemoryKey.HOME) != null) withHome++;
+                Long slept = villager.getMemory(org.bukkit.entity.memory.MemoryKey.LAST_SLEPT);
+                boolean recent = false;
+                if (slept == null) {
+                    neverSlept++;
+                } else {
+                    long age = now - slept;
+                    minSleptAge = Math.min(minSleptAge, age);
+                    if (age < 24000L) { sleptRecent++; recent = true; }
+                }
+                boolean detected = Boolean.TRUE.equals(
+                    villager.getMemory(org.bukkit.entity.memory.MemoryKey.GOLEM_DETECTED_RECENTLY));
+                if (detected) golemDetected++;
+                if (Boolean.TRUE.equals(villager.getMemory(org.bukkit.entity.memory.MemoryKey.IS_PANICKING))) panicking++;
+                if (recent && !detected) gateMet++;
+            }
+            getLogger().info("VILLAGERBENCH_GATES label=" + label + " now=" + now
+                + " with_home=" + withHome + " slept_recent=" + sleptRecent
+                + " never_slept=" + neverSlept + " min_slept_age=" + (minSleptAge == Long.MAX_VALUE ? -1 : minSleptAge)
+                + " golem_detected_recently=" + golemDetected + " panicking=" + panicking
+                + " wants_golem=" + gateMet);
+        }
     }
 
     private void clear() {

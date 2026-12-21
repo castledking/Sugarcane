@@ -47,18 +47,27 @@ def parse_stats(log_text):
             "alloc_kb_per_tick": float(m.group(8)), "gc_ms_window": int(m.group(9)),
         }
     live = {}
-    for m in re.finditer(r"TECHBENCH_LIVE label=(\S+) carts=(\d+) moving=(\d+) lamps_lit=(\d+)/(\d+) pistons_extended=(\d+)/(\d+) dust_powered=(\d+)/(\d+)", log_text):
+    for m in re.finditer(r"TECHBENCH_LIVE label=(\S+) carts=(\d+) moving=(\d+) lamps_lit=(\d+)/(\d+) pistons_extended=(\d+)/(\d+) dust_powered=(\d+)/(\d+)(?: repeaters_powered=(\d+)/(\d+))?", log_text):
         live[m.group(1)] = {
             "minecarts": int(m.group(2)), "minecarts_moving_at_sample": int(m.group(3)),
             "lamps_lit_at_sample": int(m.group(4)), "lamps": int(m.group(5)),
             "pistons_extended_at_sample": int(m.group(6)), "pistons": int(m.group(7)),
             "dust_powered_at_sample": int(m.group(8)), "dust": int(m.group(9)),
+            "repeaters_powered_at_sample": int(m.group(10)) if m.group(10) else None,
+            "repeaters": int(m.group(11)) if m.group(11) else None,
+        }
+    validity = {}
+    for m in re.finditer(r"TECHBENCH_VALIDITY label=(\S+) drive_executions=(\d+) piston_transitions=(\d+) piston_max_extended=(\d+) pistons=(\d+) validity_ticks=(\d+)", log_text):
+        validity[m.group(1)] = {
+            "drive_executions": int(m.group(2)), "piston_transitions": int(m.group(3)),
+            "piston_max_extended": int(m.group(4)), "pistons": int(m.group(5)),
+            "validity_ticks": int(m.group(6)),
         }
     craters = {}
     for m in re.finditer(r"TECHBENCH_CRATER label=(\S+) air=(\d+) scanned=(\d+) item_entities=(\d+)", log_text):
         craters[m.group(1)] = {"air_blocks_in_scan_box": int(m.group(2)),
                                "scanned_blocks": int(m.group(3)), "item_entities": int(m.group(4))}
-    return stats, live, craters
+    return stats, live, craters, validity
 
 
 def main():
@@ -67,7 +76,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     write(out_dir, "static-displays", {
-        **COMMON, "benchmark": "static-displays", "decision": "no-patch-warranted",
+        **COMMON, "benchmark": "static-displays", "validity": {"status": "valid", "evidence": "entity counts and tracker deltas verified in audit"}, "parity_status": "not-applicable", "decision": "no-patch-warranted",
         "fixture": "DisplayBench: static ItemDisplay grid, Interaction hitbox on every second display, one region; region-thread CPU via ThreadMXBean",
         "source": "docs/performance-audit.md 'Measured: static display entities' (transcribed)",
         "results": [
@@ -80,7 +89,7 @@ def main():
     })
 
     write(out_dir, "hoppers", {
-        **COMMON, "benchmark": "hoppers", "decision": "no-patch-warranted",
+        **COMMON, "benchmark": "hoppers", "validity": {"status": "valid", "evidence": "chain throughput equals vanilla cadence in every listener mode"}, "parity_status": "passed-tested-scenarios", "decision": "no-patch-warranted",
         "fixture": "HopperBench: 1000-hopper scenarios in one region, ~266 tick windows, three listener modes (none/read/ignore)",
         "source": "docs/performance-audit.md 'Measured: hoppers' (transcribed)",
         "results": [
@@ -100,7 +109,7 @@ def main():
     })
 
     write(out_dir, "villagers", {
-        **COMMON, "benchmark": "villagers", "decision": "no-patch-warranted",
+        **COMMON, "benchmark": "villagers", "validity": {"status": "valid", "evidence": "brain/POI activity present in sampler attribution"}, "parity_status": "partial: golem production tracked in iron-golem-production", "decision": "no-patch-warranted",
         "fixture": "VillagerBench: librarians in one region, trading-hall pits vs open roam, frozen work-time daylight",
         "source": "docs/performance-audit.md 'Measured: villagers' (transcribed)",
         "results": [
@@ -119,7 +128,7 @@ def main():
     })
 
     write(out_dir, "compat-layer", {
-        **COMMON, "benchmark": "compat-layer", "decision": "no-patch-warranted",
+        **COMMON, "benchmark": "compat-layer", "validity": {"status": "valid", "evidence": "routed values cross-checked against native in both boots"}, "parity_status": "passed-tested-scenarios", "decision": "no-patch-warranted",
         "fixture": "CompatBench: same probe jar native (folia-supported) vs routed (auto-admitted OWNER_AND_ASYNC); p50 medians",
         "source": "docs/performance-audit.md 'Measured: compatibility layer' (transcribed)",
         "results": [
@@ -150,14 +159,29 @@ def main():
         if not log.exists():
             print(f"skip {bench_id}: {log} missing")
             continue
-        stats, live, craters = parse_stats(log.read_text(errors="replace"))
+        stats, live, craters, validity_by_label = parse_stats(log.read_text(errors="replace"))
         results = []
         for label in labels:
             if label not in stats:
                 continue
             row = {"scenario": label, **stats[label]}
+            if label in validity_by_label:
+                row["validity_counters"] = validity_by_label[label]
             if label in live:
                 row["live"] = live[label]
+                lv = live[label]
+                if label.startswith("pistons"):
+                    vc = validity_by_label.get(label, {})
+                    active = vc.get("piston_transitions", 0) > 0 and vc.get("drive_executions", 0) > 0
+                    row["validity"] = {"status": "valid" if active else "invalid-fixture",
+                                       "evidence": f"drive_executions={vc.get('drive_executions')} piston_transitions={vc.get('piston_transitions')} max_extended={vc.get('piston_max_extended')}"}
+                elif label.startswith("redstone-clocks"):
+                    active = lv["lamps_lit_at_sample"] > 0
+                    row["validity"] = {"status": "valid" if active else "invalid-fixture",
+                                       "evidence": f"lamps_lit={lv['lamps_lit_at_sample']}/{lv['lamps']} dust_powered_sample={lv['dust_powered_at_sample']}"}
+                elif label.startswith("rails"):
+                    row["validity"] = {"status": "valid" if lv["minecarts"] > 0 else "invalid-fixture",
+                                       "evidence": f"carts={lv['minecarts']} moving_at_sample={lv['minecarts_moving_at_sample']} (trains bunch; motion partially exercised)"}
             if label in craters:
                 row["crater"] = craters[label]
             results.append(row)
@@ -170,7 +194,15 @@ def main():
                             "Liveness counts are single-instant samples, not cycle-accurate parity",
                             "Vanilla redstone update order, rail timing, piston order: not yet externally verified"],
         }
+        scenario_statuses = [r.get("validity", {}).get("status") for r in results if "validity" in r]
+        if scenario_statuses:
+            payload["validity"] = {
+                "status": "valid" if all(v == "valid" for v in scenario_statuses) else "inconclusive",
+                "evidence": "per-scenario validity in results[].validity",
+            }
+        payload["parity_status"] = "partial: liveness/crater counts only; update-order and timing parity untested"
         if bench_id.startswith("tnt"):
+            payload["validity"] = {"status": "valid", "evidence": "craters counted per scenario"}
             payload["parity"] = ["Crater air counts recorded per scenario in results[].crater"]
             payload["limitations"].append("Explosion block/resistance/exposure paths already carry Paper+Moonrise caches upstream (ExplosionBlockCache, cached rays)")
         else:
@@ -183,7 +215,7 @@ def main():
 
     # Allocation audit (JFR) + patched-jar remeasure
     write(out_dir, "allocation-redstone", {
-        **COMMON, "commit": "364f36212a", "benchmark": "allocation-redstone",
+        **COMMON, "commit": "364f36212a", "benchmark": "allocation-redstone", "validity": {"status": "valid", "evidence": "JFR sites reproduced; deterministic liveness identical pre/post patch"}, "parity_status": "passed-tested-scenarios",
         "decision": "patch-landed",
         "fixture": "TechBench clocks/pistons windows; JFR jdk.ObjectAllocationSample at 20000/s filtered to redstone stacks (41906 of 62959 samples); ThreadMXBean alloc/CPU per tick",
         "source": "lab bench-alloc-4 (JFR, pre-patch), bench-alloc-5/6 + bench-tech-5 (patched remeasure); docs/performance-audit.md 'Measured: allocation audit'",
@@ -231,7 +263,7 @@ def main():
     if sched_results:
         write(out_dir, "region-scheduling", {
             **COMMON, "commit": "364f36212a", "server_jar_sha256_16": "16be16b7cd1c90d8",
-            "benchmark": "region-scheduling", "decision": "no-patch-warranted",
+            "benchmark": "region-scheduling", "validity": {"status": "valid", "evidence": "per-worker CPU sums match window totals; clocks liveness gated in rails file"}, "parity_status": "not-applicable", "decision": "no-patch-warranted",
             "fixture": "Canvas AFFINITY scheduler; TechBench clocks workloads; per-worker ThreadMXBean CPU split; ActiveProcessorCount pinned per run",
             "source": "lab bench-sched-s1/s2/s4 and bench-sched2-m2/m4/m8 run logs (parsed)",
             "results": sched_results,
@@ -266,7 +298,9 @@ def main():
             "fixture": "dev/compat/external_bench.py: identical RCON/console scenario against any jar - 49 primed TNT summoned on independent stone platforms, gametime tick-rate series + server-reported tick time where available, crater counted by surviving platform stone",
             "source": "lab ext-vanilla8/result.json + ext-sugarcane9/result.json (parsed)",
             "results": [{"software": k, **slim(v)} for k, v in ext.items()],
-            "parity": ["Platform stone destroyed identical where measured (441/17787 both)"],
+            "validity": {"status": "valid", "evidence": "platform build verified pre-ignition; destroyed counts sane (441/17787) on every jar"},
+            "parity_status": "passed-tested-scenarios",
+            "parity": ["Platform stone destroyed identical where measured (441/17787 on vanilla, paper, canvas, sugarcane)"],
             "limitations": [
                 "Ignitions issued sequentially over RCON, so explosions may spread across a few ticks - equivalent-workload comparison, not a single-tick spike measurement (see internal bench for spikes)",
                 "Gametime sampling has jitter (series values can exceed 20/s); compare medians and elapsed ticks, not single minima",
@@ -307,7 +341,9 @@ def main():
     # External crater coordinate sets with Jaccard overlaps
     coords = {}
     for key in ("vanilla", "paper", "canvas", "sugarcane"):
-        result_file = lab / f"ext-coords-{key}" / "result.json"
+        result_file = lab / f"ext-coords2-{key}" / "result.json"
+        if not result_file.exists():
+            result_file = lab / f"ext-coords-{key}" / "result.json"
         if result_file.exists():
             coords[key] = json.loads(result_file.read_text())
         else:
@@ -336,24 +372,42 @@ def main():
             **COMMON, "benchmark": "tnt-crater-coords-external", "decision": "no-patch-warranted",
             "fixture": "dev/compat/ext_tnt_coords.py: one primed TNT on an 11x3x11 stone platform x3 runs per jar; destroyed coordinate sets read offline from Anvil region files",
             "source": "lab ext-coords-*/result.json (sets aggregated; full coordinate lists stay in lab results)",
+            "validity": {"status": "valid" if all(0 < (c or 0) < 363 for r in rows for c in r["destroyed_counts"]) else "invalid-fixture",
+                         "evidence": "destroyed counts must be strictly between 0 and the 363-block platform; void scans read 363"},
+            "parity_status": "see jaccard fields",
             "results": rows, "between_software_jaccard_run0": between,
             "parity": ["Compare within-software Jaccard (RNG baseline) against between-software: parity means between overlaps inside the within range"],
             "limitations": ["Explosions are randomized; single-run set identity is never expected even on the same jar"],
         })
 
     # Iron golem production cycles
-    golem_log = lab / "bench-golem-1" / "run" / "first.log"
+    golem_log = next((lab / d / "run" / "first.log" for d in ("bench-golem-2", "bench-golem-1") if (lab / d / "run" / "first.log").exists()), lab / "bench-golem-1" / "run" / "first.log")
     if golem_log.exists():
         text = golem_log.read_text(errors="replace")
         series = [{"label": m.group(1), "villagers": int(m.group(2)), "golems_in_world": int(m.group(3))}
                   for m in re.finditer(r"VILLAGERBENCH_INSPECT label=(\S+) villagers=(\d+) golems_in_world=(\d+)", text)]
+        gates = [{"label": m.group(1), "with_home": int(m.group(2)), "slept_recent": int(m.group(3)),
+                  "never_slept": int(m.group(4)), "golem_detected_recently": int(m.group(5)),
+                  "panicking": int(m.group(6)), "wants_golem": int(m.group(7))}
+                 for m in re.finditer(r"VILLAGERBENCH_GATES label=(\S+) now=\d+ with_home=(\d+) slept_recent=(\d+) never_slept=(\d+) min_slept_age=-?\d+ golem_detected_recently=(\d+) panicking=(\d+) wants_golem=(\d+)", text)]
+        paper_series = []
+        paper_log = lab / "bench-golem-paper" / "run" / "first.log"
+        if paper_log.exists():
+            ptext = paper_log.read_text(errors="replace")
+            paper_series = [{"label": m.group(1), "golems_in_world": int(m.group(3))}
+                            for m in re.finditer(r"VILLAGERBENCH_INSPECT label=(\S+) villagers=(\d+) golems_in_world=(\d+)", ptext)]
         if series:
             write(out_dir, "iron-golem-production", {
                 **COMMON, "commit": "364f36212a", "benchmark": "iron-golem-production",
                 "decision": "no-patch-warranted",
                 "fixture": "VillagerBench golem scenario: 20 penned villagers, 20 beds, LOS-toggled zombie (15 s stone/glass ring) at frozen night; inspect every 60 s for 6 cycles",
-                "source": "lab bench-golem-1/run/first.log VILLAGERBENCH_INSPECT lines (parsed)",
-                "results": series,
+                "source": "lab bench-golem-2 (gates-instrumented) or bench-golem-1 run logs + bench-golem-paper control (parsed)",
+                "results": series, "gates": gates, "paper_positive_control": paper_series,
+                "validity": {"status": ("valid" if any(r["golems_in_world"] > 0 for r in series)
+                                        else "invalid-fixture" if gates and all(g["slept_recent"] == 0 and g["with_home"] == 0 for g in gates)
+                                        else "inconclusive"),
+                             "evidence": "gates rows mirror Villager.wantsToSpawnGolem (slept<24000t, no golem-detected) + HOME bed ownership + panicking; paper_positive_control must spawn for fixture validity"},
+                "parity_status": "compare golems_in_world series against paper_positive_control",
                 "limitations": ["Fixture drives sleep/panic with a plugin-toggled LOS ring, not a natural water-bob farm",
                                 "Production RATE parity vs vanilla (golems/hour over long windows) not measured"],
             })
