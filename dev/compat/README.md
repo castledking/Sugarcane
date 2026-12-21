@@ -1072,6 +1072,22 @@ intact. No treasure was saved. A fix needs to capture chunk data on its owner,
 coordinate shared search state and place the distant chest on its own region.
 Retest both the map and the destination chest before claiming success.
 
+Bytecode audit of the pinned build (`ecbd4e7b…31a9`, Hangar) confirms the
+mechanism: `management/TreasureLocator` chains `CompletableFuture` stages
+through `Bukkit.getScheduler().getMainThreadExecutor(plugin)` and then reads
+live chunk state (`Location.getChunk()`) for a *distant* target chunk inside
+those callbacks, after fetching chunks with the proper Paper async APIs
+(`World.getChunkAtAsyncUrgently`). The intended owner at callback time is
+the target chunk's region, which no executor can infer from the callback
+alone — the search originates with a player, but completes against a far
+chunk, and the intermediate stages also touch live chunk objects from the
+common pool. A safe generalized fix would need snapshot semantics for chunk
+reads inside legacy main-executor callbacks (capture an immutable chunk
+snapshot on its owner, serve reads from it), which is a measured compat
+design step, not a routing tweak; silently running such callbacks on the
+global region is the ownership bypass this project rejects. Until that
+exists, OkTreasures remains excluded rather than adapted per-plugin.
+
 ## Vault 1.7.3-b131, LuckPerms 5.5.96 and EssentialsX 2.22.0
 
 This 26.4.1 test uses **original Vault**. The other shop tests that use
