@@ -135,6 +135,37 @@ public final class HopperBench extends JavaPlugin implements Listener {
             case "build" -> player.getScheduler().run(this, task -> build(player, args[1], Integer.parseInt(args[2])), null);
             case "drop-items" -> player.getScheduler().run(this, task -> dropItems(player), null);
             case "count" -> player.getScheduler().run(this, task -> count(args[1]), null);
+            case "xr-build-hopper" -> player.getScheduler().run(this, task -> xrBuildHopper(player), null);
+            case "xr-build-chest" -> player.getScheduler().run(this, task -> xrBuildChest(player), null);
+            case "xr-count" -> xrCount(args[1]);
+            case "xr-fill" -> xrFill();
+            case "xr-control" -> player.getScheduler().run(this, task -> xrControl(player), null);
+            case "xr2-own" -> player.getScheduler().run(this, task -> {
+                Location at = new Location(player.getWorld(), Integer.parseInt(args[1]), player.getLocation().getBlockY(), Integer.parseInt(args[2]));
+                getLogger().info("HOPPERBENCH_XR2 own player=" + player.getName() + " at=" + args[1] + "," + args[2]
+                    + " owned=" + Bukkit.isOwnedByCurrentRegion(at));
+            }, null);
+            case "xr2-hopper" -> player.getScheduler().run(this, task -> {
+                Location at = new Location(player.getWorld(), Integer.parseInt(args[1]), player.getLocation().getBlockY() + 4, Integer.parseInt(args[2]));
+                xrHopperLoc = at;
+                getLogger().info("HOPPERBENCH_XR2 hopper_place owned=" + Bukkit.isOwnedByCurrentRegion(at));
+                hopper(at, BlockFace.EAST, new ItemStack(Material.COBBLESTONE, 64));
+            }, null);
+            case "xr2-chest-remote" -> {
+                Location at = new Location(player.getWorld(), Integer.parseInt(args[1]), player.getLocation().getBlockY() + 4, Integer.parseInt(args[2]));
+                xrChestLoc = at;
+                Bukkit.getRegionScheduler().run(this, at, task -> {
+                    getLogger().info("HOPPERBENCH_XR2 chest_remote_place owned=" + Bukkit.isOwnedByCurrentRegion(at));
+                    chest(at, null, false);
+                });
+            }
+            case "xr2-chest" -> player.getScheduler().run(this, task -> {
+                Location at = new Location(player.getWorld(), Integer.parseInt(args[1]), player.getLocation().getBlockY() + 4, Integer.parseInt(args[2]));
+                xrChestLoc = at;
+                getLogger().info("HOPPERBENCH_XR2 chest_place owned=" + Bukkit.isOwnedByCurrentRegion(at));
+                chest(at, null, false); // counted via xr-count, keep control counts isolated
+            }, null);
+            case "xr-control-count" -> player.getScheduler().run(this, task -> count("xr-control"), null);
             case "clear" -> player.getScheduler().run(this, task -> clear(), null);
             case "measure-start" -> {
                 deltas.clear();
@@ -307,6 +338,88 @@ public final class HopperBench extends JavaPlugin implements Listener {
             dropped++;
         }
         getLogger().info("HOPPERBENCH dropped items=" + dropped);
+    }
+
+    private Location xrHopperLoc;
+    private Location xrChestLoc;
+
+    /** Place a full hopper facing east at the last block column this region owns. */
+    private void xrBuildHopper(Player player) {
+        Location base = player.getLocation();
+        int y = base.getBlockY() + 4;
+        int z = base.getBlockZ();
+        int ownedX = base.getBlockX();
+        while (ownedX < base.getBlockX() + 320
+            && Bukkit.isOwnedByCurrentRegion(new Location(base.getWorld(), ownedX + 1, y, z))) {
+            ownedX++;
+        }
+        xrHopperLoc = new Location(base.getWorld(), ownedX, y, z);
+        xrChestLoc = new Location(base.getWorld(), ownedX + 1, y, z);
+        boolean chestOwned = Bukkit.isOwnedByCurrentRegion(xrChestLoc);
+        // Built empty: filling happens only after the player returns west, so the
+        // setup walk (which temporarily merges both sides) cannot transfer items.
+        hopper(xrHopperLoc, BlockFace.EAST, null);
+        getLogger().info("HOPPERBENCH_XR hopper=" + ownedX + "," + y + "," + z
+            + " chest_x=" + (ownedX + 1) + " chest_owned_by_hopper_region=" + chestOwned);
+    }
+
+    /** Place the destination chest; run while the player stands at the chest side. */
+    private void xrBuildChest(Player player) {
+        if (xrChestLoc == null) {
+            getLogger().warning("HOPPERBENCH_XR chest requested before hopper");
+            return;
+        }
+        if (!Bukkit.isOwnedByCurrentRegion(xrChestLoc)) {
+            getLogger().info("HOPPERBENCH_XR chest_deferred player_x=" + player.getLocation().getBlockX());
+            return;
+        }
+        chest(xrChestLoc, null, true);
+        getLogger().info("HOPPERBENCH_XR chest_built owned_now=true");
+    }
+
+    /** Fill the boundary hopper on its owning region once setup is complete. */
+    private void xrFill() {
+        if (xrHopperLoc == null) return;
+        Bukkit.getRegionScheduler().run(this, xrHopperLoc, task -> {
+            if (xrHopperLoc.getBlock().getState() instanceof Hopper hopper) {
+                Inventory inv = hopper.getInventory();
+                for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, new ItemStack(Material.COBBLESTONE, 64));
+                hopper.update(true, false);
+                getLogger().info("HOPPERBENCH_XR filled hopper owned=" + Bukkit.isOwnedByCurrentRegion(xrHopperLoc));
+            }
+        });
+    }
+
+    /** Count hopper and chest contents on whichever region owns each location. */
+    private void xrCount(String label) {
+        if (xrHopperLoc != null) {
+            Bukkit.getRegionScheduler().run(this, xrHopperLoc, task -> {
+                long items = -1;
+                if (xrHopperLoc.getBlock().getState() instanceof Hopper hopper) {
+                    items = 0;
+                    for (ItemStack stack : hopper.getInventory().getContents()) if (stack != null) items += stack.getAmount();
+                }
+                getLogger().info("HOPPERBENCH_XR_COUNT label=" + label + " side=hopper items=" + items);
+            });
+        }
+        if (xrChestLoc != null) {
+            Bukkit.getRegionScheduler().run(this, xrChestLoc, task -> {
+                long items = -1;
+                if (xrChestLoc.getBlock().getState() instanceof Chest chest) {
+                    items = 0;
+                    for (ItemStack stack : chest.getInventory().getContents()) if (stack != null) items += stack.getAmount();
+                }
+                getLogger().info("HOPPERBENCH_XR_COUNT label=" + label + " side=chest items=" + items);
+            });
+        }
+    }
+
+    /** Same-region control: full hopper facing east into a chest right next to the player. */
+    private void xrControl(Player player) {
+        Location at = player.getLocation().add(3, 4, 0).toBlockLocation();
+        hopper(at, BlockFace.EAST, new ItemStack(Material.COBBLESTONE, 64));
+        chest(at.clone().add(1, 0, 0), null, true);
+        getLogger().info("HOPPERBENCH_XR control_built at=" + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ());
     }
 
     private void count(String label) {

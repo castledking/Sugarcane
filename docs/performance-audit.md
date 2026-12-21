@@ -206,6 +206,23 @@ composter-heavy build makes the per-attempt container allocation
 visible in GC logs; re-profile with JFR first, and prefer raising
 `hopper-check` on that world over new caching machinery.
 
+Cross-region regression (`dev/compat/bench_xregion.py`, two wire
+players): three constructions tried to hold a hopper at x=4351 and a
+chest at x=4352 in different regions — player visit, region-scheduler
+remote placement, and east-region-first section claiming. All three
+converged to the same measured state: both columns owned by the
+hopper's region and vanilla-rate transfer (68 items vs 62 for the
+same-region control over matched windows, item conservation exact at
+every count, zero TickThread violations). With the lab geometry
+(`grid-exponent: 4` → 256-block sections, merge and empty-section
+radii of 1 section) the regionizer merges or annexes the seam section,
+so a steady-state adjacent cross-region pair is not constructible; the
+`getAttachedContainer` ownership gate can only fire transiently during
+region split/merge, where its no-op-and-retry semantics delay a
+transfer by `hopperCheck` ticks with no item loss or duplication.
+Measured deviation from vanilla transfer behavior in steady state:
+none.
+
 ## Order of work
 
 1. ~~Static display entities~~ — measured; no patch warranted (above).
