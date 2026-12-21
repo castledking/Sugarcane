@@ -619,7 +619,7 @@ Two non-operators on distant regions exercised active and idle accrual, permissi
 
 ### Negative controls
 
-NotBounties 1.22.8 declares Folia support but requires a removed Spigot config accessor. A local experiment restoring just that read allowed both boots. A 12-diamond bounty then debited the payer before global recipe discovery failed. No bounty existed after restart. The experiment was discarded. Support requires owner-safe payment, recipe and notification handling plus consistent commit and refund behavior. The plugin remains blocked.
+NotBounties 1.22.8 declares Folia support but requires a removed Spigot config accessor (`Server.Spigot` in the 26.4.1 API carries no `getSpigotConfig()`, and `org.spigotmc.SpigotConfig` is gone with spigot.yml — so this build fails the same way on stock Paper 26.4.1, independent of Sugarcane). A local experiment restoring just that read allowed both boots. A 12-diamond bounty then debited the payer before global recipe discovery failed. No bounty existed after restart. The experiment was discarded. Support requires owner-safe payment, recipe and notification handling plus consistent commit and refund behavior. **Release blocker for this plugin:** do not ship or document NotBounties as compatible until a build exists that starts without restored-API experiments and passes a debit/commit/refund sample across restart; an economy loss with no bounty is disqualifying even if startup is coaxed through.
 
 ## Skript placeholders, block protection and combat on 26.4.1
 
