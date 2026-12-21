@@ -46,6 +46,12 @@ async def exercise(server, phase):
             await asyncio.sleep(.35)
         await player.command("techbench clear")
         await asyncio.sleep(2)
+        results["build-piston-check"] = await player.command("techbench build piston-check 30")
+        await asyncio.sleep(3)
+        results["live-piston-check"] = await player.command("techbench count-live piston-check")
+        await asyncio.sleep(1)
+        await player.command("techbench clear")
+        await asyncio.sleep(1)
         results["online"] = not player.task.done()
         Path(phase + "-allocbench.json").write_text(json.dumps(results, indent=2) + "\n")
     finally:

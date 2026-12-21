@@ -319,7 +319,7 @@ def main(a, *, runner=None, player_version="26.4.1"):
         from client import java_uuid
         (root/"whitelist.json").write_text(json.dumps([
             {"name":name,"uuid":str(java_uuid(("OfflinePlayer:"+name).encode()))}
-            for name in ("FieldTest","RidgeTest")]))
+            for name in ("FieldTest","RidgeTest",*(f"Sched{i}" for i in range(8)))]))
         props=props.replace("online-mode=true","online-mode=false")
         props+="network-compression-threshold=-1\nenforce-secure-profile=false\nwhite-list=true\nrate-limit=0\n"
     (root/"server.properties").write_text(props)

@@ -185,6 +185,10 @@ public final class VillagerBench extends JavaPlugin {
         }
         boolean hall = scenario.equals("hall");
         boolean zombie = scenario.equals("roam-zombie");
+        if (scenario.equals("golem")) {
+            buildGolem(player, world, baseX, y, baseZ, count);
+            return;
+        }
         if (!hall && !scenario.equals("roam") && !zombie) {
             getLogger().warning("VILLAGERBENCH unknown scenario " + scenario);
             return;
@@ -227,6 +231,74 @@ public final class VillagerBench extends JavaPlugin {
             + " in " + (System.nanoTime() - started) / 1_000_000 + "ms");
     }
 
+    private final java.util.List<io.papermc.paper.threadedregions.scheduler.ScheduledTask> drives = new java.util.ArrayList<>();
+
+    private void setBed(org.bukkit.World world, int x, int y, int z) {
+        org.bukkit.block.data.type.Bed foot = (org.bukkit.block.data.type.Bed) Material.RED_BED.createBlockData();
+        foot.setFacing(org.bukkit.block.BlockFace.NORTH);
+        foot.setPart(org.bukkit.block.data.type.Bed.Part.FOOT);
+        Block footBlock = set(new Location(world, x, y, z), Material.RED_BED);
+        footBlock.setBlockData(foot, false);
+        org.bukkit.block.data.type.Bed head = (org.bukkit.block.data.type.Bed) Material.RED_BED.createBlockData();
+        head.setFacing(org.bukkit.block.BlockFace.NORTH);
+        head.setPart(org.bukkit.block.data.type.Bed.Part.HEAD);
+        Block headBlock = set(new Location(world, x, y, z - 1), Material.RED_BED);
+        headBlock.setBlockData(head, false);
+    }
+
+    /** Iron-farm shape: penned villagers, real beds, zombie in a central tube
+     *  whose eye-level ring toggles stone/glass on a timer (sleep windows
+     *  alternate with panic windows, the cycle golem summoning needs). */
+    private void buildGolem(Player player, org.bukkit.World world, int baseX, int y, int baseZ, int count) {
+        long started = System.nanoTime();
+        for (int gx = -11; gx <= 11; gx++)
+            for (int gz = -11; gz <= 11; gz++)
+                set(new Location(world, baseX + gx, y - 1, baseZ + gz), Material.STONE);
+        for (int i = -9; i <= 9; i++) {
+            for (int dy = 0; dy < 2; dy++) {
+                set(new Location(world, baseX + i, y + dy, baseZ - 9), Material.GLASS);
+                set(new Location(world, baseX + i, y + dy, baseZ + 9), Material.GLASS);
+                set(new Location(world, baseX - 9, y + dy, baseZ + i), Material.GLASS);
+                set(new Location(world, baseX + 9, y + dy, baseZ + i), Material.GLASS);
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            setBed(world, baseX - 8 + (i % 5) * 4, y, baseZ - 6 + (i / 5) * 4);
+        }
+        // Central zombie tube: glass ring, toggle ring at eye level, cap
+        java.util.List<Location> ring = new java.util.ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                set(new Location(world, baseX + dx, y, baseZ + dz), Material.GLASS);
+                ring.add(new Location(world, baseX + dx, y + 1, baseZ + dz));
+                set(ring.getLast(), Material.STONE);
+                set(new Location(world, baseX + dx, y + 2, baseZ + dz), Material.GLASS);
+            }
+        }
+        set(new Location(world, baseX, y + 3, baseZ), Material.GLASS);
+        Zombie zombieMob = world.spawn(new Location(world, baseX + 0.5, y, baseZ + 0.5), Zombie.class);
+        zombieMob.setPersistent(false);
+        spawned.add(zombieMob.getUniqueId());
+        boolean[] visible = {false};
+        drives.add(Bukkit.getRegionScheduler().runAtFixedRate(this,
+            new Location(world, baseX, y, baseZ), task -> {
+                visible[0] = !visible[0];
+                for (Location at : ring) at.getBlock().setType(visible[0] ? Material.GLASS : Material.STONE, true);
+            }, 300, 300));
+        int made = 0;
+        for (int i = 0; i < count; i++) {
+            Villager villager = world.spawn(
+                new Location(world, baseX - 6 + (i % 5) * 3 + 0.5, y, baseZ - 4 + (i / 5) * 3 + 0.5), Villager.class);
+            villager.setProfession(Villager.Profession.NONE);
+            villager.setPersistent(false);
+            spawned.add(villager.getUniqueId());
+            made++;
+        }
+        getLogger().info("VILLAGERBENCH built golem villagers=" + made + " blocks=" + placed.size()
+            + " in " + (System.nanoTime() - started) / 1_000_000 + "ms");
+    }
+
     private void inspect(String label) {
         List<Villager> villagers = new ArrayList<>();
         int golems = 0;
@@ -253,11 +325,16 @@ public final class VillagerBench extends JavaPlugin {
                 break;
             }
         }
+        int sleeping = 0;
+        for (Villager villager : villagers) if (villager.isSleeping()) sleeping++;
         getLogger().info("VILLAGERBENCH_INSPECT label=" + label + " villagers=" + villagers.size()
-            + " golems_in_world=" + golems + " lobotomized=" + lobotomized + "/" + checked);
+            + " golems_in_world=" + golems + " lobotomized=" + lobotomized + "/" + checked
+            + " sleeping=" + sleeping);
     }
 
     private void clear() {
+        for (var drive : drives) drive.cancel();
+        drives.clear();
         int blocks = 0;
         org.bukkit.World world = null;
         for (Location at : placed) {

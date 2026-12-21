@@ -136,14 +136,16 @@ def main():
 
     # Internal TNT + technical benches from TechBench logs
     tech_runs = [
-        ("bench-tech-1", "tnt-explosions-internal",
+        ("bench-tech-1", "tnt-explosions-internal", {},
          ["baseline", "tnt-open-50", "tnt-buried-25", "tnt-cluster-125", "tnt-entities-300"]),
-        ("bench-tech-4" if (lab / "bench-tech-4").exists() else "bench-tech-3",
+        (next((d for d in ("bench-tech-5", "bench-tech-4", "bench-tech-3") if (lab / d).exists()), "bench-tech-3"),
          "rails-redstone-pistons-internal",
+         {"commit": "364f36212a", "server_jar_sha256_16": "16be16b7cd1c90d8",
+          "software": "Sugarcane (Canvas edition, branch canvas/26.4.1, with patch 0025 allocation fixes)"},
          ["baseline", "rails-loops-60", "rails-loops-180", "redstone-clocks-100",
           "redstone-clocks-300", "pistons-wall-100", "pistons-wall-300"]),
     ]
-    for run_name, bench_id, labels in tech_runs:
+    for run_name, bench_id, meta_override, labels in tech_runs:
         log = lab / run_name / "run" / "first.log"
         if not log.exists():
             print(f"skip {bench_id}: {log} missing")
@@ -160,7 +162,7 @@ def main():
                 row["crater"] = craters[label]
             results.append(row)
         payload = {
-            **COMMON, "benchmark": bench_id, "decision": "no-patch-warranted",
+            **COMMON, **meta_override, "benchmark": bench_id, "decision": "no-patch-warranted",
             "fixture": "TechBench (dev/compat/bench_tech.py): built structures in one region; TNT ignited or contraptions running inside the measurement window",
             "source": f"lab {run_name}/run/first.log TECHBENCH lines (parsed)",
             "results": results,
@@ -179,9 +181,68 @@ def main():
             ]
         write(out_dir, bench_id, payload)
 
+    # Allocation audit (JFR) + patched-jar remeasure
+    write(out_dir, "allocation-redstone", {
+        **COMMON, "commit": "364f36212a", "benchmark": "allocation-redstone",
+        "decision": "patch-landed",
+        "fixture": "TechBench clocks/pistons windows; JFR jdk.ObjectAllocationSample at 20000/s filtered to redstone stacks (41906 of 62959 samples); ThreadMXBean alloc/CPU per tick",
+        "source": "lab bench-alloc-4 (JFR, pre-patch), bench-alloc-5/6 + bench-tech-5 (patched remeasure); docs/performance-audit.md 'Measured: allocation audit'",
+        "results": [
+            {"site": "BlockPos via SignalGetter neighbour scans (relative/above/below)", "share_pct_of_redstone_stack_alloc": 50.7},
+            {"site": "CraftBlock + BlockPhysicsEvent + CraftBlockData.clone (NeighborUpdater.executeUpdate)", "share_pct_of_redstone_stack_alloc": 37.3},
+            {"site": "CollectingNeighborUpdater queue entries + HashMap nodes", "share_pct_of_redstone_stack_alloc": 6.0},
+            {"scenario": "redstone-clocks-300 alloc_kb_per_tick", "before": 19276, "after": 6125},
+            {"scenario": "redstone-clocks-300 region_cpu_ms_per_tick", "before": 15.4, "after": 8.9},
+            {"scenario": "redstone-clocks-300 tick_period_p95_us", "before": 72086, "after": 50065},
+            {"scenario": "pistons-wall-300 alloc_kb_per_tick", "before": 3819, "after": 1305},
+            {"scenario": "redstone-clocks-100 alloc_kb_per_tick", "before": 11589, "after": 3735},
+        ],
+        "parity": ["Deterministic liveness counts (lamps 90/100, 153/300; dust 180/400, 432/1200; carts 174/42) and crater air counts reproduced on the patched jar"],
+        "limitations": ["Remaining allocation is CollectingNeighborUpdater queue objects, Mojang Orientation contexts, and the update-order HashSet; pooling deferred (update-order/reentrancy risk)",
+                        "Physics-event fast path only engages with zero BlockPhysicsEvent listeners; servers with physics listeners pay the original cost by design"],
+    })
+
+    # Region scheduling matrix parsed from lab logs
+    def sched_rows(dirname, workers, cpus):
+        log_file = lab / dirname / "run" / "first.log"
+        if not log_file.exists():
+            return None
+        text = log_file.read_text(errors="replace")
+        stats, _, _ = parse_stats(text)
+        threads = {}
+        for m in re.finditer(r"TECHBENCH_THREAD label=(\S+) thread=(.+?) cpu_ms=(\d+) ticks=(\d+)", text):
+            threads.setdefault(m.group(1), {})[m.group(2)] = int(m.group(3))
+        return {"workers": workers, "cpus": cpus, "stats": stats, "thread_cpu_ms": threads}
+
+    sched_results = []
+    for dirname, workers, cpus, shape in (
+        ("bench-sched-s1", 1, 1, "single heavy region (300 clocks)"),
+        ("bench-sched-s2", 2, 2, "single heavy region (300 clocks)"),
+        ("bench-sched-s4", 4, 4, "single heavy region (300 clocks)"),
+        ("bench-sched2-m2", 2, 2, "four regions x 100 clocks"),
+        ("bench-sched2-m4", 4, 4, "four regions x 100 clocks"),
+        ("bench-sched2-m8", 8, 2, "four regions x 100 clocks (oversubscribed)"),
+    ):
+        row = sched_rows(dirname, workers, cpus)
+        if row:
+            sched_results.append({"shape": shape, **row})
+        else:
+            print(f"skip scheduling {dirname}: log missing")
+    if sched_results:
+        write(out_dir, "region-scheduling", {
+            **COMMON, "commit": "364f36212a", "server_jar_sha256_16": "16be16b7cd1c90d8",
+            "benchmark": "region-scheduling", "decision": "no-patch-warranted",
+            "fixture": "Canvas AFFINITY scheduler; TechBench clocks workloads; per-worker ThreadMXBean CPU split; ActiveProcessorCount pinned per run",
+            "source": "lab bench-sched-s1/s2/s4 and bench-sched2-m2/m4/m8 run logs (parsed)",
+            "results": sched_results,
+            "limitations": ["Chunk generation contention, region split/merge transients, and mixed heavy/light mixes not yet exercised (open, not passed)",
+                            "Tick period sampled from one anchored region; total CPU sums all region workers"],
+        })
+
     # External paired TNT (vanilla vs Sugarcane, identical RCON scenario)
     ext = {}
-    for key, dirname in (("vanilla", "ext-vanilla8"), ("sugarcane", "ext-sugarcane9")):
+    for key, dirname in (("vanilla", "ext-vanilla8"), ("paper", "ext-paper1"),
+                         ("canvas", "ext-canvas1"), ("sugarcane", "ext-sugarcane9")):
         result_file = lab / dirname / "result.json"
         if result_file.exists():
             ext[key] = json.loads(result_file.read_text())
@@ -213,6 +274,93 @@ def main():
                 "Other server software (Paper, Purpur, Leaf, Folia, Canvas, UniverseSpigot, FlameMC): awaiting benchmark, no values recorded",
             ],
         })
+
+
+    # External redstone clocks (same-version competitor rows)
+    clocks_ext = {}
+    for key, dirname in (("vanilla", "ext-clocks-vanilla"), ("paper", "ext-clocks-paper"),
+                         ("canvas", "ext-clocks-canvas"), ("sugarcane", "ext-clocks-sugarcane")):
+        result_file = lab / dirname / "result.json"
+        if result_file.exists():
+            clocks_ext[key] = json.loads(result_file.read_text())
+        else:
+            print(f"skip external clocks {key}: {result_file} missing")
+    if clocks_ext:
+        def slim_clocks(d):
+            series = d.get("gametime_ticks_per_sec_series") or []
+            return {
+                "software_jar": d.get("software_jar"), "clocks": d.get("clocks"),
+                "tick_instrument": d.get("tick_instrument"),
+                "server_reported_avg_tick_ms_max": d.get("tick_query_ms_max"),
+                "gametime_ticks_per_sec_median": round(statistics.median(series), 2) if series else None,
+                "gametime_ticks_elapsed_in_window": d.get("gametime_ticks_elapsed"),
+            }
+        write(out_dir, "redstone-clocks-external", {
+            **COMMON, "benchmark": "redstone-clocks-external", "decision": "no-patch-warranted",
+            "fixture": "dev/compat/external_bench.py EXT_SCENARIO=clocks: 100 RCON-built observer-pair clocks with dust lines and lamps; gametime tick-rate series shared instrument",
+            "source": "lab ext-clocks-*/result.json (parsed)",
+            "results": [{"software": k, **slim_clocks(v)} for k, v in clocks_ext.items()],
+            "limitations": ["100 clocks does not saturate any tested server at this scale; internal 300-clock bench differentiates further",
+                            "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark"],
+        })
+
+    # External crater coordinate sets with Jaccard overlaps
+    coords = {}
+    for key in ("vanilla", "paper", "canvas", "sugarcane"):
+        result_file = lab / f"ext-coords-{key}" / "result.json"
+        if result_file.exists():
+            coords[key] = json.loads(result_file.read_text())
+        else:
+            print(f"skip coords {key}: {result_file} missing")
+    if coords:
+        def jaccard(a, b):
+            sa = {tuple(c) for c in a}; sb = {tuple(c) for c in b}
+            return round(len(sa & sb) / len(sa | sb), 3) if (sa or sb) else None
+
+        rows = []
+        keys = list(coords)
+        for key in keys:
+            runs = coords[key].get("runs", [])
+            sets = [r.get("destroyed_coords", []) for r in runs]
+            within = [jaccard(sets[i], sets[j]) for i in range(len(sets)) for j in range(i + 1, len(sets))]
+            rows.append({"software": key, "software_jar": coords[key].get("software_jar"),
+                         "destroyed_counts": [r.get("destroyed_count") for r in runs],
+                         "within_software_jaccard": within})
+        between = {}
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                sa = coords[a]["runs"][0]["destroyed_coords"] if coords[a].get("runs") else []
+                sb = coords[b]["runs"][0]["destroyed_coords"] if coords[b].get("runs") else []
+                between[f"{a}-vs-{b}-run0"] = jaccard(sa, sb)
+        write(out_dir, "tnt-crater-coords-external", {
+            **COMMON, "benchmark": "tnt-crater-coords-external", "decision": "no-patch-warranted",
+            "fixture": "dev/compat/ext_tnt_coords.py: one primed TNT on an 11x3x11 stone platform x3 runs per jar; destroyed coordinate sets read offline from Anvil region files",
+            "source": "lab ext-coords-*/result.json (sets aggregated; full coordinate lists stay in lab results)",
+            "results": rows, "between_software_jaccard_run0": between,
+            "parity": ["Compare within-software Jaccard (RNG baseline) against between-software: parity means between overlaps inside the within range"],
+            "limitations": ["Explosions are randomized; single-run set identity is never expected even on the same jar"],
+        })
+
+    # Iron golem production cycles
+    golem_log = lab / "bench-golem-1" / "run" / "first.log"
+    if golem_log.exists():
+        text = golem_log.read_text(errors="replace")
+        series = [{"label": m.group(1), "villagers": int(m.group(2)), "golems_in_world": int(m.group(3))}
+                  for m in re.finditer(r"VILLAGERBENCH_INSPECT label=(\S+) villagers=(\d+) golems_in_world=(\d+)", text)]
+        if series:
+            write(out_dir, "iron-golem-production", {
+                **COMMON, "commit": "364f36212a", "benchmark": "iron-golem-production",
+                "decision": "no-patch-warranted",
+                "fixture": "VillagerBench golem scenario: 20 penned villagers, 20 beds, LOS-toggled zombie (15 s stone/glass ring) at frozen night; inspect every 60 s for 6 cycles",
+                "source": "lab bench-golem-1/run/first.log VILLAGERBENCH_INSPECT lines (parsed)",
+                "results": series,
+                "limitations": ["Fixture drives sleep/panic with a plugin-toggled LOS ring, not a natural water-bob farm",
+                                "Production RATE parity vs vanilla (golems/hour over long windows) not measured"],
+            })
+        else:
+            print("skip golem: no inspect lines")
+    else:
+        print("skip golem: log missing")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "364f36212a",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "allocation-redstone",
+  "decision": "patch-landed",
+  "fixture": "TechBench clocks/pistons windows; JFR jdk.ObjectAllocationSample at 20000/s filtered to redstone stacks (41906 of 62959 samples); ThreadMXBean alloc/CPU per tick",
+  "source": "lab bench-alloc-4 (JFR, pre-patch), bench-alloc-5/6 + bench-tech-5 (patched remeasure); docs/performance-audit.md 'Measured: allocation audit'",
+  "results": [
+    {
+      "site": "BlockPos via SignalGetter neighbour scans (relative/above/below)",
+      "share_pct_of_redstone_stack_alloc": 50.7
+    },
+    {
+      "site": "CraftBlock + BlockPhysicsEvent + CraftBlockData.clone (NeighborUpdater.executeUpdate)",
+      "share_pct_of_redstone_stack_alloc": 37.3
+    },
+    {
+      "site": "CollectingNeighborUpdater queue entries + HashMap nodes",
+      "share_pct_of_redstone_stack_alloc": 6.0
+    },
+    {
+      "scenario": "redstone-clocks-300 alloc_kb_per_tick",
+      "before": 19276,
+      "after": 6125
+    },
+    {
+      "scenario": "redstone-clocks-300 region_cpu_ms_per_tick",
+      "before": 15.4,
+      "after": 8.9
+    },
+    {
+      "scenario": "redstone-clocks-300 tick_period_p95_us",
+      "before": 72086,
+      "after": 50065
+    },
+    {
+      "scenario": "pistons-wall-300 alloc_kb_per_tick",
+      "before": 3819,
+      "after": 1305
+    },
+    {
+      "scenario": "redstone-clocks-100 alloc_kb_per_tick",
+      "before": 11589,
+      "after": 3735
+    }
+  ],
+  "parity": [
+    "Deterministic liveness counts (lamps 90/100, 153/300; dust 180/400, 432/1200; carts 174/42) and crater air counts reproduced on the patched jar"
+  ],
+  "limitations": [
+    "Remaining allocation is CollectingNeighborUpdater queue objects, Mojang Orientation contexts, and the update-order HashSet; pooling deferred (update-order/reentrancy risk)",
+    "Physics-event fast path only engages with zero BlockPhysicsEvent listeners; servers with physics listeners pay the original cost by design"
+  ]
+}

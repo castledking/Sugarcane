@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "redstone-clocks-external",
+  "decision": "no-patch-warranted",
+  "fixture": "dev/compat/external_bench.py EXT_SCENARIO=clocks: 100 RCON-built observer-pair clocks with dust lines and lamps; gametime tick-rate series shared instrument",
+  "source": "lab ext-clocks-*/result.json (parsed)",
+  "results": [
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "clocks": 100,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": 14.4,
+      "gametime_ticks_per_sec_median": 19.95,
+      "gametime_ticks_elapsed_in_window": 402
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "clocks": 100,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": 15.4,
+      "gametime_ticks_per_sec_median": 19.93,
+      "gametime_ticks_elapsed_in_window": 402
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "clocks": 100,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": null,
+      "gametime_ticks_per_sec_median": 19.93,
+      "gametime_ticks_elapsed_in_window": 407
+    }
+  ],
+  "limitations": [
+    "100 clocks does not saturate any tested server at this scale; internal 300-clock bench differentiates further",
+    "Leaf, Folia, Purpur, UniverseSpigot, FlameMC: no same-version (26.4.1) official build found when measured - awaiting benchmark"
+  ]
+}

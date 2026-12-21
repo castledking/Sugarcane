@@ -21,8 +21,16 @@ def run(root, phase, jars, delay, players):
         with patch.object(boot, "JAVA", [boot.JAVA[0], *flags, *boot.JAVA[1:]]):
             return boot.boot(root, phase, jars, delay, False)
     java = [boot.JAVA[0], *flags, *boot.JAVA[1:]]
-    java = ["-Xmx2G" if s.startswith("-Xmx") else "-XX:ActiveProcessorCount=2" if "ActiveProcessorCount" in s
+    cpus = os.environ.get("TECH_CPUS", "2")
+    java = ["-Xmx2G" if s.startswith("-Xmx") else f"-XX:ActiveProcessorCount={cpus}" if "ActiveProcessorCount" in s
             else s for s in java]
+    if os.environ.get("TECH_THREADS"):
+        cfg = Path(root) / "config/paper-global.yml"
+        if cfg.exists():
+            text = cfg.read_text()
+            import re as _re
+            cfg.write_text(_re.sub(r"(threaded-regions:[\s\S]*?threads: )\d+",
+                                   rf"\g<1>{os.environ['TECH_THREADS']}", text, count=1))
     jfc_bind = []
     if os.environ.get("TECH_JFR"):
         # Profile settings with unthrottled allocation sampling (300/s default

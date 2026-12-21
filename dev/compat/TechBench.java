@@ -140,6 +140,16 @@ public final class TechBench extends JavaPlugin {
                     "TECHBENCH_STATS label=%s ticks=%d median_us=%d p95_us=%d max_us=%d mean_us=%.0f region_cpu_us_per_tick=%.0f alloc_kb_per_tick=%.1f gc_ms=%d",
                     args[1], sorted.length, median / 1000, p95 / 1000, max / 1000, mean / 1000.0,
                     cpuNs / 1000.0 / sorted.length, allocBytes / 1024.0 / sorted.length, gcMillis() - gcStartMillis));
+                // Per-worker CPU split for the scheduling audit
+                var mx = java.lang.management.ManagementFactory.getThreadMXBean();
+                for (Thread thread : Thread.getAllStackTraces().keySet()) {
+                    if (!thread.getName().contains("Region Scheduler") && !thread.getName().contains("Tick Thread")) continue;
+                    long now = mx.getThreadCpuTime(thread.threadId());
+                    long deltaMs = (now - cpuStart.getOrDefault(thread.threadId(), now)) / 1_000_000;
+                    getLogger().info(String.format(java.util.Locale.ROOT,
+                        "TECHBENCH_THREAD label=%s thread=%s cpu_ms=%d ticks=%d",
+                        args[1], thread.getName(), deltaMs, sorted.length));
+                }
                 sampling = false;
                 if (samples > 0) {
                     hot.entrySet().stream()
@@ -160,6 +170,16 @@ public final class TechBench extends JavaPlugin {
         placed.add(at.clone());
         return block;
     }
+
+    /** Place with physics so neighbours (pistons, wire shapes) see the change. */
+    private Block setP(Location at, Material material) {
+        Block block = at.getBlock();
+        block.setType(material, true);
+        placed.add(at.clone());
+        return block;
+    }
+
+    private final List<ScheduledTask> drives = new ArrayList<>();
 
     private final List<Location> tntSpots = new ArrayList<>();
 
@@ -298,9 +318,17 @@ public final class TechBench extends JavaPlugin {
                     int oz = baseZ + r * 6 - rows * 3;
                     int ox = baseX - 40;
                     for (int dx = -14; dx <= 20; dx++) set(new Location(world, ox + dx, y - 1, oz), Material.STONE);
-                    setObserver(new Location(world, ox - 12, y, oz), org.bukkit.block.BlockFace.EAST);
-                    setObserver(new Location(world, ox - 11, y, oz), org.bukkit.block.BlockFace.WEST);
                     for (int dx = -10; dx <= 19; dx++) set(new Location(world, ox + dx, y, oz), Material.REDSTONE_WIRE);
+                    // Plugin-driven 10-tick 50% duty drive (observer pulses are too
+                    // short for piston block events; this exercises real motion).
+                    // Mid-line so dust signal (15-block decay) reaches every piston.
+                    Location driveAt = new Location(world, ox + 5, y, oz);
+                    set(driveAt, Material.AIR);
+                    boolean[] on = {false};
+                    drives.add(Bukkit.getRegionScheduler().runAtFixedRate(this, driveAt, task -> {
+                        on[0] = !on[0];
+                        driveAt.getBlock().setType(on[0] ? Material.REDSTONE_BLOCK : Material.AIR, true);
+                    }, 10, 10));
                     for (int pIdx = 0; pIdx < 10; pIdx++) {
                         Location pistonAt = new Location(world, ox + pIdx * 2, y, oz + 1);
                         set(pistonAt.clone().add(0, -1, 0), Material.STONE);
@@ -313,11 +341,17 @@ public final class TechBench extends JavaPlugin {
                         // redstone feed from the row line to beside each piston
                         set(new Location(world, ox + pIdx * 2, y, oz), Material.REDSTONE_WIRE);
                     }
-                    // Physics settle so wire shapes form side connections to pistons
-                    // (setType with the same material is a no-op; use setBlockData)
-                    for (int dx = -10; dx <= 19; dx++) {
-                        Block w = world.getBlockAt(ox + dx, y, oz);
-                        w.setBlockData(w.getBlockData(), true);
+                    // Branch into each piston through a repeater: repeater input
+                    // reads wire power regardless of wire connection shapes (mass
+                    // same-tick wire placement leaves stale shapes), and its strong
+                    // output drives the piston directly.
+                    for (int pIdx = 0; pIdx < 10; pIdx++) {
+                        Block branch = setP(new Location(world, ox + pIdx * 2, y, oz), Material.REPEATER);
+                        org.bukkit.block.data.type.Repeater rep =
+                            (org.bukkit.block.data.type.Repeater) branch.getBlockData();
+                        rep.setFacing(org.bukkit.block.BlockFace.SOUTH);
+                        rep.setDelay(1);
+                        branch.setBlockData(rep, true);
                     }
                     for (int pIdx = 0; pIdx < 10; pIdx++) {
                         Block p = world.getBlockAt(ox + pIdx * 2, y, oz + 1);
@@ -325,7 +359,34 @@ public final class TechBench extends JavaPlugin {
                         p.setBlockData(data, true);
                     }
                 }
-                kickObservers(player);
+                getLogger().info("TECHBENCH piston drives started rows=" + drives.size());
+            }
+            case "piston-check" -> {
+                // Diagnostic: thirds of `count` sticky pistons are (a) powered by a
+                // redstone block beside the base, (b) powered through one dust
+                // beside the base fed by a redstone block, (c) unpowered controls.
+                // count-live then reads extended/total to isolate geometry vs phase.
+                for (int i = 0; i < count; i++) {
+                    int ox = baseX + (i % 10) * 4 - 20;
+                    int oz = baseZ + (i / 10) * 5 - 10;
+                    int kind = i % 3;
+                    set(new Location(world, ox, y - 1, oz), Material.STONE);
+                    Block piston = set(new Location(world, ox, y, oz), Material.STICKY_PISTON);
+                    org.bukkit.block.data.Directional dir =
+                        (org.bukkit.block.data.Directional) piston.getBlockData();
+                    dir.setFacing(org.bukkit.block.BlockFace.UP);
+                    piston.setBlockData(dir, true);
+                    set(new Location(world, ox, y + 1, oz), Material.STONE);
+                    set(new Location(world, ox, y - 1, oz - 1), Material.STONE);
+                    set(new Location(world, ox, y - 1, oz - 2), Material.STONE);
+                    if (kind == 0) {
+                        setP(new Location(world, ox, y, oz - 1), Material.REDSTONE_BLOCK);
+                    } else if (kind == 1) {
+                        Block wire = setP(new Location(world, ox, y, oz - 1), Material.REDSTONE_WIRE);
+                        wire.setBlockData(wire.getBlockData(), true);
+                        setP(new Location(world, ox, y, oz - 2), Material.REDSTONE_BLOCK);
+                    }
+                }
             }
             default -> {
                 getLogger().warning("TECHBENCH unknown scenario " + scenario);
@@ -432,6 +493,8 @@ public final class TechBench extends JavaPlugin {
             for (org.bukkit.entity.Minecart cart : world.getEntitiesByClass(org.bukkit.entity.Minecart.class)) cart.remove();
         }
         observers.clear();
+        for (ScheduledTask drive : drives) drive.cancel();
+        drives.clear();
         getLogger().info("TECHBENCH cleared blocks=" + blocks + " items=" + items);
     }
 }

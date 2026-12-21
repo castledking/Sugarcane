@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 LAB = Path(boot.__file__).resolve().parent
 
 
+import os
+
 def run(root, phase, jars, delay, players):
     flags = ["-Dlab.villagerbench=true"]
     if phase != "first":
@@ -22,7 +24,7 @@ def run(root, phase, jars, delay, players):
     cmd = boot.BOX[:-1] + ["--hostname", "localhost", boot.BOX[-1], root, "/lab", "--chdir", "/lab",
                            "--ro-bind", LAB / "stock_players.py", "/test/stock_players.py",
                            "--ro-bind", LAB.parent / "region-tests/client.py", "/test/client.py",
-                           "--ro-bind", HERE / "villager_players.py", "/test/players.py",
+                           "--ro-bind", HERE / os.environ.get("VILLAGER_PLAYERS", "villager_players.py"), "/test/players.py",
                            "python3", "-Bu", "/test/players.py", phase] + java
     log_file = root.parent / (phase + ".log")
     with log_file.open("xb") as stream:

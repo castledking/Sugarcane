@@ -449,6 +449,104 @@ a live profile shows `RailState`/minecart frames prominent at
 JFR profile of a real SF clock farm, and never by changing vanilla
 update order by default.
 
+## Measured: allocation audit — redstone (2026-12-20)
+
+JFR allocation profiling (`jdk.ObjectAllocationSample` at 20,000/s —
+the 300/s profile default is far too sparse at ~400 MB/s) over the
+300-observer-clock workload, filtered to samples whose stacks pass
+through the redstone evaluator (41,906 of 62,959 samples):
+
+| Allocation site (sample-weighted) | Share |
+| --- | --- |
+| `BlockPos` via `BlockPos.relative` in `SignalGetter.getBestNeighborSignal` (+ `above`/`below`/… scans) | ~51% all `BlockPos` |
+| `CraftBlock` via `CraftBlock.at` | 17.3% |
+| `BlockPhysicsEvent` via `NeighborUpdater.executeUpdate` | 11.5% |
+| `CraftBlockData.clone` (physics event payload) | 8.5% |
+| `CollectingNeighborUpdater` queue entries (`ShapeUpdate`, `MultiNeighborUpdate`), `HashMap` nodes | ~6% |
+
+Two Transparent fixes landed in patch 0025
+(`0025-Sugarcane-Allocation-free-redstone-neighbour-scans-a`):
+
+1. `SignalGetter.getBestNeighborSignal`, `hasNeighborSignal`,
+   `getDirectSignalTo`, and `RedstoneWireEvaluator
+   .getIncomingWireSignal` use method-local `MutableBlockPos`
+   scratch. Every callee reads the position synchronously (block
+   state and signal lookups); nothing retains it. The one retaining
+   consumer in this area, `DefaultRedstoneWireEvaluator
+   .updatePowerStrength`'s `toUpdate` set, receives positions from
+   the update machinery, never from these scans — and its `HashSet`
+   iteration *is* the vanilla neighbor update order, so it stays.
+2. `NeighborUpdater.executeUpdate` skips constructing
+   `BlockPhysicsEvent` (two `CraftBlock`s plus a block-data clone)
+   when its handler list is empty. Legacy compat listeners remain
+   registered in that list, so they are counted; with zero listeners
+   the event cannot be cancelled and `callEvent` is a no-op. The
+   pattern matches Paper's existing handler-length fast paths.
+
+Same-fixture remeasure (300 clocks, patched jar):
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Allocation | 19.3 MB/tick | 6.1 MB/tick (−68%) |
+| Region CPU/tick | 15.4 ms | 8.9 ms |
+| Tick period p95 | 72 ms | 50.1 ms |
+| GC per ~826-tick window | 178 ms | 65–107 ms |
+| Deterministic liveness (lamps, dust, carts) and crater counts | — | reproduced exactly |
+
+Re-profiling the patched build puts the remainder in
+`CollectingNeighborUpdater` queue objects, Mojang `Orientation`
+contexts, and the update-order `HashSet` — pooling or restructuring
+there risks update order and reentrancy, so it is deferred with this
+profile as evidence, not patched.
+
+Deferred allocations revisited: the composter pseudo-container
+(~420 B per hopper attempt) would need block-position-keyed caching
+of Bukkit-visible inventory wrappers (identity and staleness
+semantics) for a GC effect already measured as negligible; the
+112 B legacy-listener scoped frame is load-bearing for nested
+caller-session bridge checks. Both stay deferred candidates for a
+future systematic pass rather than one-off patches.
+
+## Measured: region scheduling (2026-12-20)
+
+Canvas `AFFINITY` scheduler (the lab config, matching SF's 4
+threads), priced with per-worker `ThreadMXBean` splits
+(`TECHBENCH_THREAD`). Single heavy region (300 observer clocks,
+patched jar):
+
+| Workers / CPUs | Total region CPU/tick | Tick period p95 | Worker split (CPU ms over 825 ticks) |
+| --- | --- | --- | --- |
+| 1 / 1 | 14.1 ms | 62.0 ms | one worker 11,649 |
+| 2 / 2 | 12.5 ms | 58.5 ms | one worker 10,330; other 0 |
+| 4 / 4 | 13.0 ms | 60.1 ms | one worker 10,552; rest ≤148 |
+
+Four independent regions × 100 clocks each:
+
+| Workers / CPUs | Total region CPU/tick | Tick period p95 (region 0) | Worker split (CPU ms over ~425 ticks) |
+| --- | --- | --- | --- |
+| 2 / 2 | 27.3 ms | 80.9 ms | 5,853 / 5,736 |
+| 4 / 4 | 30.1 ms | 50.1 ms | 3,391 / 3,177 / 3,256 / 2,977 |
+| 8 threads / 2 CPUs | 31.9 ms | 50.3 ms | four workers 2,962–3,734; four idle |
+
+Findings: a single region pins to one worker regardless of pool
+size (the expected Folia contract — intra-region parallelism does
+not exist). Independent regions distribute evenly, and four
+heavy regions need four workers to hold the 50 ms budget; on two
+workers each carries two heavy regions and the budget breaks.
+Oversubscribing threads (8 on 2 CPUs) matches 4/4 latency for four
+regions: affinity leaves the surplus idle instead of thrashing.
+Allocation per tick is identical across worker counts
+(6,116–6,121 KB/tick single-region), so scheduling itself adds no
+measurable per-tick garbage. Legacy task floods were priced in the
+compat audit (5,000 delay-1 tasks drain in ~1 tick, no backpressure
+growth). Not yet exercised: concurrent chunk generation pressure,
+region split/merge transients, and mixed heavy/light region mixes —
+listed as open, not passed.
+
+**Decision: no scheduling patch.** The scheduler behaves as
+designed on every axis measured; any "adaptive scheduling" proposal
+now has these baselines to beat.
+
 ## Benchmark data exports
 
 `dev/compat/export_benchmarks.py` writes the measured results above
@@ -464,7 +562,8 @@ TNT row; everything else renders as "awaiting benchmark".
 3. ~~Villager spatial sharing beyond 0014~~ — measured; no patch warranted (above).
 4. ~~Compat-layer and event dispatch overhead measurement~~ — measured; no patch warranted (above).
 5. ~~TNT/explosions, external vanilla-comparable harness, rails and redstone~~ — measured; no patches warranted (above). Standardized JSON exported under `docs/benchmarks/`.
-6. Scheduling and systematic allocation passes (deferred candidates recorded in the roadmap table), then external-harness coverage for the remaining benchmark categories and the vanilla-preservation checklist.
+6. ~~Systematic allocation pass (redstone first)~~ — patch 0025 landed with −68% measured (above); remaining queue-entry allocation deferred with profile evidence. ~~Region scheduling audit~~ — measured; no patch warranted (above).
+7. Regression coverage still open: piston motion pricing with the repeater-fed wall, iron golem production across full sleep/panic cycles, TNT duplication/cannon behavior, explosion coordinate-set comparison, and external harness categories (hoppers, rails, farms) plus same-version competitor rows as builds become available.
 
 Every step updates this file with measured numbers or an explicit
 "no patch warranted" finding.

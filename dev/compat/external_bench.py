@@ -105,6 +105,52 @@ def tick_ms(rcon):
     return float(avg.group(1))
 
 
+def build_clocks(rcon, count=100):
+    """Observer-pair clocks with 10-dust lines into lamps (mirrors TechBench)."""
+    for i in range(count):
+        ox = (i % 10) * 16 - 80
+        oz = (i // 10) * 6 - 30
+        vcmd(rcon, f"fill {ox-12} 99 {oz} {ox+2} 99 {oz} stone")
+        vcmd(rcon, f"setblock {ox} 100 {oz} observer[facing=east]")
+        vcmd(rcon, f"setblock {ox+1} 100 {oz} observer[facing=west]")
+        vcmd(rcon, f"fill {ox-10} 100 {oz} {ox-1} 100 {oz} redstone_wire")
+        vcmd(rcon, f"setblock {ox-11} 100 {oz} redstone_lamp")
+    # Kick each pair with a block update in front of the east-facing observer
+    for i in range(count):
+        ox = (i % 10) * 16 - 80
+        oz = (i // 10) * 6 - 30
+        vcmd(rcon, f"setblock {ox+1} 100 {oz} air")
+        vcmd(rcon, f"setblock {ox+1} 100 {oz} observer[facing=west]")
+
+
+def sample_gametime(rcon, seconds=20):
+    def gametime():
+        out = vcmd(rcon, "time query gametime")
+        nums = re.findall(r"\d+", out)
+        return int(nums[-1]) if nums else None
+
+    start_gt, start_wall = gametime(), time.time()
+    samples, series = [], []
+    prev_gt, prev_wall = start_gt, start_wall
+    end = time.time() + seconds
+    while time.time() < end:
+        samples.append(tick_ms(rcon))
+        now_wall, now_gt = time.time(), gametime()
+        if now_gt is not None and prev_gt is not None and now_wall > prev_wall:
+            series.append(round((now_gt - prev_gt) / (now_wall - prev_wall), 2))
+            prev_gt, prev_wall = now_gt, now_wall
+        time.sleep(0.5)
+    end_gt = gametime()
+    clean = [s for s in samples if s is not None]
+    return {
+        "tick_query_ms_samples": clean,
+        "tick_query_ms_max": max(clean) if clean else None,
+        "gametime_ticks_per_sec_min": min(series) if series else None,
+        "gametime_ticks_per_sec_series": series,
+        "gametime_ticks_elapsed": (end_gt - start_gt) if (end_gt is not None and start_gt is not None) else None,
+    }
+
+
 def main():
     jar, workdir, label = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     extra = sys.argv[4:]
@@ -134,6 +180,32 @@ def main():
         # 7x7 grid of TNT on stone platforms at y=100, 12 apart, forceloaded
         BUILD_RAW.append("forceload: " + vcmd(rcon, "forceload add -48 -48 48 48").strip()[:120])
         time.sleep(15)
+        import os
+        if os.environ.get("EXT_SCENARIO") == "clocks":
+            vcmd(rcon, "forceload add -96 -48 96 48")
+            time.sleep(10)
+            baseline = [tick_ms(rcon) for _ in range(5)]
+            count = int(os.environ.get("EXT_CLOCKS", "100"))
+            build_clocks(rcon, count)
+            time.sleep(3)
+            result = {
+                "schema": 1, "benchmark": "redstone-clocks-external", "label": label,
+                "software_jar": jar.name, "clocks": count,
+                "baseline_avg_tick_ms": [s for s in baseline if s is not None],
+                **sample_gametime(rcon, 20),
+                "tick_instrument": INSTRUMENT[0], "tick_query_raw_samples": TICK_RAW,
+                "build_raw": BUILD_RAW,
+                "method": "RCON-built observer-pair clocks with 10-dust lines and lamps; gametime tick-rate series is the shared instrument; server-reported tick time included where the version exposes it.",
+            }
+            (workdir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+            print(json.dumps({k: result.get(k) for k in
+                              ("label", "clocks", "tick_query_ms_max", "gametime_ticks_per_sec_min", "gametime_ticks_elapsed")}))
+            try:
+                rcon.cmd("stop", timeout=5)
+            except Exception:
+                pass
+            proc.wait(timeout=60)
+            return
         spots = []
         for gx in range(-36, 37, 12):
             for gz in range(-36, 37, 12):

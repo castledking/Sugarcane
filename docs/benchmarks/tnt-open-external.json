@@ -29,6 +29,18 @@
       "platform_stone_total": 17787
     },
     {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "tnt": 49,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": 3.0,
+      "gametime_ticks_per_sec_min": 13.21,
+      "gametime_ticks_per_sec_median": 19.9,
+      "gametime_ticks_elapsed_in_window": 403,
+      "platform_stone_destroyed": 441,
+      "platform_stone_total": 17787
+    },
+    {
       "software": "sugarcane",
       "software_jar": "server.jar",
       "tnt": 49,
