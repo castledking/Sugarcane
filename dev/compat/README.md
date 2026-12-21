@@ -1208,6 +1208,21 @@ outside this sample; combined trials (DeluxeMenus, BetterTeams,
 skript-placeholders) already exercised those plugins' own expansions
 through PlaceholderAPI with players.
 
+## HeadDatabase 4.24.0 — blocked by network isolation only
+
+In the isolated lab the plugin disables itself after its database download
+fails (`failed-or-disabled` on both boots, trial `current-supplied-run`).
+That is an isolation artifact, not a threading result: the pinned JAR
+(`722a9440…3df2`, native Folia declaration) booted once *with* network on
+the patch-0025 fork JAR loaded 94,637 heads and 18 featured tags cleanly
+one second after `Done`, with only an economy-absent warning. The head
+database is fetched into memory on every enable — no on-disk cache exists
+to seed (the data folder holds only config and language files) — so an
+offline lifecycle pass is impossible by construction. Disposition:
+compatible-by-evidence online; GUI browsing, category purchases with an
+economy present, and per-viewer behavior remain untested with players.
+Do not count the isolated disablement against region threading.
+
 ## Kingdoms 1.17.10-BETA — blocked upstream (XSeries generation)
 
 Keep off the passing list. With dependencies cached, Kingdoms disables
