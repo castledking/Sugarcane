@@ -1191,3 +1191,17 @@ errors. eCloud downloads and third-party expansions beyond the probe are
 outside this sample; combined trials (DeluxeMenus, BetterTeams,
 skript-placeholders) already exercised those plugins' own expansions
 through PlaceholderAPI with players.
+
+## FancyHolograms and FancyNpcs versions
+
+FlameMC's requested exact builds (FancyHolograms 2.11.0+193, FancyNpcs
+2.11.0) refuse the server version and self-disable on both 26.3 and
+26.4.1 — their own upstream supported-version gate predates 26.x, so no
+Sugarcane change is appropriate and no gate will be bypassed. The
+supported line works: 2.12.x passed two boots earlier, and the current
+2.13.0 pair (Modrinth, `2a2f72bd…5e99` / `37625a64…c18e`, both listing
+26.4.1) starts cleanly with zero plugin errors on both boots under
+`boot.py --region` on the patch-0025 fork JAR (only offline
+update-check noise in the isolated namespace). Player-level hologram
+and NPC behavior (creation, per-viewer visibility across regions,
+interaction) remains untested and is the open item for this pair.
