@@ -56,7 +56,7 @@ before any port.
 | Proposed item | Status |
 | --- | --- |
 | Static display entity fast path | **Measured 2026-12-20: no patch warranted.** 0.6–1.0 µs/entity/tick, diffuse across entity ticking and the Moonrise tracker; see "Measured: static display entities" below |
-| Event-driven hopper caching | Not audited yet |
+| Event-driven hopper caching | **Measured 2026-12-20: no patch warranted.** Upstream Paper+Canvas hopper suite already covers the safe wins; failed attempts cost ≤0.5 µs at bench scale and Lithium-style change counters are unsafe under Bukkit ItemStack mutation; see "Measured: hoppers" below |
 | Shared villager sensor calculations | Partial: POI read cache + stable local sensors (0014); cross-villager sharing not done |
 | Pathfinding cache/invalidation | Not audited yet |
 | Entity collision optimization | Not audited yet (Canvas/Moonrise overlap likely) |
@@ -65,7 +65,7 @@ before any port.
 | Shared chunk packet encoding | Inherited layer; not audited |
 | Adaptive region scheduling | Partial: Canvas affinity scheduler inherited; workload prediction missing |
 | Inventory snapshot optimization | Partial: scoped snapshots exist for compat reads; general inventory path not audited |
-| Allocation reduction | Spot fixes only (0015); no systematic pass |
+| Allocation reduction | Spot fixes only (0015); no systematic pass. Deferred candidate from hopper audit: `ComposterBlock.getContainer` allocates a fresh pseudo-container per hopper attempt (~420 B/attempt measured) — revisit in the systematic allocation pass, not as a hopper patch |
 | Event listener fast paths | Paper-inherited; Sugarcane compat dispatch cost unmeasured |
 | Async compression | Not audited yet |
 | Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Not audited yet |
@@ -111,10 +111,105 @@ of SF's spawn region shows tracker/`sendChanges` above ~10% of MSPT, or
 static display counts grow ~5×; re-profile with JFR before patching
 anything in the tracker.
 
+## Measured: hoppers (2026-12-20)
+
+Fixture: `dev/compat/bench_hoppers.py` + `HopperBench` probe on the
+26.4.1 lab jar (world-copy `379ba1cd…`), same instruments as the display
+bench plus region-thread allocated bytes and GC time. One wire player;
+each scenario builds in one ticking region, warms 3 s, measures ~13 s
+(266 ticks). Three boots: no hopper-event listeners, a listener that
+reads the event item, and a listener that ignores events. Baseline is
+the empty region in the same boot (1.7–3.2 ms CPU/tick across boots, so
+marginals below ~±0.5 ms are noise).
+
+Already in tree before this audit (verified in
+`HopperBlockEntity`/`ChestBlock` sources): Paper's optimize-hoppers
+suite (empty/full fast paths, `InventoryMoveItemEvent` elision when
+unused or unregistered, `PrepareHopperTransferEvent` and
+`HopperInventorySearchEvent` zero-listener fast paths, snapshot-free
+inventory wrappers, tile-update suppression around slot writes),
+Canvas's eagerly maintained `fullState` cache and direct double-chest
+container, Spigot transfer/check cooldowns (`hopperTransfer=8`,
+`hopperCheck=1`, `cooldownWhenFull=true` by default). Sugarcane
+technical defaults keep the vanilla 8/1 rates.
+
+Region CPU per tick (ms, totals; baseline in first row):
+
+| Scenario | none | read | ignore |
+| --- | --- | --- | --- |
+| baseline (empty region) | 2.78 | 3.03 | 3.20 |
+| empty-open ×1000 (air above/below) | 3.00 | 3.20 | 2.81 |
+| empty-blocked ×1000 (stone above) | 2.06 | 2.12 | 2.18 |
+| locked ×1000 (`ENABLED=false`, full) | 1.71 | 1.83 | 1.76 |
+| full-dest ×1000 (into full chests) | 2.50 | 2.96 | 3.27 |
+| item-drop ×1000 (stacks land in window) | — | 2.37 | 2.24 |
+| composter ×1000 pairs (2000 hoppers) | 2.28 | 3.18 | 3.15 |
+| chain ×250 (750 hoppers, transferring) | 1.71 | 1.59 | 1.70 |
+| minecart ×300 hopper carts | 3.69 | 3.54 | 3.75 |
+
+Findings:
+
+- **Failed attempts are already nearly free.** `empty-open` retries
+  every tick (`hopperCheck=1`): block-state lookup, source-container
+  lookup, then a Moonrise slice entity query on an empty section.
+  Marginal cost over baseline is within noise at 1,000 hoppers
+  (≤ ~0.5 µs/attempt bound). Busy stack samples confirm the path
+  (`getContainerAt`, `getEntitiesOfClass`) but at trivial absolute
+  counts (~10 busy frames per 9,800 samples; threads mostly parked).
+- **Events are not the cost either.** Chain and composter scenarios
+  fired ~33k `InventoryMoveItemEvent`s per window (~124/tick) with no
+  measurable CPU delta between no listeners, ignoring listeners, and
+  item-reading listeners. Paper elides event construction entirely
+  only when zero listeners are registered (`skipHopperEvents` in
+  `RegionizedWorldData`); with any listener present it fires per
+  attempt, and that is still cheap at this scale. `item-drop` recorded
+  exactly 1,000 `InventoryPickupItemEvent`s (one per stack).
+- **Transferring chains are comparator-bound, and that is vanilla.**
+  Top busy frames for `chain` are `BlockEntity.setChanged` →
+  `updateNeighbourForOutputSignal` (comparator output updates on every
+  successful transfer, plus `setChanged` on some failed pulls).
+  Skipping those would change observable redstone behavior.
+  Throughput parity holds: 12,250 items reached destination chests in
+  all three boots (250 chains × 49 items over the build-to-count
+  window ≈ vanilla 1 item / 8 ticks per chain entry).
+- **Composters allocate, cheaply.** ~840 KB/tick allocated at 2,000
+  hoppers (`ComposterBlock.getContainer` builds a fresh
+  `SimpleContainer` per attempt — top composter frames), but GC time
+  stayed ≤30 ms per 13 s window. Not worth a patch at SF scale.
+- **Hopper minecarts cost ~2–3 µs/cart/tick**, dominated by cart
+  physics (`OldMinecartBehavior`) and the per-tick suck entity scan,
+  not transfer logic. Entity-cost territory, not hopper caching.
+- **Cross-region safety is upstream's, and correct:** pushes into a
+  container owned by another region return no container
+  (`TickThread.isTickThreadFor` gate in `getAttachedContainer`), so
+  the hopper retries later with no dup/loss; pulls read the column
+  directly above, same chunk and region by construction.
+
+Why not Lithium-style sleeping/change counters: Lithium skips
+transfers when neither inventory's modification counter changed since
+a failed attempt, and tracks entity movement by section. On Bukkit
+that invalidation contract cannot be made sound — plugins mutate
+`ItemStack`s in place (`setAmount`, `grow`/`shrink`) and swap whole
+inventories through `HopperInventorySearchEvent` without touching
+container setters a counter could hook. A missed invalidation is a
+stuck hopper or stale transfer (item loss/dupe class bug) to save
+≤0.5 µs per failed attempt. Cached attached-container references have
+the same problem via the search event. The behavior-changing escape
+hatches for pathological farms already ship as config
+(`tick-rates.hopper-check`, `hopper.cooldown-when-full`,
+`hopper.disable-move-event`, `hopper.ignore-occluding-blocks`).
+
+**Decision: no hopper patch.** Revisit only if a live spark/JFR
+profile of an SF farm region shows `HopperBlockEntity.pushItemsTick`
+above ~5% of MSPT, a single region exceeds ~10k hoppers, or a
+composter-heavy build makes the per-attempt container allocation
+visible in GC logs; re-profile with JFR first, and prefer raising
+`hopper-check` on that world over new caching machinery.
+
 ## Order of work
 
 1. ~~Static display entities~~ — measured; no patch warranted (above).
-2. Hopper and inventory caching audit (dense-farm cost, vanilla timing).
+2. ~~Hopper and inventory caching audit~~ — measured; no patch warranted (above).
 3. Villager spatial sharing beyond 0014.
 4. Compat-layer and event dispatch overhead measurement (we sell this;
    we should know its price).
