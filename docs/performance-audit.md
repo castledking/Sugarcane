@@ -61,12 +61,12 @@ before any port.
 | Pathfinding cache/invalidation | Not audited yet |
 | Entity collision optimization | Not audited yet (Canvas/Moonrise overlap likely) |
 | TNT explosion caching | Not audited yet |
-| Region-aware plugin scheduler | Present by design (compat owner routing); overhead unmeasured |
+| Region-aware plugin scheduler | **Measured 2026-12-20: no patch warranted.** Same-owner bridge tax ~160 ns/call, legacy event dispatch +~270 ns, cross-region snapshot read ~10 µs median; see "Measured: compatibility layer" below |
 | Shared chunk packet encoding | Inherited layer; not audited |
 | Adaptive region scheduling | Partial: Canvas affinity scheduler inherited; workload prediction missing |
 | Inventory snapshot optimization | Partial: scoped snapshots exist for compat reads; general inventory path not audited |
 | Allocation reduction | Spot fixes only (0015); no systematic pass. Deferred candidate from hopper audit: `ComposterBlock.getContainer` allocates a fresh pseudo-container per hopper attempt (~420 B/attempt measured) — revisit in the systematic allocation pass, not as a hopper patch |
-| Event listener fast paths | Paper-inherited; Sugarcane compat dispatch cost unmeasured |
+| Event listener fast paths | Paper-inherited; Sugarcane compat dispatch measured at +~270 ns and +112 B per legacy listener call (native plugins pay one map lookup); see "Measured: compatibility layer" below |
 | Async compression | Not audited yet |
 | Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Not audited yet |
 | Vanilla Preservation Audit (25 items) | Not started (0/25); checklist in research doc 1 |
@@ -294,13 +294,73 @@ lists, or pathfinding) above ~10% of a region's MSPT, or if SF grows a
 mitigations — and measure that hall with JFR before designing any
 sharing.
 
+## Measured: compatibility layer (2026-12-20)
+
+Fixture: `dev/compat/bench_compat.py` runs one probe jar twice —
+declared `folia-supported` (**native**, no compat session) and without
+the flag (**routed**, auto-admitted under `OWNER_AND_ASYNC`) — so the
+same plugin code either executes natively or through `LegacyCompat`.
+Two wire players anchor west/east regions; ops run inside the routed
+command frame. Medians (p50) unless noted; "errors" in native mode are
+Folia's designed refusals, included as the contrast case.
+
+| Operation | native | routed | Reading |
+| --- | --- | --- | --- |
+| block type, same owner (×20k) | 128 ns, 49 B | 290 ns, 49 B | Bridge tax ≈ +160 ns/call: session-map check + ownership predicate, before the original checked path. No allocation delta |
+| custom event dispatch, 1 listener (×20k) | 67 ns, 16 B | 334 ns, 128 B | Legacy listener tax ≈ +270 ns/+112 B per call (session lookup, owner derivation, scoped frame). Native-plugin listeners pay only the map lookup in both modes |
+| world `setTime` from region (×2k) | 42 µs, all refused | 2.6 µs accepted | Routed: caller stack walk + global-region execute |
+| block type, other region, async caller (×2k) | 14.7 µs, all refused | 10.3 µs (p95 22 µs), 2,008 B | Cross-region snapshot read via chunk-queue hop; this is the price of the Essentials-class bridges |
+| chunk get, other region, async (×200) | refused | 21–82 µs | Async chunk-system load path |
+| sync teleport accept (×200) | refused | 48–203 µs | Dominated by `teleportAsync` machinery, not routing |
+| inventory open (×1k) | 17.6 µs | 13.5–15.7 µs | No compat delta (the owner check is patch 0010, both modes) |
+| task flood submit, 5k × delay-1 | refused (CraftScheduler) | 1.9 µs submit, 276 B; completion p50 47.9 ms (≈1 tick), p99 51.5 ms | One native entity-scheduler task per legacy task; 5k flood drains in the next tick with no backpressure growth |
+| sync task from async context (×1k) | refused | refused (14 µs denial) | By design: no tick owner can be inferred from a detached async context; legacy plugins must schedule against an entity/region |
+
+Hot-path classification of the 37 compat classes:
+
+- **Per-call, for every plugin (native included), while any legacy
+  session is active:** `LegacyCompat` entry checks in `CraftBlock`
+  type/biome, `CraftWorld` chunk/height getters, the 13 `toGlobal`
+  world-setter sites, `CraftEntity` sync teleport, spawn checks, and
+  the event/command dispatch wrappers. All early-out on an empty
+  session map or a same-owner predicate; the stack-walking caller
+  identification runs only for off-owner calls. `Owner`,
+  `LegacyTask`, and `TeleportMaterials.dispatch` ride these paths.
+- **Per-call, only for their admitted plugin:** `DecentViewers`
+  (hologram viewer work), `DecentClicks` (packet clicks),
+  `RollbackAdapter` (block-change logging when active),
+  `FaweAdapter` (edit queue bursts), `PetRecall` (join/teleport
+  events), `PlayerTeleportBridge` (teleport vetoes),
+  `CommandBlockerAdapter`, `NightcoreFormat` (chat formatting),
+  `SkriptInventory`, `OrdersAdapter`/`DeluxeAdapter` (menu opens).
+- **Timers/commands/lifecycle, infrequent:** `ClaimAccrual`,
+  `PrimeSellerAdapter`, `TeamsAdapter`, `PartiesAdapter`,
+  `PlayTimeAdapter`, `LegacyTravel`, `BetterRtpAdapter`,
+  `AjnebAdapter`, `AuraSkillsFill`, `ChatColorAdapter`,
+  `PotionStackerAdapter`, `TradeProAdapter`, `LifeStealStorage`,
+  `AuthRegistration`, `PortalsHook`, `MultiverseSpawn`.
+- **Startup/admission only:** `LegacyProfiles` (fingerprint/profile
+  resolution), `LegacyClasses` (reviewed class transformation),
+  `LegacyMaterials`, `SpigotProxyConfig`, `WorldRouting` setup,
+  `DisguisesAdapter` (reflection-manager supply at load).
+
+**Decision: no compat patch.** The measured taxes are the ownership
+predicate itself (~160 ns on bridged getters while any legacy plugin
+is enabled), one scoped frame per legacy event (~270 ns), and queue
+hops inherent to cross-region work (~10 µs) — none has a cheaper form
+that keeps thread-safety checks intact, and same-owner paths already
+skip the expensive caller identification. Scope limits: ops were
+measured from one region with a second anchored region idle, not
+under full-roster contention; revisit if a live SF JFR profile shows
+`io.papermc.paper.sugarcane.compat` frames above ~5% of samples, and
+profile the specific adapter rather than the generic bridge first.
+
 ## Order of work
 
 1. ~~Static display entities~~ — measured; no patch warranted (above).
 2. ~~Hopper and inventory caching audit~~ — measured; no patch warranted (above).
 3. ~~Villager spatial sharing beyond 0014~~ — measured; no patch warranted (above).
-4. Compat-layer and event dispatch overhead measurement (we sell this;
-   we should know its price).
+4. ~~Compat-layer and event dispatch overhead measurement~~ — measured; no patch warranted (above).
 5. TNT/redstone, then scheduling and memory passes.
 
 Every step updates this file with measured numbers or an explicit
