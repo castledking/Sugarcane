@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "compat-layer",
+  "decision": "no-patch-warranted",
+  "fixture": "CompatBench: same probe jar native (folia-supported) vs routed (auto-admitted OWNER_AND_ASYNC); p50 medians",
+  "source": "docs/performance-audit.md 'Measured: compatibility layer' (transcribed)",
+  "results": [
+    {
+      "operation": "block type same owner",
+      "native_ns": 128,
+      "routed_ns": 290,
+      "alloc_bytes": 49
+    },
+    {
+      "operation": "custom event dispatch 1 listener",
+      "native_ns": 67,
+      "routed_ns": 334,
+      "native_alloc_bytes": 16,
+      "routed_alloc_bytes": 128,
+      "note": "+112 B per legacy listener call recorded as deferred candidate for the systematic allocation audit"
+    },
+    {
+      "operation": "world setTime from region",
+      "routed_us": 2.6,
+      "native": "refused (Folia)"
+    },
+    {
+      "operation": "block type other region async",
+      "routed_us": 10.3,
+      "routed_p95_us": 22,
+      "alloc_bytes": 2008
+    },
+    {
+      "operation": "task flood submit 5000x delay-1",
+      "routed_submit_us": 1.9,
+      "completion_p50_ms": 47.9,
+      "completion_p99_ms": 51.5
+    }
+  ],
+  "limitations": [
+    "Second region anchored idle, not under full-roster contention",
+    "Sync teleport row dominated by teleportAsync machinery, not routing"
+  ]
+}

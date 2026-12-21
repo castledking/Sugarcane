@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "hoppers",
+  "decision": "no-patch-warranted",
+  "fixture": "HopperBench: 1000-hopper scenarios in one region, ~266 tick windows, three listener modes (none/read/ignore)",
+  "source": "docs/performance-audit.md 'Measured: hoppers' (transcribed)",
+  "results": [
+    {
+      "scenario": "baseline",
+      "region_cpu_ms_per_tick": {
+        "none": 2.78,
+        "read": 3.03,
+        "ignore": 3.2
+      }
+    },
+    {
+      "scenario": "empty-open x1000",
+      "region_cpu_ms_per_tick": {
+        "none": 3.0,
+        "read": 3.2,
+        "ignore": 2.81
+      }
+    },
+    {
+      "scenario": "empty-blocked x1000",
+      "region_cpu_ms_per_tick": {
+        "none": 2.06,
+        "read": 2.12,
+        "ignore": 2.18
+      }
+    },
+    {
+      "scenario": "locked x1000",
+      "region_cpu_ms_per_tick": {
+        "none": 1.71,
+        "read": 1.83,
+        "ignore": 1.76
+      }
+    },
+    {
+      "scenario": "full-dest x1000",
+      "region_cpu_ms_per_tick": {
+        "none": 2.5,
+        "read": 2.96,
+        "ignore": 3.27
+      }
+    },
+    {
+      "scenario": "composter x1000 pairs",
+      "region_cpu_ms_per_tick": {
+        "none": 2.28,
+        "read": 3.18,
+        "ignore": 3.15
+      },
+      "alloc_kb_per_tick": 834
+    },
+    {
+      "scenario": "chain x250",
+      "region_cpu_ms_per_tick": {
+        "none": 1.71,
+        "read": 1.59,
+        "ignore": 1.7
+      },
+      "items_delivered": 12250
+    },
+    {
+      "scenario": "minecart x300",
+      "region_cpu_ms_per_tick": {
+        "none": 3.69,
+        "read": 3.54,
+        "ignore": 3.75
+      }
+    }
+  ],
+  "parity": [
+    "Chain throughput 12250 items in all listener modes == vanilla 1 item / 8 ticks per chain entry",
+    "Cross-region regression: no steady-state deviation constructible; ownership gate is transient-only"
+  ],
+  "limitations": [
+    "Marginals under ~0.5 ms are within boot-to-boot baseline noise",
+    "Transient region split/merge behavior not directly exercised"
+  ]
+}

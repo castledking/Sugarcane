@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "tnt-open-external",
+  "decision": "no-patch-warranted",
+  "fixture": "dev/compat/external_bench.py: identical RCON/console scenario against any jar - 49 primed TNT summoned on independent stone platforms, gametime tick-rate series + server-reported tick time where available, crater counted by surviving platform stone",
+  "source": "lab ext-vanilla8/result.json + ext-sugarcane9/result.json (parsed)",
+  "results": [
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "tnt": 49,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": 4.1,
+      "gametime_ticks_per_sec_min": 18.47,
+      "gametime_ticks_per_sec_median": 19.9,
+      "gametime_ticks_elapsed_in_window": 404,
+      "platform_stone_destroyed": 441,
+      "platform_stone_total": 17787
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "server.jar",
+      "tnt": 49,
+      "tick_instrument": "tick-query",
+      "server_reported_avg_tick_ms_max": null,
+      "gametime_ticks_per_sec_min": 0.0,
+      "gametime_ticks_per_sec_median": 19.83,
+      "gametime_ticks_elapsed_in_window": 406,
+      "platform_stone_destroyed": 441,
+      "platform_stone_total": 17787
+    }
+  ],
+  "parity": [
+    "Platform stone destroyed identical where measured (441/17787 both)"
+  ],
+  "limitations": [
+    "Ignitions issued sequentially over RCON, so explosions may spread across a few ticks - equivalent-workload comparison, not a single-tick spike measurement (see internal bench for spikes)",
+    "Gametime sampling has jitter (series values can exceed 20/s); compare medians and elapsed ticks, not single minima",
+    "Sugarcane/Folia has no vanilla `tick query`; its server-reported row is null by design, gametime series is the shared instrument",
+    "Other server software (Paper, Purpur, Leaf, Folia, Canvas, UniverseSpigot, FlameMC): awaiting benchmark, no values recorded"
+  ]
+}

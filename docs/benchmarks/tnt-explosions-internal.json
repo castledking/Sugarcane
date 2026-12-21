@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "tnt-explosions-internal",
+  "decision": "no-patch-warranted",
+  "fixture": "TechBench (dev/compat/bench_tech.py): built structures in one region; TNT ignited or contraptions running inside the measurement window",
+  "source": "lab bench-tech-1/run/first.log TECHBENCH lines (parsed)",
+  "results": [
+    {
+      "scenario": "baseline",
+      "ticks": 226,
+      "tick_period_median_us": 49999,
+      "tick_period_p95_us": 50243,
+      "tick_period_max_us": 50663,
+      "region_cpu_us_per_tick": 2968,
+      "alloc_kb_per_tick": 112.6,
+      "gc_ms_window": 0
+    },
+    {
+      "scenario": "tnt-open-50",
+      "ticks": 292,
+      "tick_period_median_us": 50000,
+      "tick_period_p95_us": 50132,
+      "tick_period_max_us": 74663,
+      "region_cpu_us_per_tick": 3392,
+      "alloc_kb_per_tick": 283.5,
+      "gc_ms_window": 53,
+      "crater": {
+        "air_blocks_in_scan_box": 24604,
+        "scanned_blocks": 42250,
+        "item_entities": 50
+      }
+    },
+    {
+      "scenario": "tnt-buried-25",
+      "ticks": 292,
+      "tick_period_median_us": 49999,
+      "tick_period_p95_us": 50095,
+      "tick_period_max_us": 50556,
+      "region_cpu_us_per_tick": 2070,
+      "alloc_kb_per_tick": 174.9,
+      "gc_ms_window": 0,
+      "crater": {
+        "air_blocks_in_scan_box": 16039,
+        "scanned_blocks": 73125,
+        "item_entities": 53
+      }
+    },
+    {
+      "scenario": "tnt-cluster-125",
+      "ticks": 292,
+      "tick_period_median_us": 50001,
+      "tick_period_p95_us": 50184,
+      "tick_period_max_us": 55111,
+      "region_cpu_us_per_tick": 2660,
+      "alloc_kb_per_tick": 330.1,
+      "gc_ms_window": 35,
+      "crater": {
+        "air_blocks_in_scan_box": 10425,
+        "scanned_blocks": 10571,
+        "item_entities": 52
+      }
+    },
+    {
+      "scenario": "tnt-entities-300",
+      "ticks": 292,
+      "tick_period_median_us": 50001,
+      "tick_period_p95_us": 50131,
+      "tick_period_max_us": 50609,
+      "region_cpu_us_per_tick": 2225,
+      "alloc_kb_per_tick": 253.1,
+      "gc_ms_window": 0,
+      "crater": {
+        "air_blocks_in_scan_box": 876,
+        "scanned_blocks": 1734,
+        "item_entities": 138
+      }
+    }
+  ],
+  "limitations": [
+    "Single region, one wire player, lab geometry",
+    "Liveness counts are single-instant samples, not cycle-accurate parity",
+    "Vanilla redstone update order, rail timing, piston order: not yet externally verified",
+    "Explosion block/resistance/exposure paths already carry Paper+Moonrise caches upstream (ExplosionBlockCache, cached rays)"
+  ],
+  "parity": [
+    "Crater air counts recorded per scenario in results[].crater"
+  ]
+}

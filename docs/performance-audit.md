@@ -1,6 +1,6 @@
 # Sugarcane performance audit (canvas/26.4.1)
 
-Status as of commit `62109051d3` (2026-12-20). This inventory separates what
+Status as of commit `e14dacfefe` plus this change (2026-12-20). This inventory separates what
 is verified in tree from what is only proposed. External research inputs live
 in `performance-research-universespigot.md` and
 `performance-research-architecture.md`; claims there are unverified leads.
@@ -60,15 +60,15 @@ before any port.
 | Shared villager sensor calculations | **Measured 2026-12-20: no shared-query patch warranted.** Sensors already share within each brain; the remaining per-villager cost is diffuse brain/sensor/pathfinding work (~13–19 µs/villager/tick) with no shareable slice large enough to justify cross-villager invalidation machinery; see "Measured: villagers" below |
 | Pathfinding cache/invalidation | Not audited yet |
 | Entity collision optimization | Not audited yet (Canvas/Moonrise overlap likely) |
-| TNT explosion caching | Not audited yet |
+| TNT explosion caching | **Measured 2026-12-20: no patch warranted.** Paper+Moonrise explosion caches (rays, blocks, resistance, exposure) already in tree; 50 simultaneous open-air TNT = one ~75 ms tick (~0.5 ms each); external harness shows exact crater parity with Mojang vanilla (441/17,787 platform stone); see "Measured: TNT and explosions" below |
 | Region-aware plugin scheduler | **Measured 2026-12-20: no patch warranted.** Same-owner bridge tax ~160 ns/call, legacy event dispatch +~270 ns, cross-region snapshot read ~10 µs median; see "Measured: compatibility layer" below |
 | Shared chunk packet encoding | Inherited layer; not audited |
 | Adaptive region scheduling | Partial: Canvas affinity scheduler inherited; workload prediction missing |
 | Inventory snapshot optimization | Partial: scoped snapshots exist for compat reads; general inventory path not audited |
-| Allocation reduction | Spot fixes only (0015); no systematic pass. Deferred candidate from hopper audit: `ComposterBlock.getContainer` allocates a fresh pseudo-container per hopper attempt (~420 B/attempt measured) — revisit in the systematic allocation pass, not as a hopper patch |
+| Allocation reduction | Spot fixes only (0015); no systematic pass. Deferred candidates: `ComposterBlock.getContainer` fresh pseudo-container per hopper attempt (~420 B/attempt, hopper audit); compat event dispatch scoped frame +112 B per legacy listener call (compat audit) — revisit both in the systematic allocation pass, not as one-off patches |
 | Event listener fast paths | Paper-inherited; Sugarcane compat dispatch measured at +~270 ns and +112 B per legacy listener call (native plugins pay one map lookup); see "Measured: compatibility layer" below |
 | Async compression | Not audited yet |
-| Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Not audited yet |
+| Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Rails/redstone **measured 2026-12-20: no patch warranted** — 180 carts on powered loops within baseline noise; 100 observer clocks + dust cost +5.4–8.4 ms CPU/tick in Mojang's vanilla evaluator (lab and SF both `redstone-implementation: VANILLA`; cheaper evaluators are behavior-changing operator config); piston extension unexercised by the fixture (phase-locked sampling); see "Measured: rails, redstone, pistons" below. Block-entity specialization, palettes, visibility API not audited yet |
 | Vanilla Preservation Audit (25 items) | Not started (0/25); checklist in research doc 1 |
 | Diagnostics ("Sugarcane Insights" concept) | Missing; spark is the current answer |
 
@@ -355,13 +355,116 @@ under full-roster contention; revisit if a live SF JFR profile shows
 `io.papermc.paper.sugarcane.compat` frames above ~5% of samples, and
 profile the specific adapter rather than the generic bridge first.
 
+## Measured: TNT and explosions (2026-12-20)
+
+Code audit first: the expensive parts of `ServerExplosion` are already
+optimized upstream in this tree — Paper's collision optimisations
+(cached explosion rays and normals), Moonrise `ExplosionBlockCache`
+with a direct-mapped block cache and chunk cache for resistance and
+block lookups, and exposure (`getSeenFraction`) riding the same
+caches. There was no missing-cache patch to write; the measurement
+prices what remains: actual block destruction, drops, and Bukkit
+event dispatch.
+
+Internal fixture (`dev/compat/bench_tech.py` + `TechBench`, TNT
+ignited inside the window, empty-region baseline 2.97 ms CPU/tick in
+the same boot):
+
+| Scenario | Worst tick period | Region CPU/tick (window avg) | Crater (air in scan box) |
+| --- | --- | --- | --- |
+| 50 open-air TNT, simultaneous | 74.7 ms | 3.39 ms | 24,604 / 42,250 |
+| 25 TNT buried in stone cubes | 50.6 ms | 2.07 ms | 16,039 / 73,125 |
+| 125-TNT cube, chained | 55.1 ms | 2.66 ms | 10,425 / 10,571 |
+| 1 TNT among 300 dropped items | 50.6 ms | 2.23 ms | 876 / 1,734 (138 items left) |
+
+Reading: 50 simultaneous open-air explosions cost one ~25 ms tick
+overrun (≈0.5 ms per explosion on the detonation tick); averaged
+over the whole window the same work totals ≈2.5 ms per explosion
+once craters, drops, and follow-on updates are included. Buried and
+chained explosions never broke the tick budget at these counts.
+
+External harness (`dev/compat/external_bench.py`, RCON/console only,
+runs against any jar): the same 49-TNT platform scenario against
+Mojang's 26.4.1 server and this fork gives **identical crater
+results — 441 of 17,787 platform stone destroyed on both** — and
+near-identical gametime throughput over the sampling window (404 vs
+406 gameticks elapsed; median sampled rate 19.9 vs 19.8 ticks/s).
+Vanilla's own `tick query` peaked at 4.1 ms average; Folia has no
+equivalent command, so the gametime series is the shared instrument.
+Ignitions are issued sequentially over RCON, so this compares
+equivalent workloads rather than single-tick spikes.
+
+**Decision: no TNT patch.** The remaining cost is the destruction
+workload itself on already-cached upstream paths. Revisit if a live
+SF profile shows `ServerExplosion` frames prominent outside deliberate
+TNT-cannon use. Unverified: TNT duplication and cannon behavior
+against vanilla (no fixture yet — stays "awaiting test", never
+reported as passed).
+
+## Measured: rails, redstone, pistons (2026-12-20)
+
+Same `TechBench` fixture, steady-state scenarios in one region
+(baseline 3.40 ms CPU/tick in the final boot; previous boots 2.53 and
+2.93 ms, so marginals use ranges):
+
+| Scenario | Region CPU/tick | Alloc/tick | Notes |
+| --- | --- | --- | --- |
+| 60 carts, powered loops | 1.72 ms | 288 KB | Within baseline noise |
+| 180 carts, powered loops | 2.04 ms | 458 KB | 174 carts present, 42 moving at sample (trains) |
+| 100 observer clocks + 10-dust lines + lamps | 11.69 ms (+5.4 to +8.4 over boot baselines) | 11.6 MB | Worst tick 79 ms; 90/100 lamps lit at sample |
+| 300 observer clocks | 15.15 ms | 19.1 MB | p95 tick period 74 ms — budget broken at 2 CPUs |
+| 100 sticky pistons, clocked rows | 4.99 ms | 1.7 MB | Dust cycling; extension not observed (below) |
+| 300 sticky pistons, clocked rows | 7.20 ms | 3.9 MB | Same sampling caveat |
+
+Findings:
+
+- **Rails:** steady-state rail shape/power state does not recompute
+  per tick in any measurable slice; running cost is minecart entity
+  ticking and collisions. 180 carts plus 2,304 rail blocks stay
+  within baseline noise (≲0.5 ms). Carts bunch into trains on the
+  loops, so this prices collision-heavy traffic rather than
+  free-running single carts; rail *timing* parity against vanilla
+  remains awaiting test.
+- **Redstone dust:** the hot path is Mojang's
+  `DefaultRedstoneWireEvaluator` plus `CollectingNeighborUpdater` —
+  lab and live SF both set `redstone-implementation: VANILLA`. 100
+  observer clocks driving 1,000 dust cost roughly +5.4–8.4 ms
+  CPU/tick and a striking ~11.6 MB/tick of allocation (a candidate
+  for the systematic allocation pass to profile, not a patch: the
+  evaluator is upstream-current and update order is the vanilla
+  contract). Cheaper evaluators (Eigencraft, Alternate Current)
+  already ship as behavior-changing operator config; Sugarcane's
+  default stays vanilla.
+- **Pistons:** the fixture's liveness sampling is deterministic and
+  phase-locked to the synchronized observer clocks (identical
+  counts across three reruns), and `pistons_extended` read 0 at the
+  sample instant every time while dust demonstrably cycled. Piston
+  extension is therefore **unexercised/unverified** here; the piston
+  rows' CPU covers clocks and dust but does not isolate piston
+  motion. No cost anomaly is visible either way.
+
+**Decision: no rails/redstone/piston patch.** Revisit rails only if
+a live profile shows `RailState`/minecart frames prominent at
+>1,000-cart scale; revisit dust only via the allocation pass with a
+JFR profile of a real SF clock farm, and never by changing vanilla
+update order by default.
+
+## Benchmark data exports
+
+`dev/compat/export_benchmarks.py` writes the measured results above
+to `docs/benchmarks/*.json` (schema in `docs/benchmarks/schema.md`)
+for the castled.codes/sugarcane dashboard. Competitor figures are
+deliberately absent except the externally measured Mojang vanilla
+TNT row; everything else renders as "awaiting benchmark".
+
 ## Order of work
 
 1. ~~Static display entities~~ — measured; no patch warranted (above).
 2. ~~Hopper and inventory caching audit~~ — measured; no patch warranted (above).
 3. ~~Villager spatial sharing beyond 0014~~ — measured; no patch warranted (above).
 4. ~~Compat-layer and event dispatch overhead measurement~~ — measured; no patch warranted (above).
-5. TNT/redstone, then scheduling and memory passes.
+5. ~~TNT/explosions, external vanilla-comparable harness, rails and redstone~~ — measured; no patches warranted (above). Standardized JSON exported under `docs/benchmarks/`.
+6. Scheduling and systematic allocation passes (deferred candidates recorded in the roadmap table), then external-harness coverage for the remaining benchmark categories and the vanilla-preservation checklist.
 
 Every step updates this file with measured numbers or an explicit
 "no patch warranted" finding.

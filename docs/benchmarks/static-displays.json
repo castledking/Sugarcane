@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "static-displays",
+  "decision": "no-patch-warranted",
+  "fixture": "DisplayBench: static ItemDisplay grid, Interaction hitbox on every second display, one region; region-thread CPU via ThreadMXBean",
+  "source": "docs/performance-audit.md 'Measured: static display entities' (transcribed)",
+  "results": [
+    {
+      "entities": 0,
+      "region_cpu_ms_per_tick": 2.86
+    },
+    {
+      "entities": 7500,
+      "region_cpu_ms_per_tick": 10.76,
+      "marginal_us_per_entity_tick": 1.05
+    },
+    {
+      "entities": 22500,
+      "region_cpu_ms_per_tick": 17.08,
+      "marginal_us_per_entity_tick": 0.63
+    }
+  ],
+  "limitations": [
+    "Tick period saturates at the 50 ms budget; only CPU time prices sub-budget work",
+    "One player observing; tracker cost grows with viewer count"
+  ]
+}

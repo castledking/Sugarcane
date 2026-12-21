@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "rails-redstone-pistons-internal",
+  "decision": "no-patch-warranted",
+  "fixture": "TechBench (dev/compat/bench_tech.py): built structures in one region; TNT ignited or contraptions running inside the measurement window",
+  "source": "lab bench-tech-4/run/first.log TECHBENCH lines (parsed)",
+  "results": [
+    {
+      "scenario": "baseline",
+      "ticks": 226,
+      "tick_period_median_us": 50002,
+      "tick_period_p95_us": 50373,
+      "tick_period_max_us": 52905,
+      "region_cpu_us_per_tick": 3395,
+      "alloc_kb_per_tick": 155.3,
+      "gc_ms_window": 10
+    },
+    {
+      "scenario": "rails-loops-60",
+      "ticks": 266,
+      "tick_period_median_us": 50002,
+      "tick_period_p95_us": 50168,
+      "tick_period_max_us": 57790,
+      "region_cpu_us_per_tick": 1720,
+      "alloc_kb_per_tick": 288.1,
+      "gc_ms_window": 21,
+      "live": {
+        "minecarts": 60,
+        "minecarts_moving_at_sample": 0,
+        "lamps_lit_at_sample": 0,
+        "lamps": 0,
+        "pistons_extended_at_sample": 0,
+        "pistons": 0,
+        "dust_powered_at_sample": 0,
+        "dust": 0
+      }
+    },
+    {
+      "scenario": "rails-loops-180",
+      "ticks": 266,
+      "tick_period_median_us": 50000,
+      "tick_period_p95_us": 50147,
+      "tick_period_max_us": 50528,
+      "region_cpu_us_per_tick": 2043,
+      "alloc_kb_per_tick": 458.2,
+      "gc_ms_window": 4,
+      "live": {
+        "minecarts": 174,
+        "minecarts_moving_at_sample": 42,
+        "lamps_lit_at_sample": 0,
+        "lamps": 0,
+        "pistons_extended_at_sample": 0,
+        "pistons": 0,
+        "dust_powered_at_sample": 0,
+        "dust": 0
+      }
+    },
+    {
+      "scenario": "redstone-clocks-100",
+      "ticks": 265,
+      "tick_period_median_us": 50001,
+      "tick_period_p95_us": 52010,
+      "tick_period_max_us": 79313,
+      "region_cpu_us_per_tick": 11687,
+      "alloc_kb_per_tick": 11589.5,
+      "gc_ms_window": 68,
+      "live": {
+        "minecarts": 0,
+        "minecarts_moving_at_sample": 0,
+        "lamps_lit_at_sample": 90,
+        "lamps": 100,
+        "pistons_extended_at_sample": 0,
+        "pistons": 0,
+        "dust_powered_at_sample": 0,
+        "dust": 1000
+      }
+    },
+    {
+      "scenario": "redstone-clocks-300",
+      "ticks": 267,
+      "tick_period_median_us": 50008,
+      "tick_period_p95_us": 74440,
+      "tick_period_max_us": 92177,
+      "region_cpu_us_per_tick": 15154,
+      "alloc_kb_per_tick": 19078.3,
+      "gc_ms_window": 55,
+      "live": {
+        "minecarts": 0,
+        "minecarts_moving_at_sample": 0,
+        "lamps_lit_at_sample": 153,
+        "lamps": 300,
+        "pistons_extended_at_sample": 0,
+        "pistons": 0,
+        "dust_powered_at_sample": 0,
+        "dust": 3000
+      }
+    },
+    {
+      "scenario": "pistons-wall-100",
+      "ticks": 266,
+      "tick_period_median_us": 50000,
+      "tick_period_p95_us": 50106,
+      "tick_period_max_us": 50711,
+      "region_cpu_us_per_tick": 4988,
+      "alloc_kb_per_tick": 1689.9,
+      "gc_ms_window": 5,
+      "live": {
+        "minecarts": 0,
+        "minecarts_moving_at_sample": 0,
+        "lamps_lit_at_sample": 0,
+        "lamps": 0,
+        "pistons_extended_at_sample": 0,
+        "pistons": 100,
+        "dust_powered_at_sample": 180,
+        "dust": 400
+      }
+    },
+    {
+      "scenario": "pistons-wall-300",
+      "ticks": 266,
+      "tick_period_median_us": 49999,
+      "tick_period_p95_us": 50074,
+      "tick_period_max_us": 50577,
+      "region_cpu_us_per_tick": 7200,
+      "alloc_kb_per_tick": 3899.9,
+      "gc_ms_window": 21,
+      "live": {
+        "minecarts": 0,
+        "minecarts_moving_at_sample": 0,
+        "lamps_lit_at_sample": 0,
+        "lamps": 0,
+        "pistons_extended_at_sample": 0,
+        "pistons": 300,
+        "dust_powered_at_sample": 432,
+        "dust": 1200
+      }
+    }
+  ],
+  "limitations": [
+    "Single region, one wire player, lab geometry",
+    "Liveness counts are single-instant samples, not cycle-accurate parity",
+    "Vanilla redstone update order, rail timing, piston order: not yet externally verified",
+    "Liveness samples are deterministic and phase-locked to the (synchronized) observer clocks: identical counts across reruns. pistons_extended=0 at the sample instant in every run, so piston extension itself is unexercised/unverified by this fixture; piston-row CPU includes clocks and dust but piston motion is not isolated",
+    "Minecarts bunch into trains on the loops (42/174 moving at the sample instant at 180 carts; 6 carts lost deterministically), so rail numbers price collision-heavy train traffic, not free-running single carts",
+    "Lab and live SF both run redstone-implementation: VANILLA; measured dust cost is Mojang's DefaultRedstoneWireEvaluator, with Eigencraft/Alternate Current available only as behavior-changing operator config"
+  ]
+}

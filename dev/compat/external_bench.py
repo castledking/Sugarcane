@@ -1,0 +1,226 @@
+"""External benchmark harness: drives ANY Minecraft 26.x server jar (Mojang vanilla,
+Paper forks) through RCON + console only - no Bukkit fixtures required.
+
+Scenario mirrors the internal tnt-open bench: 49 TNT on independent stone
+platforms, ignited, tick time sampled with the vanilla `tick query` command,
+crater destruction probed afterwards. Results are written as JSON in the
+standard Sugarcane benchmark schema (see docs/benchmarks/schema.md).
+
+Usage: external_bench.py <server.jar> <workdir> <label> [extra java args...]
+"""
+import json
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RCON_PORT = 25575
+SERVER_PORT = 25599
+
+
+class Rcon:
+    def __init__(self, port, password):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        self.seq = 0
+        self._send(3, password)
+        rid, _, _ = self._recv()
+        if rid == -1:
+            raise RuntimeError("RCON auth failed")
+
+    def _send(self, kind, body):
+        self.seq += 1
+        data = struct.pack("<ii", self.seq, kind) + body.encode() + b"\x00\x00"
+        self.sock.sendall(struct.pack("<i", len(data)) + data)
+        return self.seq
+
+    def _recv(self):
+        def read(n):
+            buf = b""
+            while len(buf) < n:
+                chunk = self.sock.recv(n - len(buf))
+                if not chunk:
+                    raise RuntimeError("RCON closed")
+                buf += chunk
+            return buf
+        (size,) = struct.unpack("<i", read(4))
+        data = read(size)
+        rid, kind = struct.unpack("<ii", data[:8])
+        return rid, kind, data[8:-2].decode(errors="replace")
+
+    def cmd(self, command, timeout=10):
+        self.sock.settimeout(timeout)
+        rid = self._send(2, command)
+        out = ""
+        while True:
+            got, _, body = self._recv()
+            out += body
+            if got == rid:
+                return out
+
+
+TICK_RAW = []
+BUILD_RAW = []
+
+
+PREFIX = [""]  # learned command prefix: "" (vanilla) or "minecraft:" (some Bukkit routing)
+
+
+def vcmd(rcon, command):
+    bad = ("Unknown or incomplete", "Unknown command", "Incorrect argument")
+    out = rcon.cmd(PREFIX[0] + command)
+    if any(marker in out for marker in bad):
+        alt = "" if PREFIX[0] else "minecraft:"
+        retry = rcon.cmd(alt + command)
+        if not any(marker in retry for marker in bad):
+            PREFIX[0] = alt
+            return retry
+    return out
+
+
+INSTRUMENT = ["tick-query"]
+
+
+def tick_ms(rcon):
+    out = vcmd(rcon, "tick query")
+    avg = re.search(r"Average time per tick:\s*([0-9.]+)ms", out)
+    if not avg:
+        # Folia/Paper replace or disable the vanilla tick command; fall back to
+        # Paper's mspt report (last-5s average is the first value listed).
+        alt = rcon.cmd("mspt")
+        plain = re.sub(r"\u00a7.", "", alt)
+        nums = re.findall(r"[0-9]+(?:\.[0-9]+)?", plain.split(":", 1)[-1])
+        if nums:
+            INSTRUMENT[0] = "paper-mspt-5s-avg"
+            if len(TICK_RAW) < 3:
+                TICK_RAW.append(("mspt: " + plain.strip())[:160])
+            return float(nums[0])
+        if len(TICK_RAW) < 3:
+            TICK_RAW.append(out.strip()[:160])
+        return None
+    if len(TICK_RAW) < 3:
+        TICK_RAW.append(out.strip()[:160])
+    return float(avg.group(1))
+
+
+def main():
+    jar, workdir, label = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    extra = sys.argv[4:]
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "eula.txt").write_text("eula=true\n")
+    (workdir / "server.properties").write_text(
+        f"online-mode=false\nserver-port={SERVER_PORT}\nenable-rcon=true\nrcon.port={RCON_PORT}\n"
+        "rcon.password=bench\nlevel-type=minecraft\\:flat\nspawn-protection=0\nmax-tick-time=-1\n"
+        "view-distance=4\nsimulation-distance=4\n")
+    java = ["java", "-Xmx2G", "-XX:ActiveProcessorCount=2", *extra, "-jar", str(jar.resolve()), "nogui"]
+    log = (workdir / "server.log").open("wb")
+    proc = subprocess.Popen(java, cwd=workdir, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
+    try:
+        deadline = time.time() + 240
+        while time.time() < deadline:
+            if (workdir / "server.log").read_bytes().find(b"Done (") >= 0:
+                break
+            if proc.poll() is not None:
+                raise RuntimeError(f"server exited {proc.returncode}; see server.log")
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("server did not finish starting")
+        rcon = Rcon(RCON_PORT, "bench")
+        vcmd(rcon, "gamerule doTileDrops true")
+        vcmd(rcon, "setworldspawn 0 101 0")
+        vcmd(rcon, "gamerule spawnChunkRadius 8")
+        # 7x7 grid of TNT on stone platforms at y=100, 12 apart, forceloaded
+        BUILD_RAW.append("forceload: " + vcmd(rcon, "forceload add -48 -48 48 48").strip()[:120])
+        time.sleep(15)
+        spots = []
+        for gx in range(-36, 37, 12):
+            for gz in range(-36, 37, 12):
+                vcmd(rcon, f"fill {gx-5} 98 {gz-5} {gx+5} 100 {gz+5} stone")
+                spots.append((gx, gz))
+        # Verify the build landed: stone->stone replace counts without changes
+        pre = 0
+        for gx, gz in spots:
+            out = vcmd(rcon, f"fill {gx-5} 98 {gz-5} {gx+5} 100 {gz+5} stone replace stone")
+            if len(BUILD_RAW) < 3:
+                BUILD_RAW.append(out.strip()[:160])
+            nums = re.findall(r"filled\s+(\d+)", out)
+            pre += int(nums[0]) if nums else 0
+        BUILD_RAW.append(f"pre-count(stone->stone, may read 0 where identical states are skipped)={pre}")
+        time.sleep(10)
+        baseline = [tick_ms(rcon) for _ in range(5)]
+
+        def gametime():
+            out = vcmd(rcon, "time query gametime")
+            nums = re.findall(r"\d+", out)
+            return int(nums[-1]) if nums else None
+
+        start_gt, start_wall = gametime(), time.time()
+        for gx, gz in spots:
+            vcmd(rcon, f"summon tnt {gx} 101 {gz} {{Fuse:20}}")
+        samples = []
+        gt_series = []
+        end = time.time() + 20
+        prev_gt, prev_wall = start_gt, start_wall
+        while time.time() < end:
+            samples.append(tick_ms(rcon))
+            now_wall, now_gt = time.time(), gametime()
+            if now_gt is not None and prev_gt is not None and now_wall > prev_wall:
+                gt_series.append(round((now_gt - prev_gt) / (now_wall - prev_wall), 2))
+                prev_gt, prev_wall = now_gt, now_wall
+            time.sleep(0.5)
+        end_gt = gametime()
+        # Remaining-platform-stone count via ONE fill over the whole grid box:
+        # a single RCON response to parse, identically phrased on vanilla and
+        # Bukkit. Only platform stone exists in the box, so the count is exact.
+        log_mark = (workdir / "server.log").stat().st_size
+        out = vcmd(rcon, "fill -41 98 -41 41 100 41 air replace stone")
+        BUILD_RAW.append("crater-box: " + out.strip()[:160])
+        nums = re.findall(r"filled\s+(\d+)", out)
+        if not nums and "No blocks were filled" not in out:
+            # Bukkit RCON returns an empty body for some commands while the
+            # feedback still lands in the server log; read it from there.
+            time.sleep(1)
+            with (workdir / "server.log").open("rb") as fh:
+                fh.seek(log_mark)
+                tail = fh.read().decode(errors="replace")
+            nums = re.findall(r"filled\s+(\d+)", tail)
+            if nums:
+                BUILD_RAW.append("crater-box via server.log (empty RCON body)")
+        remaining = int(nums[0]) if nums else (0 if "No blocks were filled" in out else None)
+        destroyed = None if remaining is None else 363 * len(spots) - remaining
+        probed = 363 * len(spots)
+        clean = [s for s in samples if s is not None]
+        result = {
+            "schema": 1, "benchmark": "tnt-open-external", "label": label,
+            "software_jar": jar.name, "tnt": len(spots),
+            "baseline_avg_tick_ms": [s for s in baseline if s is not None],
+            "tick_query_ms_samples": clean,
+            "tick_query_ms_max": max(clean) if clean else None,
+            "gametime_ticks_per_sec_min": min(gt_series) if gt_series else None,
+            "gametime_ticks_per_sec_series": gt_series,
+            "gametime_ticks_elapsed": (end_gt - start_gt) if (end_gt is not None and start_gt is not None) else None,
+            "platform_stone_destroyed": destroyed, "platform_stone_total": probed,
+            "tick_instrument": INSTRUMENT[0], "tick_query_raw_samples": TICK_RAW, "build_raw": BUILD_RAW,
+            "method": "RCON tick query sampling (server-reported average tick time); "
+                      "ignitions issued sequentially over RCON, so explosions may "
+                      "spread across a few ticks - treat as an equivalent-workload "
+                      "comparison, not a single-tick spike measurement.",
+        }
+        (workdir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps({k: result[k] for k in
+                          ("label", "tnt", "tick_query_ms_max", "platform_stone_destroyed", "platform_stone_total")}))
+        try:
+            rcon.cmd("stop", timeout=5)
+        except Exception:
+            pass
+        proc.wait(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        log.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "villagers",
+  "decision": "no-patch-warranted",
+  "fixture": "VillagerBench: librarians in one region, trading-hall pits vs open roam, frozen work-time daylight",
+  "source": "docs/performance-audit.md 'Measured: villagers' (transcribed)",
+  "results": [
+    {
+      "population": 100,
+      "hall_region_cpu_ms_per_tick": 3.83,
+      "roam_region_cpu_ms_per_tick": 3.36,
+      "hall_alloc_kb_per_tick": 835,
+      "roam_alloc_kb_per_tick": 623
+    },
+    {
+      "population": 500,
+      "hall_region_cpu_ms_per_tick": 12.11,
+      "roam_region_cpu_ms_per_tick": 11.54,
+      "hall_alloc_kb_per_tick": 4091,
+      "roam_alloc_kb_per_tick": 2581
+    },
+    {
+      "population": 1000,
+      "hall_region_cpu_ms_per_tick": 21.87,
+      "roam_region_cpu_ms_per_tick": 16.86,
+      "hall_alloc_kb_per_tick": 7621,
+      "roam_alloc_kb_per_tick": 5048
+    },
+    {
+      "population": 2000,
+      "hall_region_cpu_ms_per_tick": 40.45,
+      "roam_region_cpu_ms_per_tick": 28.18,
+      "hall_alloc_kb_per_tick": 15475,
+      "roam_alloc_kb_per_tick": 9430
+    }
+  ],
+  "parity": [
+    "No iron golems produced in frozen-day windows; golem production parity is unexercised (awaiting test)"
+  ],
+  "limitations": [
+    "Lab uses near-vanilla villager rates; live SF config throttles some POI behaviors further",
+    "Allocation candidate deferred: none recorded for villagers"
+  ]
+}
