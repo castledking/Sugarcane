@@ -57,7 +57,7 @@ before any port.
 | --- | --- |
 | Static display entity fast path | **Measured 2026-12-20: no patch warranted.** 0.6–1.0 µs/entity/tick, diffuse across entity ticking and the Moonrise tracker; see "Measured: static display entities" below |
 | Event-driven hopper caching | **Measured 2026-12-20: no patch warranted.** Upstream Paper+Canvas hopper suite already covers the safe wins; failed attempts cost ≤0.5 µs at bench scale and Lithium-style change counters are unsafe under Bukkit ItemStack mutation; see "Measured: hoppers" below |
-| Shared villager sensor calculations | Partial: POI read cache + stable local sensors (0014); cross-villager sharing not done |
+| Shared villager sensor calculations | **Measured 2026-12-20: no shared-query patch warranted.** Sensors already share within each brain; the remaining per-villager cost is diffuse brain/sensor/pathfinding work (~13–19 µs/villager/tick) with no shareable slice large enough to justify cross-villager invalidation machinery; see "Measured: villagers" below |
 | Pathfinding cache/invalidation | Not audited yet |
 | Entity collision optimization | Not audited yet (Canvas/Moonrise overlap likely) |
 | TNT explosion caching | Not audited yet |
@@ -223,11 +223,82 @@ transfer by `hopperCheck` ticks with no item loss or duplication.
 Measured deviation from vanilla transfer behavior in steady state:
 none.
 
+## Measured: villagers (2026-12-20)
+
+Fixture: `dev/compat/bench_villagers.py` + `VillagerBench` probe on the
+same 26.4.1 lab jar, daylight frozen at work time. Two layouts at
+100/500/1,000/2,000 librarians in one ticking region: **hall** (1-block
+pits on a 2-block grid, lectern at each rim, beds interspersed) and
+**roam** (open platform, lecterns/beds scattered), plus roam with a
+loose zombie at 500. Lab config is near-vanilla for villager rates
+(lobotomize disabled, no `acquirepoi` throttle); live SF additionally
+sets `behavior.villager.acquirepoi: 600`, `validatenearbypoi: 200`,
+and `sensor.villager.secondarypoisensor: 100`, so live POI-behavior
+cost runs below these numbers while sensor costs match.
+
+Region CPU per tick (ms) and allocation (KB/tick), baseline 2.51 ms:
+
+| Population | hall CPU | hall alloc | roam CPU | roam alloc |
+| --- | --- | --- | --- | --- |
+| 100 | 3.83 | 835 | 3.36 | 623 |
+| 500 | 12.11 | 4,091 | 11.54 | 2,581 |
+| 1,000 | 21.87 | 7,621 | 16.86 | 5,048 |
+| 2,000 | 40.45 | 15,475 | 28.18 | 9,430 |
+
+Roam-zombie at 500 measured 12.10 ms — indistinguishable from plain
+roam; no iron golems were produced in any window (no sleeping/gossip
+cycle in 17 s of frozen daytime, so golem summoning is unexercised by
+this fixture), and lobotomized counts were 0 (feature disabled).
+
+Findings:
+
+- **Cost is linear, ~19 µs/villager/tick in the hall and ~13–18 µs
+  roaming.** No quadratic blowup at fixed density: sensor boxes are
+  range-bounded and sensor phases are staggered. Extrapolation is the
+  actionable part — a 1,000-villager trading-hall region spends
+  ~19 ms of its 50 ms budget on villager brains alone at vanilla
+  rates, and 2,000 in one region breaks the budget (mean tick
+  53.6 ms, p95 74 ms in the bench).
+- **Within-brain sharing already exists.** Babies/hostiles/golem
+  sensors reuse the `NEAREST_LIVING_ENTITIES` list; line-of-sight is
+  lazily cached per sensor cycle (`NearestVisibleLivingEntities`);
+  0014 removed repeated distance computation from the sorts and cached
+  POI section lookups per search; 0011 bounds POI searches to the
+  owned footprint. The remaining work is diffuse: top busy frames are
+  `Brain.startEachNonRunningBehavior`/declarative triggers,
+  `PoiCompetitorScan` (hall), `PathFinder.findPath` /
+  `PathNavigation.createPath`, and the entity-list merge sort — each
+  only ~2–4% of samples at 2,000 villagers.
+- **Cross-villager sharing has no slice worth its invalidation
+  contract.** The largest candidate, `PoiCompetitorScan`, re-reads
+  every visible villager's job-site memory per trigger; a shared
+  per-tick job-site index would go stale whenever any brain writes
+  `JOB_SITE` mid-tick (acquire/release in the same tick is observable
+  vanilla behavior) and would need hooks on every brain memory write
+  to stay correct. Shared entity-scan snapshots still need per-body
+  distance sorting and per-body line-of-sight. Shared pathfinding by
+  destination inherits block-change invalidation for at most ~3% of
+  samples. None clears the correctness bar at these magnitudes.
+- **The levers that exist are config, already shipped:** Paper sensor
+  and behavior tick rates (Sugarcane 0010), villager search radii
+  (0011), and trading-cell lobotomization (`sugarcane.villagers.
+  lobotomize`, currently disabled on SF; `wait-until-trade-locked`
+  defaults true). Raising sensor intervals or enabling lobotomize for
+  trade-locked hall villagers are behavior-changing operator choices,
+  not patches.
+
+**Decision: no shared-spatial-query patch.** Revisit if a live SF
+profile shows a single villager subsystem (competitor scan, sensor
+lists, or pathfinding) above ~10% of a region's MSPT, or if SF grows a
+>1,000-villager single-region hall without lobotomize/tick-rate
+mitigations — and measure that hall with JFR before designing any
+sharing.
+
 ## Order of work
 
 1. ~~Static display entities~~ — measured; no patch warranted (above).
 2. ~~Hopper and inventory caching audit~~ — measured; no patch warranted (above).
-3. Villager spatial sharing beyond 0014.
+3. ~~Villager spatial sharing beyond 0014~~ — measured; no patch warranted (above).
 4. Compat-layer and event dispatch overhead measurement (we sell this;
    we should know its price).
 5. TNT/redstone, then scheduling and memory passes.

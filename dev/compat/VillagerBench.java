@@ -1,0 +1,283 @@
+package lab;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.IronGolem;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Villager;
+import org.bukkit.entity.Zombie;
+import org.bukkit.plugin.java.JavaPlugin;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+
+/** Disposable lab fixture measuring region tick cost of villager populations. Never install on a live server. */
+public final class VillagerBench extends JavaPlugin {
+    private final List<Location> placed = new ArrayList<>();
+    private final List<UUID> spawned = new ArrayList<>();
+    private ScheduledTask measuring;
+    private final List<Long> deltas = new ArrayList<>();
+    private long lastNanos;
+    private java.util.Map<Long, Long> cpuStart = java.util.Map.of();
+    private java.util.Map<Long, Long> allocStart = java.util.Map.of();
+    private long gcStartMillis;
+    private volatile boolean sampling;
+    private final java.util.Map<String, Integer> hot = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile int samples;
+
+    private void startSampler() {
+        hot.clear();
+        samples = 0;
+        sampling = true;
+        Thread sampler = new Thread(() -> {
+            while (sampling) {
+                for (var entry : Thread.getAllStackTraces().entrySet()) {
+                    if (!entry.getKey().getName().contains("Region Scheduler")) continue;
+                    StackTraceElement[] stack = entry.getValue();
+                    if (stack.length == 0) continue;
+                    samples++;
+                    for (int i = 0; i < Math.min(6, stack.length); i++) {
+                        hot.merge(stack[i].getClassName() + "." + stack[i].getMethodName(), 1, Integer::sum);
+                    }
+                }
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException ex) {
+                    return;
+                }
+            }
+        }, "VillagerBenchSampler");
+        sampler.setDaemon(true);
+        sampler.start();
+    }
+
+    private static java.util.Map<Long, Long> regionCpu() {
+        var mx = java.lang.management.ManagementFactory.getThreadMXBean();
+        if (!mx.isThreadCpuTimeSupported()) return java.util.Map.of();
+        if (!mx.isThreadCpuTimeEnabled()) mx.setThreadCpuTimeEnabled(true);
+        var out = new java.util.HashMap<Long, Long>();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().contains("Region Scheduler") || thread.getName().contains("Tick Thread")) {
+                long ns = mx.getThreadCpuTime(thread.threadId());
+                if (ns >= 0) out.put(thread.threadId(), ns);
+            }
+        }
+        return out;
+    }
+
+    private static java.util.Map<Long, Long> regionAlloc() {
+        var out = new java.util.HashMap<Long, Long>();
+        if (!(java.lang.management.ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean mx)) return out;
+        if (!mx.isThreadAllocatedMemorySupported()) return out;
+        if (!mx.isThreadAllocatedMemoryEnabled()) mx.setThreadAllocatedMemoryEnabled(true);
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().contains("Region Scheduler") || thread.getName().contains("Tick Thread")) {
+                long bytes = mx.getThreadAllocatedBytes(thread.threadId());
+                if (bytes >= 0) out.put(thread.threadId(), bytes);
+            }
+        }
+        return out;
+    }
+
+    private static long gcMillis() {
+        long total = 0;
+        for (var gc : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+            long time = gc.getCollectionTime();
+            if (time > 0) total += time;
+        }
+        return total;
+    }
+
+    @Override
+    public void onEnable() {
+        if (!Boolean.getBoolean("lab.villagerbench")) throw new IllegalStateException("Use only the disconnected fixture");
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player player) || args.length == 0) return true;
+        switch (args[0]) {
+            case "build" -> player.getScheduler().run(this, task -> build(player, args[1], Integer.parseInt(args[2])), null);
+            case "inspect" -> player.getScheduler().run(this, task -> inspect(args[1]), null);
+            case "clear" -> player.getScheduler().run(this, task -> clear(), null);
+            case "measure-start" -> {
+                deltas.clear();
+                cpuStart = regionCpu();
+                allocStart = regionAlloc();
+                gcStartMillis = gcMillis();
+                startSampler();
+                lastNanos = System.nanoTime();
+                Location anchor = player.getLocation();
+                measuring = Bukkit.getRegionScheduler().runAtFixedRate(this, anchor, task -> {
+                    long now = System.nanoTime();
+                    deltas.add(now - lastNanos);
+                    lastNanos = now;
+                }, 1, 1);
+                getLogger().info("VILLAGERBENCH measuring");
+            }
+            case "measure-stop" -> {
+                if (measuring != null) measuring.cancel();
+                measuring = null;
+                var sorted = deltas.stream().mapToLong(Long::longValue).sorted().toArray();
+                if (sorted.length < 10) {
+                    getLogger().info("VILLAGERBENCH_STATS label=" + args[1] + " ticks=" + sorted.length);
+                    return true;
+                }
+                long median = sorted[sorted.length / 2];
+                long p95 = sorted[(int) (sorted.length * 0.95)];
+                long max = sorted[sorted.length - 1];
+                double mean = deltas.stream().mapToLong(Long::longValue).average().orElse(0);
+                long cpuNs = 0;
+                for (var entry : regionCpu().entrySet()) {
+                    cpuNs += entry.getValue() - cpuStart.getOrDefault(entry.getKey(), entry.getValue());
+                }
+                long allocBytes = 0;
+                for (var entry : regionAlloc().entrySet()) {
+                    allocBytes += entry.getValue() - allocStart.getOrDefault(entry.getKey(), entry.getValue());
+                }
+                getLogger().info(String.format(java.util.Locale.ROOT,
+                    "VILLAGERBENCH_STATS label=%s ticks=%d median_us=%d p95_us=%d max_us=%d mean_us=%.0f region_cpu_us_per_tick=%.0f alloc_kb_per_tick=%.1f gc_ms=%d",
+                    args[1], sorted.length, median / 1000, p95 / 1000, max / 1000, mean / 1000.0,
+                    cpuNs / 1000.0 / sorted.length, allocBytes / 1024.0 / sorted.length,
+                    gcMillis() - gcStartMillis));
+                sampling = false;
+                if (samples > 0) {
+                    hot.entrySet().stream()
+                        .sorted((a, b) -> b.getValue() - a.getValue())
+                        .limit(16)
+                        .forEach(e -> getLogger().info(String.format(java.util.Locale.ROOT,
+                            "VILLAGERBENCH_HOT label=%s samples=%d count=%d frame=%s",
+                            args[1], samples, e.getValue(), e.getKey())));
+                }
+            }
+            default -> { }
+        }
+        return true;
+    }
+
+    private Block set(Location at, Material material) {
+        Block block = at.getBlock();
+        block.setType(material, false);
+        placed.add(at.clone());
+        return block;
+    }
+
+    private void build(Player player, String scenario, int count) {
+        long started = System.nanoTime();
+        org.bukkit.World world = player.getWorld();
+        int baseX = player.getLocation().getBlockX();
+        int baseZ = player.getLocation().getBlockZ();
+        int y = player.getLocation().getBlockY() + 4;
+        int side = (int) Math.ceil(Math.sqrt(count));
+        int half = side; // grid extent in blocks at spacing 2 is 2*side, centered via -side offset
+
+        // Platform (and hall pits) first
+        for (int gx = -half - 2; gx <= half + 2; gx++) {
+            for (int gz = -half - 2; gz <= half + 2; gz++) {
+                set(new Location(world, baseX + gx, y - 1, baseZ + gz), Material.STONE);
+            }
+        }
+        boolean hall = scenario.equals("hall");
+        boolean zombie = scenario.equals("roam-zombie");
+        if (!hall && !scenario.equals("roam") && !zombie) {
+            getLogger().warning("VILLAGERBENCH unknown scenario " + scenario);
+            return;
+        }
+        int made = 0;
+        for (int i = 0; i < count; i++) {
+            int gx = (i % side) * 2 - side;
+            int gz = (i / side) * 2 - side;
+            Location cell = new Location(world, baseX + gx, y, baseZ + gz);
+            if (hall) {
+                // 2-deep pit the villager cannot climb out of, lectern at rim, bed row behind every 5th pit row
+                cell.getBlock().setType(Material.AIR, false);
+                placed.add(cell.clone());
+                Location pitFloor = cell.clone().add(0, -1, 0);
+                // platform top is y-1; deepen: remove platform block, floor is y-2 (set below)
+                pitFloor.getBlock().setType(Material.AIR, false);
+                set(cell.clone().add(0, -2, 0), Material.STONE);
+                set(cell.clone().add(0, 0, -1), Material.LECTERN);
+                if ((i / side) % 5 == 0 && (i % side) % 2 == 0) set(cell.clone().add(0, 0, 1), Material.RED_BED);
+                Villager villager = world.spawn(cell.clone().add(0.5, -1, 0.5), Villager.class);
+                villager.setProfession(Villager.Profession.LIBRARIAN);
+                villager.setPersistent(false);
+                spawned.add(villager.getUniqueId());
+            } else {
+                if (i % 7 == 0) set(cell.clone().add(1, 0, 0), Material.LECTERN);
+                if (i % 11 == 0) set(cell.clone().add(-1, 0, 0), Material.RED_BED);
+                Villager villager = world.spawn(cell.clone().add(0.5, 0, 0.5), Villager.class);
+                villager.setProfession(Villager.Profession.LIBRARIAN);
+                villager.setPersistent(false);
+                spawned.add(villager.getUniqueId());
+            }
+            made++;
+        }
+        if (zombie) {
+            Zombie z = world.spawn(new Location(world, baseX + 0.5, y, baseZ + 0.5), Zombie.class);
+            z.setPersistent(false);
+            spawned.add(z.getUniqueId());
+        }
+        getLogger().info("VILLAGERBENCH built " + scenario + " villagers=" + made + " blocks=" + placed.size()
+            + " in " + (System.nanoTime() - started) / 1_000_000 + "ms");
+    }
+
+    private void inspect(String label) {
+        List<Villager> villagers = new ArrayList<>();
+        int golems = 0;
+        org.bukkit.World world = null;
+        for (UUID id : spawned) {
+            var entity = Bukkit.getEntity(id);
+            if (entity instanceof Villager villager) {
+                villagers.add(villager);
+                world = villager.getWorld();
+            }
+        }
+        if (world != null) golems = world.getEntitiesByClass(IronGolem.class).size();
+        int sampled = Math.min(200, villagers.size());
+        int lobotomized = 0;
+        int checked = 0;
+        for (int i = 0; i < sampled; i++) {
+            Villager villager = villagers.get((int) ((long) i * villagers.size() / Math.max(1, sampled)));
+            try {
+                Object handle = villager.getClass().getMethod("getHandle").invoke(villager);
+                Object result = handle.getClass().getMethod("isLobotomized").invoke(handle);
+                checked++;
+                if (Boolean.TRUE.equals(result)) lobotomized++;
+            } catch (ReflectiveOperationException ignored) {
+                break;
+            }
+        }
+        getLogger().info("VILLAGERBENCH_INSPECT label=" + label + " villagers=" + villagers.size()
+            + " golems_in_world=" + golems + " lobotomized=" + lobotomized + "/" + checked);
+    }
+
+    private void clear() {
+        int blocks = 0;
+        org.bukkit.World world = null;
+        for (Location at : placed) {
+            world = at.getWorld();
+            at.getBlock().setType(Material.AIR, false);
+            blocks++;
+        }
+        placed.clear();
+        int gone = 0;
+        for (UUID id : spawned) {
+            var entity = Bukkit.getEntity(id);
+            if (entity != null) {
+                entity.remove();
+                gone++;
+            }
+        }
+        spawned.clear();
+        if (world != null) {
+            for (IronGolem golem : world.getEntitiesByClass(IronGolem.class)) golem.remove();
+        }
+        getLogger().info("VILLAGERBENCH cleared blocks=" + blocks + " entities=" + gone);
+    }
+}
