@@ -50,9 +50,14 @@ public final class LegacyCompat {
 
     private LegacyCompat() {}
 
-    private record Frame(Session session, Owner owner, LegacyTask task, Player chatSender, boolean startupWorker) {
+    /** An owner is held right now. An origin only remembers who started work that has since left the tick threads. */
+    record Frame(Session session, Owner owner, LegacyTask task, Player chatSender, boolean startupWorker, Owner origin) {
         Frame(Session session, Owner owner, LegacyTask task) {
-            this(session, owner, task, null, false);
+            this(session, owner, task, null, false, null);
+        }
+
+        Owner place() {
+            return this.owner != null ? this.owner : this.origin;
         }
     }
 
@@ -278,7 +283,7 @@ public final class LegacyCompat {
         // listener call, never for a subsequent background job.
         Player chatSender = session.profile.ownerAndAsync()
             && event instanceof AsyncPlayerChatEvent chat && chat.isAsynchronous() ? chat.getPlayer() : null;
-        ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender, false)).call(() -> {
+        ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender, false, null)).call(() -> {
             listener.callEvent(event);
             return null;
         });
@@ -323,9 +328,13 @@ public final class LegacyCompat {
         Session session = session(plugin);
         if (session == null) return null;
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
-        if (frame == null || frame.session != session
-            || plugin.getClass().getClassLoader() != callback.getClass().getClassLoader()) {
-            throw denied(session, "schedule", null, "missing owner or foreign callback");
+        if (!ownCallback(session, callback)) throw denied(session, "schedule", null, foreign(callback));
+        if (frame == null) {
+            throw denied(session, "schedule", null, "missing owner: this thread or callback was not started by one of the "
+                + "plugin's own events, commands or tasks");
+        }
+        if (frame.session != session) {
+            throw denied(session, "schedule", null, "foreign callback: called while " + frame.session.plugin.getName() + " was running");
         }
         if (frame.owner == null) {
             if (frame.chatSender != null && delay == 0 && period < 0) {
@@ -340,7 +349,16 @@ public final class LegacyCompat {
             }
             String known = PackManagerHandoffs.explain(plugin.getPluginMeta(), callback, delay, period);
             if (known != null) throw new UnsupportedOperationException(known);
-            throw denied(session, "schedule", null, "missing owner or foreign callback");
+            // Background work that a player, entity or block started goes back to that owner. Its result can only
+            // reach state there, and the server still checks every access. The global tick owns none of that state.
+            if (session.profile.ownerAndAsync() && frame.origin != null && frame.origin != Owner.Global.INSTANCE) {
+                return submit(session, frame.origin, callback, Math.max(1, delay), period);
+            }
+            throw denied(session, "schedule", null, "missing owner: " + (frame.origin == Owner.Global.INSTANCE
+                ? "background work started from the global tick (startup, the console or a global timer), "
+                    + "so nothing says which player or block " + callback.getClass().getName() + " will use"
+                : "an asynchronous event or repeating async timer belongs to no player or block, so nothing says where "
+                    + callback.getClass().getName() + " may run"));
         }
         boolean correction = session.profile == Profile.MACE && frame.owner instanceof Owner.Following
             && frame.task == null && delay == 1 && period < 0;
@@ -359,14 +377,26 @@ public final class LegacyCompat {
         }
         Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
         ClassLoader loader = plugin.getClass().getClassLoader();
-        if (callback.getClass().getClassLoader() != loader || (frame != null && frame.session != session)) {
+        if (!ownCallback(session, callback) || (frame != null && frame.session != session)) {
             throw denied(session, "async task", null, "foreign callback or plugin context");
         }
         if (frame == null && (session.profile != Profile.OWNER_AND_ASYNC_WORKER || delay != 0 || period != -1
             || Bukkit.isPrimaryThread() || !directWorkerCaller(loader))) {
             throw denied(session, "async task", null, "missing plugin context or foreign callback");
         }
-        return submit(session, Owner.Async.INSTANCE, callback, delay, period);
+        // A repeating timer outlives whoever started it and usually serves everyone. Never give it an origin.
+        Owner origin = frame != null && period < 0 ? frame.place() : null;
+        return submit(session, Owner.Async.INSTANCE, origin, callback, delay, period);
+    }
+
+    /** The plugin's own class, or its own future step handed to its own executor. */
+    private static boolean ownCallback(Session session, Object callback) {
+        return callback.getClass().getClassLoader() == session.plugin.getClass().getClassLoader()
+            || callback instanceof LegacyFutures.Step step && step.session() == session;
+    }
+
+    private static String foreign(Object callback) {
+        return "foreign callback: " + callback.getClass().getName() + " belongs to another plugin or library";
     }
 
     // A detached worker may enqueue only its own immediate async callback. Never infer a tick owner.
@@ -390,12 +420,16 @@ public final class LegacyCompat {
     }
 
     static BukkitTask submit(Session session, Owner owner, Object callback, long delay, long period) {
+        return submit(session, owner, null, callback, delay, period);
+    }
+
+    private static BukkitTask submit(Session session, Owner owner, Owner origin, Object callback, long delay, long period) {
         LegacyTask task;
         synchronized (session) {
             if (!session.live()) throw denied(session, "schedule", owner, "plugin disabled");
             do {
                 int id = IDS.updateAndGet(old -> old == Integer.MAX_VALUE ? ID_BASE + 1 : old + 1);
-                task = new LegacyTask(id, session, owner, callback, period);
+                task = new LegacyTask(id, session, owner, origin, callback, period);
             } while (TASKS.putIfAbsent(task.getTaskId(), task) != null);
         }
         task.submit(delay);
@@ -424,11 +458,30 @@ public final class LegacyCompat {
         }
         // The worker owns no world data. A same-loader sync continuation uses the
         // existing session-checked global timer path, including disable cancellation.
-        ScopedValue.where(CURRENT, new Frame(session, null, null, null, true)).run(action);
+        ScopedValue.where(CURRENT, new Frame(session, null, null, null, true, null)).run(action);
     }
 
     static void invoke(LegacyTask task, Owner owner, Runnable action) {
-        ScopedValue.where(CURRENT, new Frame(task.session, owner, task)).run(action);
+        ScopedValue.where(CURRENT, new Frame(task.session, owner, task, null, false, task.origin)).run(action);
+    }
+
+    /** The context a plugin's own callback is registered from. Another loader's callback never borrows it. */
+    static @Nullable Frame context(Object callback) {
+        Frame frame = context();
+        return frame != null && callback.getClass().getClassLoader() == frame.session.plugin.getClass().getClassLoader() ? frame : null;
+    }
+
+    static @Nullable Frame context() {
+        Frame frame = CURRENT.isBound() ? CURRENT.get() : null;
+        return frame != null && bridgeable(frame.session) ? frame : null;
+    }
+
+    /** Run a future's callback with the origin it was registered from. It only owns that place if this thread does. */
+    static <T> T resume(Frame from, ScopedValue.CallableOp<T, RuntimeException> action) {
+        if (CURRENT.isBound() && CURRENT.get() == from) return action.call();
+        Owner place = from.place();
+        Owner held = place != null && place.current() ? place : null;
+        return ScopedValue.where(CURRENT, new Frame(from.session, held, null, null, false, place)).call(action);
     }
 
     static void remove(LegacyTask task) {

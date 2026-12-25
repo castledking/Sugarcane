@@ -10,16 +10,19 @@ final class LegacyTask implements BukkitTask {
     final LegacyCompat.Session session;
     private final int id;
     private final Owner owner;
+    /** Who started this background work. Only a scheduling address for its results, never proof of ownership. */
+    final Owner origin;
     private final Object callback;
     private final long period;
     private volatile ScheduledTask delegate;
     private volatile boolean cancelled;
     private volatile boolean running;
 
-    LegacyTask(int id, LegacyCompat.Session session, Owner owner, Object callback, long period) {
+    LegacyTask(int id, LegacyCompat.Session session, Owner owner, Owner origin, Object callback, long period) {
         this.id = id;
         this.session = session;
         this.owner = owner;
+        this.origin = origin;
         this.callback = callback;
         this.period = period;
     }
