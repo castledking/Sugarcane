@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 22:41:29 -0800
+Subject: [PATCH] Sugarcane - Restart exactly like /stop
+
+/restart was missing and Bukkit.spigot().restart() failed. Both now register the
+start script once and hand over to the region shutdown thread, which kicks
+players and saves every region.
+
+diff --git a/src/main/java/io/papermc/paper/command/PaperCommands.java b/src/main/java/io/papermc/paper/command/PaperCommands.java
+index 57be5623d345a10ae3ff373aeda6d9444f72bf01..37e1b43e179f6a983c75a94aa1f2a725dee2932f 100644
+--- a/src/main/java/io/papermc/paper/command/PaperCommands.java
++++ b/src/main/java/io/papermc/paper/command/PaperCommands.java
+@@ -27,7 +27,7 @@ public final class PaperCommands {
+         COMMANDS.put("paper", new PaperCommand("paper"));
+         // Folia & Canvas start - region threading
+         // COMMANDS.put("tps", new TicksPerSecondCommand("tps")); // from spigot
+-        // COMMANDS.put("restart", new RestartCommand("restart")); // from spigot
++        COMMANDS.put("restart", new RestartCommand("restart")); // from spigot // Sugarcane - Restart exactly like /stop
+         COMMANDS.put("tps", new io.papermc.paper.threadedregions.commands.CommandServerHealth());
+         // Folia & Canvas end - region threading
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 90ff5d1e5d10f13d20109352c7852c29bad369a5..bbf7a658481ffdfe441e6b261d5382215c1ee353 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -2833,13 +2833,7 @@ public final class CraftServer implements Server {
+ 
+     @Override
+     public void restart() {
+-        // Canvas start - region threading
+-        // we disable this command, why the fuck isn't this throwing already
+-        if (true) {
+-            throw new UnsupportedOperationException("Unsupported in region threading");
+-        }
+-        // Canvas end - region threading
+-        org.spigotmc.RestartCommand.restart();
++        org.spigotmc.RestartCommand.restart(); // Sugarcane - Restart exactly like /stop
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/spigotmc/RestartCommand.java b/src/main/java/org/spigotmc/RestartCommand.java
+index 9c652b986c196e878fecb5dca56261a1b94e2483..8f64ed5a3598c992c385b18be83fba1692fd131e 100644
+--- a/src/main/java/org/spigotmc/RestartCommand.java
++++ b/src/main/java/org/spigotmc/RestartCommand.java
+@@ -9,6 +9,7 @@ import org.bukkit.command.CommandSender;
+ import org.bukkit.craftbukkit.util.CraftChatMessage;
+ 
+ public class RestartCommand extends Command {
++    private static final java.util.concurrent.atomic.AtomicBoolean RESTARTING = new java.util.concurrent.atomic.AtomicBoolean(); // Sugarcane - Restart exactly like /stop
+ 
+     public RestartCommand(String name) {
+         super(name);
+@@ -20,7 +21,7 @@ public class RestartCommand extends Command {
+     @Override
+     public boolean execute(CommandSender sender, String currentAlias, String[] args) {
+         if (this.testPermission(sender)) {
+-            MinecraftServer.getServer().processQueue.add(RestartCommand::restart);
++            RestartCommand.restart(); // Sugarcane - The region scheduler has no process queue, and the shutdown thread does the work
+         }
+         return true;
+     }
+@@ -30,12 +31,19 @@ public class RestartCommand extends Command {
+     }
+ 
+     private static void restart(final String restartScript) {
+-        // Canvas start - region threading
+-        // we disable this command, why the fuck isn't this throwing already
++        // Sugarcane start - Restart exactly like /stop. The region shutdown thread kicks players and saves every region
+         if (true) {
+-            throw new UnsupportedOperationException("Unsupported in region threading");
++            final MinecraftServer server = MinecraftServer.getServer();
++            if (!server.isRunning() || !RESTARTING.compareAndSet(false, true)) return; // A second hook would start two servers
++            if (addShutdownHook(restartScript)) {
++                MinecraftServer.LOGGER.info("Attempting to restart with {}", restartScript);
++            } else {
++                MinecraftServer.LOGGER.info("Startup script '{}' does not exist! Stopping server.", restartScript);
++            }
++            server.halt(false, true);
++            return;
+         }
+-        // Canvas end - region threading
++        // Sugarcane end - Restart exactly like /stop
+         try {
+             // Paper - extract method and cleanup
+             boolean isRestarting = addShutdownHook(restartScript);
