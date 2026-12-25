@@ -322,6 +322,26 @@ python3 -B dev/compat/check_rewards.py "$CANVAS" "$MOJANG" "$EULA" "$INPUTS" "$T
 
 Inspect `first.rewards` and `restart.rewards` in each `result.json`. A successful run requires exactly one kit use, a saved cooldown, one snowball, one diamond, both daily clicks and a populated skills screen on each start. The original fork run exited 1 after both boots. The kit consumed a use before console dispatch failed, and unowned callbacks prevented the daily menu from opening. Paper retained both items exactly once. The skills screen opened on both servers. Skill progression, kit item files and the wider helper feature set are outside this test.
 
+## LibsDisguises 26.12.15 on Canvas 26.4
+
+Supply a reviewed archive (`945e69c2…68e5d2` free b1860, `3919e98e…2433ae`
+free b1858 or `af746cfa…6b946` premium b1858) and its packetevents dependency.
+All are admitted automatically by exact fingerprint with no compatibility
+config file. These are loader fingerprints. The check pins the whole files.
+
+```sh
+python3 -B dev/compat/check_disguises.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/disguises" "$LIBSDISGUISES" "$PACKETEVENTS"
+```
+
+These builds ship no `v26_R4_Folia` reflection manager, so stock Folia
+startup fails before any disguise values load. The reviewed build loads its
+v26_R4 manager instead, with the entity tracker using the ownership-checked
+moonrise lookup the missing Folia class provided. The fixture disguises one
+player as a cow through the vendor API, has a second player verify the
+disguise type, then clears it, on both boots. Packet-level self-view after
+long same-world teleports is not covered here.
+
 ## Reading the results
 
 An enable line plus a disable line during normal shutdown is evidence of lifecycle progress. A jar can still have failed initialization, a missing service or a command error. Review both logs and run behavior checks. The comparison input in `flamemc.tsv` is the supplied advertised list. Keep the category repeats visible, compare version pins separately and keep adapted builds distinct. No third-party jars or server data are distributed here.

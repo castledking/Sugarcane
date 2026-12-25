@@ -190,6 +190,7 @@ public final class LegacyProfiles {
     public static boolean acceptsBukkit(final JarFile file, final PluginDescriptionFile meta) {
         if (!meta.isFoliaSupported()) return admit(file, meta);
         AuraSkillsFill.inspect(file, meta, CONFIG.getProperty("bridge.auraskills-fill", "").trim());
+        DisguisesAdapter.inspect(file, meta);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
         if (CONFIG.getProperty(meta.getName(), "").trim().startsWith("async-only:")) {
