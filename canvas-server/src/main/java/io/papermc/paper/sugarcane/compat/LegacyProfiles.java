@@ -325,6 +325,8 @@ public final class LegacyProfiles {
                 TradeProAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("Parties")) {
                 PartiesAdapter.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("ResourcePackManager")) {
+                PackManagerHandoffs.review(meta, actual);
             }
             if (auto && !builtinAuto) {
                 LOGGER.warn("Auto-admitted legacy plugin {} under experimental {} compatibility"

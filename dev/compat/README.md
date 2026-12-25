@@ -93,6 +93,18 @@ python3 -B dev/compat/check_direct.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "
 - Canvas never runs command blocks, even with `enable-command-block=true`. The check confirms that, then hands the same block sender to the dispatcher on the block's region. Its work stays on that chunk.
 - Native plugins keep the original refusal.
 
+### ResourcePackManager
+
+ResourcePackManager 2.4.6 prepares its pack on async tasks and publishes each result with `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PackManagerHandoffs.java) sends those callbacks to the global tick for fingerprint `37c1ae7cb2a3f518cacee9c865e956745a640b4df47535772c8c9071539cd3f4` only. It covers the plugin's own startup, its progress bar, pack broadcasts, export notices and the `/logify` result. Its updater and plugin hot swap stay refused.
+
+The changelog notice also stays refused because it writes a plain map and a YAML tree that player regions also write. The plugin prints the refusal once per start or reload and carries on. For that one callback in this exact build, the text says the notice is off and packs are unaffected. The warning is not hidden, and any other refusal keeps its usual diagnostic. Other versions, including 2.4.15 and 2.4.16, need their own review.
+
+```sh
+python3 -B dev/compat/check_rspm.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/rspm" ResourcePackManager.jar
+```
+
+Two clients 8,192 blocks apart download the pack from the plugin's own HTTP server and compare its SHA-1. The check covers joins, reloads from the console and from a player, a failed download, a rejoin and a restart. A reload sends the pack twice, as stock 2.4.6 does on Paper. The boot runner prints `failed-or-disabled` here because a reload logs the plugin's own shutdown banner. Use the final `PASS` line. Remote hosting, Geyser and integrations with other plugins remain unverified.
+
 ### Asynchronous submissions from a plugin worker
 
 The 26.4.1 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).

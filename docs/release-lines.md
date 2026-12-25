@@ -56,4 +56,4 @@ All server samples used disposable, network-isolated worlds. The player checks u
 
 ### Ownership scope
 
-An async callback does not acquire a region or the global tick merely by calling a synchronous Bukkit timer. The two reviewed global exceptions here are TradePro's enable-time configuration worker and the pinned Essentials `Backup` repeating timer with matching whole-minute delay and period. Both retain plugin session, classloader and disable checks. The change can expose other plugins relying on implicit global scheduling. Review the individual callbacks before widening support.
+An async callback does not acquire a region or the global tick merely by calling a synchronous Bukkit timer. The three reviewed global exceptions here are TradePro's enable-time configuration worker, the pinned Essentials `Backup` repeating timer with matching whole-minute delay and period, and immediate one-shot callbacks from five reviewed classes in the pinned ResourcePackManager 2.4.6 jar. All retain plugin session, classloader and disable checks. The change can expose other plugins relying on implicit global scheduling. Review the individual callbacks before widening support.
