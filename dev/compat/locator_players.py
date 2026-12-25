@@ -2,6 +2,7 @@
 import asyncio
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -20,6 +21,10 @@ def signed(data):
 
 
 class Walker(Visitor):
+    protocol = int(os.environ["LOCATOR_PROTOCOL"])
+    # 26.4 added one packet near the start of the list, so every later number moved up
+    play_ids = {n: n + (n > 1) for n in range(144)} if protocol == 777 else None
+
     def __init__(self, name):
         super().__init__(name)
         self.id = java_uuid(("OfflinePlayer:" + name).encode())

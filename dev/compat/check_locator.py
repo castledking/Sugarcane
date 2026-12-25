@@ -1,4 +1,4 @@
-"""Check the locator bar on Canvas 26.4.1: every dot has to be where the player is, and no dot may stay behind.
+"""Check the locator bar on Canvas 26.3, 26.4 or 26.4.1: every dot has to be where the player is, and no dot may stay behind.
 
 One player compares the dots with the real positions while another walks next to it, out of tracking range, out of
 view, past 332 blocks and in another region. Then the other player sneaks, hides, leaves and joins, the game rule goes
@@ -6,6 +6,7 @@ off and on, and an entity gets a dot. After the restart the watching player ente
 three ticks, while runners in other regions there keep sending updates (Canvas #395).
 """
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -14,16 +15,20 @@ import subprocess
 import boot
 
 HERE = Path(__file__).resolve().parent
+PROTOCOLS = {"26.3": 777, "26.4": 778, "26.4.1": 779}
 
 
-def run(root, phase, jars, delay, players):
+def run(root, phase, jars, delay, players, version):
     if phase == "first":  # Tracking stops at 16 blocks, well before the last visible chunk
-        (root / "config/paper-world-defaults.yml").write_text("_version: 33\nentities:\n  tracking-range:\n    player: 16\n")
+        if version == "26.3":
+            (root / "spigot.yml").write_text("world-settings:\n  default:\n    entity-tracking-range:\n      players: 16\n")
+        else:
+            (root / "config/paper-world-defaults.yml").write_text("_version: 33\nentities:\n  tracking-range:\n    player: 16\n")
         properties = root / "server.properties"
         properties.write_text(properties.read_text().replace("view-distance=3", "view-distance=4"))
     java = ["-Xmx1500M" if s.startswith("-Xmx") else "-XX:ActiveProcessorCount=4" if "ActiveProcessorCount" in s
             else s for s in boot.JAVA]
-    cmd = boot.BOX + [root, "/lab", "--chdir", "/lab"]
+    cmd = boot.BOX + [root, "/lab", "--chdir", "/lab", "--setenv", "LOCATOR_PROTOCOL", str(PROTOCOLS[version])]
     for source, name in ((HERE / "stock_players.py", "stock_players.py"), (HERE.parent / "region-tests/client.py", "client.py"),
                          (HERE / "locator_players.py", "players.py")):
         cmd += ["--ro-bind", source, "/test/" + name]
@@ -81,18 +86,22 @@ if __name__ == "__main__":
     for name in ("server", "mojang", "eula", "libraries", "out"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
     args = parser.parse_args()
+    minecraft = boot.digest(args.mojang)
+    version = next((v for v in PROTOCOLS if boot.MC[v] == minecraft), None)
+    if version is None:
+        parser.error("Unknown Minecraft version")
     args.out.mkdir(mode=0o700)
     cp = os.pathsep.join(map(str, sorted(args.libraries.rglob("*.jar"))))
     classes = args.out / "classes"
     subprocess.run(["javac", "-proc:none", "--release", "25", "-cp", cp, "-d", classes, HERE / "LocatorProbe.java"], check=True)
-    (classes / "plugin.yml").write_text("name: LocatorProbe\nversion: '1'\nmain: lab.LocatorProbe\napi-version: '26.4'\n"
+    (classes / "plugin.yml").write_text(f"name: LocatorProbe\nversion: '1'\nmain: lab.LocatorProbe\napi-version: '{version}'\n"
                                         "folia-supported: true\ncommands: {locatorprobe: {}}\n")
     jar = args.out / "LocatorProbe.jar"
     subprocess.run(["jar", "--create", "--file", jar, "--date=2026-01-01T00:00:00Z", "-C", classes, "."], check=True)
     args.jars = [jar]
     args.region, args.players, args.delay, args.profiles, args.auto = True, True, 0, None, True
     args.out = args.out / "run"
-    boot.main(args, runner=run)
+    boot.main(args, runner=partial(run, version=version), player_version=version)
     problems = check(args.out)
     if problems:
         raise SystemExit("FAIL " + "; ".join(problems))

@@ -1249,7 +1249,7 @@ python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES
 python3 -B dev/compat/check_locator.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/locator"
 ```
 
-[This check](check_locator.py) compares every dot that a client receives with where the other player really is. It covers:
+[This check](check_locator.py) compares every dot that a client receives with where the other player really is. It also runs on 26.3 and 26.4: pass that server and the matching Mojang jar. It covers:
 
 - A walk next to the watching player, one out of tracking range, one out of view, one past 332 blocks and one in another region. It also counts the packets: ten blocks next to somebody took 30, and now take 4.
 - Sneaking, hiding with a plugin, the game rule, leaving, joining without moving, and an entity with a dot.
