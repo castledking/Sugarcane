@@ -274,6 +274,8 @@ public final class LegacyProfiles {
                 BetterRtpAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("TradePro")) {
                 TradeProAdapter.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("ResourcePackManager")) {
+                PackManagerHandoffs.review(meta, actual);
             }
             if (auto) {
                 LOGGER.warn("Auto-admitted unreviewed legacy plugin {} under experimental {} compatibility"

@@ -334,9 +334,12 @@ public final class LegacyCompat {
             // Only reviewed global work may cross from an ownerless callback.
             // The session and callback loader were checked above.
             if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()
-                    && (frame.startupWorker || LegacyTravel.backupTimer(plugin.getPluginMeta(), callback, delay, period))) {
+                    && (frame.startupWorker || LegacyTravel.backupTimer(plugin.getPluginMeta(), callback, delay, period)
+                        || frame.task != null && PackManagerHandoffs.permits(plugin.getPluginMeta(), callback, delay, period))) {
                 return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
+            String known = PackManagerHandoffs.explain(plugin.getPluginMeta(), callback, delay, period);
+            if (known != null) throw new UnsupportedOperationException(known);
             throw denied(session, "schedule", null, "missing owner or foreign callback");
         }
         boolean correction = session.profile == Profile.MACE && frame.owner instanceof Owner.Following
