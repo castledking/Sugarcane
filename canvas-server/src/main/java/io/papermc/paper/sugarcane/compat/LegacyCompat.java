@@ -50,9 +50,9 @@ public final class LegacyCompat {
 
     private LegacyCompat() {}
 
-    private record Frame(Session session, Owner owner, LegacyTask task, Player chatSender) {
+    private record Frame(Session session, Owner owner, LegacyTask task, Player chatSender, boolean startupWorker) {
         Frame(Session session, Owner owner, LegacyTask task) {
-            this(session, owner, task, null);
+            this(session, owner, task, null, false);
         }
     }
 
@@ -278,7 +278,7 @@ public final class LegacyCompat {
         // listener call, never for a subsequent background job.
         Player chatSender = session.profile.ownerAndAsync()
             && event instanceof AsyncPlayerChatEvent chat && chat.isAsynchronous() ? chat.getPlayer() : null;
-        ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender)).call(() -> {
+        ScopedValue.where(CURRENT, new Frame(session, target, null, chatSender, false)).call(() -> {
             listener.callEvent(event);
             return null;
         });
@@ -331,8 +331,10 @@ public final class LegacyCompat {
             if (frame.chatSender != null && delay == 0 && period < 0) {
                 return submit(session, new Owner.Following(frame.chatSender), callback, 1, period);
             }
-            // An async callback has no region affiliation. Its sync timer can only mean the global tick.
-            if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()) {
+            // Only reviewed global work may cross from an ownerless callback.
+            // The session and callback loader were checked above.
+            if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()
+                    && (frame.startupWorker || LegacyTravel.backupTimer(plugin.getPluginMeta(), callback, delay, period))) {
                 return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
             throw denied(session, "schedule", null, "missing owner or foreign callback");
@@ -419,7 +421,7 @@ public final class LegacyCompat {
         }
         // The worker owns no world data. A same-loader sync continuation uses the
         // existing session-checked global timer path, including disable cancellation.
-        ScopedValue.where(CURRENT, new Frame(session, null, null)).run(action);
+        ScopedValue.where(CURRENT, new Frame(session, null, null, null, true)).run(action);
     }
 
     static void invoke(LegacyTask task, Owner owner, Runnable action) {
