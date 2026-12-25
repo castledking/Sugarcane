@@ -183,6 +183,7 @@ public final class LegacyProfiles {
         DisguisesAdapter.inspect(file, meta);
         SpigotProxyConfig.inspect(meta, file);
         SpigotMarker.inspect(meta, file);
+        HeadMenus.inspect(meta, file);
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
