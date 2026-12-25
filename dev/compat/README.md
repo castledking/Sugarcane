@@ -1265,6 +1265,23 @@ Results with background routing and the permission fix. ChatBubbles, osNewbie, B
 
 The script shortens one BattlePass quest and turns on two CombatLog punishments. Everything else stays at its default. This check does not cover other settings, integrations or larger groups of players.
 
+### Eight more, with the December 24 fixes
+
+All eight declare Folia support. Six needed a server change first.
+
+| Plugin | JAR SHA-256 | Result |
+| --- | --- | --- |
+| HeadDatabase 4.24.0 | `722a9440…3df2` | Passes. Menu, search, taking a head, console gifts and the refusal for other players work. Before, no menu opened. The heads are made up for the test, because the real list is an online download |
+| InteractionVisualizer 2026.1.6.0 | `d56186be…6877` | Passes without a server change. Two players see a furnace's display and a distant one does not. After a teleport it appears once the player walks into another chunk. In 1 of 22 boots its furnace timer fired while the plugin was shutting down and logged an error. Nothing was lost, and the check prints a note when it happens |
+| InteractiveChat 2026.1.4.0 | `19e8778b…9190` | Passes with ProtocolLib, PlaceholderAPI, VaultUnlocked and LuckPerms. A shared item and inventory open for a player in another region. LuckPerms with its default settings used to halt the server when an operator joined |
+| Kingdoms 1.17.28 | `064b1dcd…0b46` | Passes. Creating two kingdoms at once, land protection, building at home and `/k home` across regions work. Before, it disabled itself, on Paper too |
+| NotBounties 1.22.38 | `3a025ed2…092e` | Passes with a Vault economy. Each bounty is paid for once and claimed once, also after a restart. Before, it disabled itself, on Paper too. Item payments are untested. **Do not use 1.22.8**, which could take payment without setting a bounty |
+| Oraxen 1.222.1 | `6c8ec28e…914e` | Passes without a server change. Item menu, giving, placing a custom block and keeping it after a restart work. Its resource pack was not sent to players |
+| UltimateAutoRestart 2026.11 | `dc1b49da…9320` | Passes. The countdown reaches both players and the start script runs once per restart. Before, the restart did nothing |
+| UltraCosmetics 3.17-DEV-b3 | `01a08743…42ce` | Passes with LibsDisguises, PacketEvents and VaultUnlocked. A pet follows its owner across regions and worlds, on foot and in the air. A neighbour sees a morph start and end. Other cosmetics are untested |
+
+Plain Paper gives the same UltraCosmetics pet and InteractionVisualizer results. `--cached` takes the folder with the libraries that a plugin downloads. For Kingdoms that is its own `libs` folder, and for InteractiveChat it is the one of LuckPerms.
+
 ## PlaceholderAPI 2.12.3 on Canvas 26.4.1
 
 ```sh
@@ -1287,6 +1304,10 @@ through PlaceholderAPI with players.
 
 ## HeadDatabase 4.24.0 — blocked by network isolation only
 
+**Update 2026-12-24.** The plugin also reads heads from a `local.database` file,
+so it can start offline. Its menus did not open on Canvas, which is now fixed.
+See [the player check](#eight-more-with-the-december-24-fixes).
+
 In the isolated lab the plugin disables itself after its database download
 fails (`failed-or-disabled` on both boots, trial `current-supplied-run`).
 That is an isolation artifact, not a threading result: the pinned JAR
@@ -1301,6 +1322,9 @@ economy present, and per-viewer behavior remain untested with players.
 Do not count the isolated disablement against region threading.
 
 ## Kingdoms 1.17.10-BETA — blocked upstream (XSeries generation)
+
+**Update 2026-12-24.** Kingdoms 1.17.28 works. See
+[the player check](#eight-more-with-the-december-24-fixes).
 
 Keep off the passing list. With dependencies cached, Kingdoms disables
 itself on both boots: its shaded XSeries derives the NMS package version

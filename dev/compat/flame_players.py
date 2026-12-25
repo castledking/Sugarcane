@@ -11,6 +11,9 @@ from client import string, take, var
 from stock_players import Visitor
 
 
+ARMOR_STAND, ITEM, PIG, PLAYER = 5, 74, 103, 161  # Entity type numbers in 26.4.1
+
+
 class Guest(Visitor):
     menu = menu_state = slots = entity = 0
 
@@ -102,6 +105,25 @@ async def exercise(server, phase):
         await asyncio.sleep(wait)
         return True
 
+    async def place(player, x, y, z):
+        player.send(66, var(0) + struct.pack(">Q", x << 38 | z << 12 | y & 0xfff) + var(1) + struct.pack(">fff", .5, 1, .5) + bytes(2) + var(1))
+        await player.writer.drain()
+        await asyncio.sleep(1.5)
+
+    async def walk(player, start, end):
+        for step in range(1, abs(end - start) * 4 + 1):
+            x = start + .5 + step / 4 * (1 if end > start else -1)
+            player.send(30, struct.pack(">dddB", x, -60, 8.5, 1))
+            player.send(13)  # The server accepts one position per client tick.
+            await player.writer.drain()
+            await asyncio.sleep(.05)
+
+    async def close_menu(player):
+        if player.menu:
+            player.send(19, var(player.menu))
+            await player.writer.drain()
+            player.menu = 0
+
     everyone = []
     if plugin == "osNewbie":
         # It treats a second join within 45 seconds of the first one as another new player.
@@ -110,7 +132,7 @@ async def exercise(server, phase):
         else:
             await asyncio.sleep(max(0, json.loads(Path("first-flame.json").read_text())["started"] + 60 - time.time()))
     try:
-        near = plugin in ("CombatLog", "ChatBubbles", "osNewbie")
+        near = plugin in ("CombatLog", "ChatBubbles", "osNewbie", "UltraCosmetics", "InteractionVisualizer")
         field, ridge = await join("FieldTest", 4104), await join("RidgeTest", 4106 if near else 12296)
         await asyncio.sleep(1)
 
@@ -283,6 +305,169 @@ async def exercise(server, phase):
             seen["mailbox"] = len(field.windows) > windows
             await click(field, 10, 3)
             await console("flameprobe money claimed")
+
+        elif plugin == "UltraCosmetics":
+            async def near_field(tag, wait=0):
+                await asyncio.sleep(wait)
+                await console(f"flameprobe near FieldTest {tag} 24")
+
+            async def fly(on):
+                field.send(40, bytes([2 * on]))
+                await field.writer.drain()
+
+            await console("op FieldTest")
+            if first:
+                await field.command("uc menu")
+                seen["menu"] = field.slots
+                await field.command("uc toggle pets piggy")
+                await asyncio.sleep(2)
+                await near_field("spawned")
+                seen["pet_shown"] = PIG in ridge.spawned.values()
+                await arrive(field, 20488)
+                await asyncio.sleep(4)
+                await near_field("followed")
+                await arrive(field, 4104)
+                await field.command("uc toggle morphs pig")
+                await asyncio.sleep(1)
+                seen["morph_shown"] = ridge.spawned.get(field.entity) == PIG
+                await field.command("uc clear FieldTest morphs")
+                await asyncio.sleep(1)
+                seen["morph_cleared"] = ridge.spawned.get(field.entity) == PLAYER
+                await console("minecraft:gamemode creative FieldTest")
+                await fly(True)
+                await near_field("lifted", 2)
+                await arrive(field, 20488)
+                await near_field("carried", 4)
+                await fly(False)
+                await near_field("landed", 2)
+                # On top of the Nether roof.
+                await console("minecraft:execute in minecraft:the_nether run tp FieldTest 8.5 128 8.5")
+                await near_field("nether", 4)
+                await console("minecraft:execute in minecraft:overworld run tp FieldTest 4104.5 -60 8.5")
+                await near_field("returned", 4)
+                # A pet that lost its goals would stay behind here.
+                await walk(field, 4104, 4116)
+                await console("flameprobe near FieldTest walked 6", 1)
+            else:
+                await asyncio.sleep(3)
+                await near_field("rejoined")
+                await field.command("uc clear FieldTest")
+                await asyncio.sleep(1)
+                await near_field("cleared")
+
+        elif plugin == "InteractiveChat":
+            for player in (field, ridge):
+                await console("op " + player.name, .3)
+            if first:
+                await console("minecraft:give FieldTest minecraft:diamond 7")
+            for name, word in (("item", "viewitem"), ("inventory", "viewinv")):
+                start = len(ridge.messages)
+                await say(field, f"look at [{name[:4] if name == 'item' else 'inv'}] please")
+                shared = [text for _, text in ridge.messages[start:] if f"/interactivechat {word} " in text]
+                seen[name + "_shared"] = len(shared)
+                if shared:
+                    # Clicking the text sends this command from another region.
+                    await ridge.command(f"interactivechat {word} " + shared[0].partition(f"{word} ")[2][:40])
+                    await console(f"flameprobe menu RidgeTest {name}")
+
+        elif plugin == "InteractionVisualizer":
+            far = await join("Sched0", 12296)
+            # The plugin looks for furnaces around a player who joins or walks into another chunk.
+            if first:
+                await console('minecraft:setblock 4105 -60 11 minecraft:furnace{Items:[{Slot:0b,id:"minecraft:raw_iron",count:5},'
+                              '{Slot:1b,id:"minecraft:coal",count:3}]}')
+                for player in (field, ridge):
+                    await arrive(player, 4094)
+                await asyncio.gather(walk(field, 4094, 4099), walk(ridge, 4094, 4100))
+            await asyncio.sleep(5)
+            for player in (field, ridge, far):
+                seen[player.name] = [sum(kind == what for kind in player.spawned.values()) for what in (ARMOR_STAND, ITEM)]
+
+        elif plugin == "Oraxen":
+            await console("op FieldTest")
+            if first:
+                await field.command("oraxen inventory")
+                seen["menu"] = field.slots
+                await field.command("oraxen give RidgeTest ruby_ore 2")
+                await asyncio.sleep(1)
+                await console("flameprobe items RidgeTest given")
+                await place(ridge, 12298, -61, 8)
+                await console("flameprobe items RidgeTest placed")
+                before = len(ridge.messages)
+                await ridge.command("oraxen give RidgeTest ruby_ore 1")
+                seen["refused"] = not any("You gave" in text for _, text in ridge.messages[before:])
+                await console("flameprobe items RidgeTest refused")
+            await console("flameprobe block 12298 -60 8 " + phase)
+
+        elif plugin == "UltimateAutoRestart":
+            await console("op FieldTest")
+            await field.command("uar now 6")
+            seen["countdown"] = await until(lambda: all(p.heard("Restarting in") for p in (field, ridge)), 10)
+            seen["restarting"] = await until(lambda: all(p.task.done() for p in (field, ridge)), 15)
+            seen["reasons"] = [str(p.task.exception()) if p.task.done() else "" for p in (field, ridge)]
+            for player in (field, ridge):
+                player.closed = True
+            await asyncio.wait_for(server.wait(), 60)
+            await asyncio.sleep(1)
+
+        elif plugin == "HeadDatabase":
+            await ridge.command("hdb")
+            seen["refused"] = not ridge.menu
+            for player in (field, ridge):
+                await console("op " + player.name, .3)
+            await asyncio.gather(field.command("hdb"), ridge.command("hdb search blocks 3"))
+            await asyncio.sleep(1)
+            await console("flameprobe menu FieldTest main")
+            await console("flameprobe menu RidgeTest search")
+            await click(ridge, 0, 1.5)
+            await console("flameprobe items RidgeTest clicked")
+            await console("hdb give 5 3 RidgeTest", 1)
+            await console("flameprobe items RidgeTest given")
+
+        elif plugin == "Kingdoms":
+            if first:
+                await asyncio.gather(field.command("k create Maple"), ridge.command("k create Cedar"))
+                seen["created"] = [field.heard("Maple"), ridge.heard("Cedar")]
+                await asyncio.sleep(2)
+                for player in (field, ridge):
+                    await close_menu(player)
+            await ridge.command("k show Maple")
+            seen["shown"] = ridge.heard(" Maple ")
+            await arrive(ridge, 4106)
+            await ridge.dig(4107, 1)
+            seen["protected"] = ridge.heard("build in other kingdoms land")
+            await console("flameprobe block 4107 -61 8 other")
+            mine = 4105 if first else 4103
+            await field.dig(mine, 1)
+            await console(f"flameprobe block {mine} -61 8 own")
+            await ridge.command("k home")
+            seen["home"] = await until(lambda: abs(ridge.positions[-1][0] - 12296) <= 8, 10)
+
+        elif plugin == "NotBounties":
+            hunter = await join("Sched0", 12300)
+
+            async def bounty(target, amount):
+                await field.command(f"bounty {target.name} {amount}")
+                await until(lambda: field.menu, 5)
+                await click(field, 23, 1.5)
+
+            async def kill(target, killer):
+                await console(f"minecraft:damage {target.name} 100 minecraft:player_attack by {killer.name}", 2)
+
+            if first:
+                await bounty(ridge, 10)
+                await console("flameprobe money paid")
+                await kill(ridge, hunter)
+                await console("flameprobe money claimed")
+                await bounty(hunter, 4)
+                await console("flameprobe money second")
+            else:
+                await kill(hunter, ridge)
+                await console("flameprobe money claimed")
+                hunter.send(12, var(0))
+                await asyncio.sleep(1)
+                await kill(hunter, ridge)
+                await console("flameprobe money again")
 
         else:
             raise ValueError(plugin)

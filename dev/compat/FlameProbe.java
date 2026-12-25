@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.milkbowl.vault.economy.AbstractEconomy;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
@@ -16,8 +17,11 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Allay;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Silverfish;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -26,6 +30,8 @@ import org.bukkit.potion.PotionEffectType;
 
 /** Isolated test server only. Reads state on the owning region, so the plugin under test cannot influence it. */
 public final class FlameProbe extends JavaPlugin {
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
     @Override
     public void onEnable() {
         if (getServer().getPluginManager().getPlugin("Vault") != null) Bank.register(this);
@@ -46,6 +52,39 @@ public final class FlameProbe extends JavaPlugin {
                         ? hand.getItemMeta().getCustomModelData() : "none";
                     getLogger().info("FLAME items " + args[2] + " " + player.getName() + " " + items + " model=" + model);
                 }, null);
+            }
+            case "menu" -> {
+                Player player = Objects.requireNonNull(Bukkit.getPlayerExact(args[1]), args[1]);
+                player.getScheduler().run(this, task -> {
+                    ItemStack[] top = player.getOpenInventory().getTopInventory().getContents();
+                    StringBuilder items = new StringBuilder();
+                    for (int slot = 0; slot < top.length; slot++) {
+                        if (top[slot] != null && !top[slot].isEmpty()) items.append(" ").append(slot).append("=")
+                            .append(top[slot].getType()).append("x").append(top[slot].getAmount())
+                            .append("'").append(PLAIN.serialize(top[slot].effectiveName())).append("'");
+                    }
+                    getLogger().info("FLAME menu " + args[2] + " " + player.getName() + " '"
+                        + PLAIN.serialize(player.getOpenInventory().title()) + "' size=" + top.length + items);
+                }, null);
+            }
+            case "near" -> {
+                Player player = Objects.requireNonNull(Bukkit.getPlayerExact(args[1]), args[1]);
+                player.getScheduler().run(this, task -> {
+                    Map<String, Integer> found = new TreeMap<>();
+                    int range = args.length > 3 ? Integer.parseInt(args[3]) : 8;
+                    for (Entity entity : player.getNearbyEntities(range, range, range)) {
+                        var reason = entity.getEntitySpawnReason();
+                        if (reason == CreatureSpawnEvent.SpawnReason.NATURAL || reason == CreatureSpawnEvent.SpawnReason.CHUNK_GEN) continue;
+                        if (!(entity instanceof Player)) found.merge(entity.getType() + (entity instanceof TextDisplay text
+                            ? "'" + PLAIN.serialize(text.text()) + "'" : ""), 1, Integer::sum);
+                    }
+                    getLogger().info("FLAME near " + args[2] + " " + player.getName() + " " + found);
+                }, null);
+            }
+            case "block" -> {
+                Location at = new Location(Bukkit.getWorlds().getFirst(), Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+                Bukkit.getRegionScheduler().run(this, at, task ->
+                    getLogger().info("FLAME block " + args[4] + " " + at.getBlock().getBlockData().getAsString()));
             }
             case "silverfish" -> {
                 World world = Bukkit.getWorlds().getFirst();
