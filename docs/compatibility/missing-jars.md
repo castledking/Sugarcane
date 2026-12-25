@@ -25,8 +25,7 @@ the advertised product before crediting a test.
 
 **Update 2026-12-24.** The nine jars received on 2026-12-21 have now been
 played with two clients. [Results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641):
-six pass, BattlePass and CombatLog fail on `a8b462c861`, and
-PlayerAuctions does not start on 26.4.1 on any server. That leaves 26 labels
+eight pass, and PlayerAuctions does not start on 26.4.1 on any server. That leaves 26 labels
 without a tested jar.
 
 ## A. Obtainable from public repositories (free)
@@ -45,11 +44,11 @@ Checked again on 2026-12-24. None of the exact versions could be downloaded.
 
 | Plugin | Candidate found | Why ambiguous |
 | --- | --- | --- |
-| BattlePass | **Received 2026-12-21**: ResistanceCore 1.3.0 (`0d591ae4…`), legacy | Identity pinned by supplied jar. **Tested 2026-12-24: Fails: rewards can be claimed again. Paper passes** |
+| BattlePass | **Received 2026-12-21**: ResistanceCore 1.3.0 (`0d591ae4…`), legacy | Identity pinned by supplied jar. **Tested 2026-12-24: Passes. Do not use it on `a8b462c861` or older, where rewards can be claimed again** |
 | ChatBubbles | **Received 2026-12-21**: TheTealViper 1.21.0.a.1 (`d6e47782…`), legacy | Identity pinned ([upstream](https://github.com/thetealviper/Spigot_ChatBubbles)). The earlier failing 2018 namesake was a different build. **Tested 2026-12-24: Passes** |
 | PlayerAuctions | **Received 2026-12-21**: MinekartaStudio 3.1.0 (`f9038389…`), legacy, hard-depends Vault | Identity pinned to the MinekartaStudio product (matches broader inventory note). **Tested 2026-12-24: Does not start on 26.4.1, on Paper either** |
 | PlayerWarps | **Received 2026-12-21**: Mamtak 2.1 (`eb5963fc…`), legacy, single-class | Identity pinned to the Mamtak build (matches broader inventory note). **Tested 2026-12-24: Passes** |
-| SMPCombat 1.1.5 | **Received 2026-12-21**: CombatLog 1.21 by Nikey (`355def9e…`, api-version 26.3), supplied as this label's build | Descriptor name/version differ from the advertised label, so identity is user-attested; lab tests this jar. Modrinth `smpcombatlog` is archived — not pursued. **Tested 2026-12-24: Fails in part: no logout command or broadcast. Paper passes** |
+| SMPCombat 1.1.5 | **Received 2026-12-21**: CombatLog 1.21 by Nikey (`355def9e…`, api-version 26.3), supplied as this label's build | Descriptor name/version differ from the advertised label, so identity is user-attested; lab tests this jar. Modrinth `smpcombatlog` is archived — not pursued. **Tested 2026-12-24: Passes. On `a8b462c861` or older the logout command and broadcast fail** |
 | Anti-Silverfish-Farm | **Received 2026-12-21**: 1.0 by vn.hano (`6620d861…`), legacy, 3 classes | Identity pinned by supplied jar. **Tested 2026-12-24: Passes** |
 | aNewbie | **Received 2026-12-21**: osNewbie 1.9.6 by Origin Studios (`2090f3ab…`), **folia-supported: true** | Probable identity for this label (user-supplied mapping). No separate aNewbie API jar inside — `Libs/` only shades bStats; if the vendor page lists an API companion jar, supply it too. Declares runtime `libraries:` (HikariCP, mysql-connector) which need pre-caching for offline lab boots. **Tested 2026-12-24: Passes** |
 | Badword | **Received 2026-12-21**: Badwords 1.0 by GFelberg (`3398c565…`), 2021 vintage, no api-version declared | Identity user-supplied for this label; age makes 26.4 breakage likely — lab result may be a version failure, recorded as such. **Tested 2026-12-24: Passes** |

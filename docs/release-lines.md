@@ -35,7 +35,7 @@ The current Canvas branch changes 29 feature patches and the server build patch 
 
 ## 26.4.1 since the build 16 candidates
 
-The [release notes](release-notes/canvas-26.4.1.md) list the fixes up to `a8b462c861`, their limits and the known problems. BetterTeams and Multiverse-Core have not been tested again on these changes.
+The [release notes](release-notes/canvas-26.4.1.md) list the fixes, their limits and the known problems. BetterTeams and Multiverse-Core have not been tested again on these changes.
 
 ## 26.4.1 checks
 
