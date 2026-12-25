@@ -53,10 +53,13 @@ def prepare(a):
         subprocess.run(["jar", "cf", out / "plugins" / (name + ".jar"), "-C", classes, "."], check=True)
     for name, source in zip(NAMES, (a.hud, a.pack, a.hotkey)):
         shutil.copyfile(source, out / "plugins" / (name + ".jar"))
-    if a.case != "strict":
+    if a.case == "strict":
+        # Without this line the default is automatic admission.
+        config = "admission.default=strict\n"
+    else:
         config = "".join(n + "=reviewed\n" for n in NAMES)
         config += "LegacyProbe=owner-timers:" + fingerprint(out / "plugins/LegacyProbe.jar") + "\n"
-        (out / "config/sugarcane-legacy.properties").write_text(config)
+    (out / "config/sugarcane-legacy.properties").write_text(config)
     if a.case == "drift":
         for name in (*NAMES, "LegacyProbe"):
             with ZipFile(out / "plugins" / (name + ".jar"), "a") as jar:

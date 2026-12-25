@@ -114,8 +114,6 @@ async def exercise(server, phase):
         steps["rejoin"] = [s["result"] for s in b2.sends]
         steps["bystander"] = len(a.sends) - before
         await console("rspm status", 1)
-        # Its upload cannot leave this namespace. The result message must still come back from the async task.
-        await console("logify", 3)
         Path(phase + "-rspm.json").write_text(json.dumps(dict(
             steps=steps, connected=[not a.task.done(), not b2.task.done()],
             sends={"FieldTest": a.sends, "RidgeTest": b.sends + b2.sends},

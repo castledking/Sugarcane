@@ -28,9 +28,24 @@ python3 -B dev/compat/check_async.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 
 Use the extracted server library tree for `LIBRARIES`. The test covers nested and repeated async callbacks, cancellation by ID and consumer, cleanup on disable, refusal of cross-plugin callbacks, refusal of implicit sync work from an async task, `callSyncMethod` and the existing synchronous profile. A separate native observer disables both the legacy and pinned native probes. Each queues a delayed callback in its own disable event, so slow startup cannot let the timer expire before the test begins. The observer checks for leftover tasks after the deadline. The test fails on a missing marker, even if Java exited cleanly.
 
+### Background results
+
+Many plugins load data in the background and publish it with `runTask`. That worker belongs to no region. Sugarcane remembers which player, entity, block or chunk started a one-shot background task and sends the result back to that owner. Callbacks on a `CompletableFuture` keep the owner they were registered from. The [execution model](../legacy/README.md#execution-model) lists the exact rules. This branch does not move commands that a plugin dispatches for another sender.
+
+```sh
+python3 -B dev/compat/check_routing.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/routing"
+```
+
+[RoutingProbe](RoutingProbe.java) runs with two players 8,192 blocks apart, on two boots.
+
+- Results from tasks, nested tasks, futures, the plugin's own executor and `getMainThreadExecutor` come back to the player who asked. A future shared by both players keeps them apart.
+- A result follows a player who teleports to another region. It is dropped when the player leaves.
+- Work started at startup or from the console stays refused, along with repeating background timers, plain threads and `callSyncMethod`. The message says which of these it was.
+- Native plugins see no change.
+
 ### ResourcePackManager
 
-ResourcePackManager 2.4.6 prepares its pack on async tasks and publishes each result with `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PackManagerHandoffs.java) sends those callbacks to the global tick for fingerprint `37c1ae7cb2a3f518cacee9c865e956745a640b4df47535772c8c9071539cd3f4` only. It covers the plugin's own startup, its progress bar, pack broadcasts, export notices and the `/logify` result. Its updater and plugin hot swap stay refused.
+ResourcePackManager 2.4.6 prepares its pack on async tasks and publishes each result with `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PackManagerHandoffs.java) sends those callbacks to the global tick for fingerprint `37c1ae7cb2a3f518cacee9c865e956745a640b4df47535772c8c9071539cd3f4` only. It covers the plugin's own startup, its progress bar, pack broadcasts and export notices. Its updater and plugin hot swap stay refused. So does `/logify`, because this branch does not route commands that a plugin adds straight to the command map.
 
 The changelog notice also stays refused because it writes a plain map and a YAML tree that player regions also write. The plugin prints the refusal once per start or reload and carries on. For that one callback in this exact build, the text says the notice is off and packs are unaffected. The warning is not hidden, and any other refusal keeps its usual diagnostic. Other versions, including 2.4.15 and 2.4.16, need their own review.
 
