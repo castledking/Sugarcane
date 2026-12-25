@@ -96,7 +96,9 @@ public class GlobalConfiguration extends Part {
                 @Override
                 public void onFinishLoad(final GlobalConfiguration instance) {
 
+                    final boolean reloading = TickRegions.hasStarted(); // Sugarcane - say this once, not on every reload
                     postLoad(instance);
+                    if (reloading) return; // Sugarcane
 
                     CompletableFuture.supplyAsync(() -> {
                         final ServerBuildInfo buildInfo = ServerBuildInfo.buildInfo();
@@ -161,10 +163,18 @@ public class GlobalConfiguration extends Part {
     }
 
     private static void postLoad(final GlobalConfiguration configuration) {
-        INSTANCE = configuration;
-
         // validate the configuration so users don't end up doing a stupid
+        // Sugarcane - before it is used, so a reload with a bad value keeps the running settings
         Validator.validateObject(configuration);
+
+        if (TickRegions.hasStarted()) {
+            // Sugarcane - loaded barrels and ender chests were created with these sizes, and a connection
+            // answers keepalives in the mode it started with. Both need a restart to change.
+            configuration.purpurContainers = INSTANCE.purpurContainers;
+            configuration.networking.purpurAlternativeKeepalive = INSTANCE.networking.purpurAlternativeKeepalive;
+        }
+
+        INSTANCE = configuration;
 
         if (TickRegions.hasStarted()) {
 
