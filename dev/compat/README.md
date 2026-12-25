@@ -1217,6 +1217,14 @@ player as a cow through the vendor API, has a second player verify the
 disguise type, then clears it, on both boots. Packet-level self-view after
 long same-world teleports is not covered here.
 
+## Empty block boxes on Canvas 26.4.1
+
+`Block#getBoundingBox()` returns an empty box at 0, 0, 0 for air and other blocks without a shape. Placement plugins pass it to `getNearbyEntities` to ask whether anyone is in the way. Canvas refused that lookup unless the caller owned the region at the world's origin, so some custom blocks could only replace grass and similar plants. The lookup now returns an empty list from any region. A box with any size still needs its owner, and the owner of the origin gets the same answer as before.
+
+```sh
+python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
+```
+
 ## PlaceholderAPI 2.12.3 on Canvas 26.4.1
 
 ```sh
