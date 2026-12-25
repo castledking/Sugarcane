@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 10:20:52 -0800
+Subject: [PATCH] Sugarcane - Answer empty block boxes without region ownership
+
+---
+ src/main/java/org/bukkit/craftbukkit/CraftWorld.java | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index c2095b428f6856c4125cc9a8ab4bdee7ab2a8025..7326e5fa9100badda63a0da98b8e9417b1b9cc8c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -1033,12 +1033,21 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+         return this.getNearbyEntities(aabb, filter);
+     }
+ 
++    private static final BoundingBox EMPTY_BOX = new BoundingBox(); // Sugarcane - Empty block boxes
++
+     @Override
+     public Collection<Entity> getNearbyEntities(BoundingBox boundingBox, Predicate<? super Entity> filter) {
+         org.spigotmc.AsyncCatcher.catchOp("getNearbyEntities"); // Spigot
+         Preconditions.checkArgument(boundingBox != null, "BoundingBox cannot be null");
+ 
+         AABB bb = new AABB(boundingBox.getMinX(), boundingBox.getMinY(), boundingBox.getMinZ(), boundingBox.getMaxX(), boundingBox.getMaxY(), boundingBox.getMaxZ());
++        // Sugarcane start - Block#getBoundingBox() is this empty box at the origin for air and other blocks without a shape,
++        // so "is anyone in this block" ends up asking about 0, 0, 0. Nobody is in an empty box; do not refuse a caller for
++        // not owning a region it never meant. Any other box still has to be owned.
++        if (EMPTY_BOX.equals(boundingBox) && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.getHandle(), bb)) {
++            return new ArrayList<>();
++        }
++        // Sugarcane end - Empty block boxes
+         List<net.minecraft.world.entity.Entity> entityList = this.getHandle().getEntities((net.minecraft.world.entity.Entity) null, bb, Predicates.alwaysTrue());
+         List<Entity> bukkitEntityList = new ArrayList<org.bukkit.entity.Entity>(entityList.size());
+ 

@@ -12,6 +12,14 @@ Paper feature 0010 checks the viewer's tick owner on entry to both synchronous `
 python3 -B dev/compat/check_menus.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/menus"
 ```
 
+## Empty block boxes
+
+`Block#getBoundingBox()` returns an empty box at 0, 0, 0 for air and other blocks without a shape. Placement plugins pass it to `getNearbyEntities` to ask whether anyone is in the way. Canvas refused that lookup unless the caller owned the region at the world's origin, so some custom blocks could only replace grass and similar plants. The lookup now returns an empty list from any region. A box with any size still needs its owner, and the owner of the origin gets the same answer as before.
+
+```sh
+python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
+```
+
 ## Scheduler profile
 
 The [chat test](ChatProbe.java) opens two protocol 778 clients 8,192 blocks apart in a disposable world. It checks the owner of each immediate reply on first boot and restart. It also requires refusal of delayed and repeating replies, attempts to inherit a sender through a detached async job and the same forwarding attempts under the other profiles. The test runs as part of `check_async.py`.
