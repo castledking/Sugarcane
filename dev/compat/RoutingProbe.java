@@ -73,8 +73,14 @@ public final class RoutingProbe extends JavaPlugin implements Listener {
             detached();
             refused(mark + " task refused", "started from the global tick", () -> scheduler.runTask(this, () -> {}));
         }));
-        CompletableFuture.supplyAsync(() -> mark).thenAccept(value -> loud(() ->
+        // A result that is ready before thenAccept runs its callback right here, on the global tick, where runTask is fine
+        var attached = new CompletableFuture<Void>();
+        CompletableFuture.supplyAsync(() -> {
+            attached.join();
+            return mark;
+        }).thenAccept(value -> loud(() ->
             refused(value + " future refused", "started from the global tick", () -> scheduler.runTask(this, () -> {}))).run());
+        attached.complete(null);
     }
 
     private void pause(long millis) {
