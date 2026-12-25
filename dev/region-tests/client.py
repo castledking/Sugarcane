@@ -57,6 +57,9 @@ class Client:
     def observe_play(self, pid, data):
         """Hook for command tests that inspect the messages received by this player."""
 
+    def observe_config(self, pid, data):
+        """Hook for tests that answer something the server asks for before the player joins."""
+
     def show_dialog(self, data):
         """Optional configuration-phase dialog handler."""
 
@@ -84,6 +87,7 @@ class Client:
                 elif self.state == "config":
                     if self.config_ids is not None:
                         pid = self.config_ids.get(pid, pid)
+                    self.observe_config(pid, data)
                     if pid == 0:
                         self.send(1, data + b"\0")
                     elif pid in (4, 5):

@@ -1,0 +1,1717 @@
+{
+ "DeluxeTags": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console tags create vip &7[VIP]",
+   "console tags setdescription vip Test",
+   "FieldTest /tags",
+   "console flameprobe menu FieldTest tags",
+   "FieldTest clicks 0",
+   "FieldTest says hello one",
+   "FieldTest /tags select vip",
+   "FieldTest says hello two",
+   "RidgeTest /tags",
+   "RidgeTest /tags select vip",
+   "FieldTest /papi parse me %deluxetags_tag%",
+   "FieldTest /tags reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /papi parse me %deluxetags_tag%",
+   "FieldTest says hello three"
+  ],
+  "want": {
+   "first": [
+    "menu tags FieldTest 'Select a category:' size=54",
+    "RidgeTest chat .*hello one",
+    "FieldTest heard Your tag was set to: \\[VIP\\]",
+    "RidgeTest chat .*hello two",
+    "RidgeTest heard You don't have deluxetags.gui",
+    "RidgeTest heard You don't have deluxetags.select",
+    "FieldTest heard \\[VIP\\]",
+    "FieldTest heard Configuration successfully reloaded! 3 tags"
+   ],
+   "restart": [
+    "FieldTest heard \\[VIP\\]",
+    "RidgeTest chat .*hello three"
+   ]
+  },
+  "errors": {
+   "PlaceholderAPI": "Its malware list and expansion list are online"
+  }
+ },
+ "AdvancedEnchantments": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console minecraft:give FieldTest minecraft:diamond_pickaxe",
+   "console minecraft:gamemode survival FieldTest",
+   "FieldTest /ae list",
+   "FieldTest /ae enchant smelting 3",
+   "FieldTest /minecraft:data get entity @s SelectedItem",
+   "FieldTest /minecraft:setblock 4106 -61 8 minecraft:iron_ore",
+   "FieldTest digs 4106 3",
+   "wait 1",
+   "console flameprobe block 4106 -61 8 mined",
+   "FieldTest /minecraft:data get entity @e[type=item,limit=1,sort=nearest] Item",
+   "FieldTest /ae admin",
+   "FieldTest closes",
+   "FieldTest /enchanter",
+   "FieldTest closes",
+   "RidgeTest /enchants",
+   "RidgeTest closes",
+   "FieldTest /ae give RidgeTest lifesteal 1",
+   "console flameprobe items RidgeTest book",
+   "FieldTest /ae reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /minecraft:data get entity @s SelectedItem",
+   "console flameprobe items RidgeTest book"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard 3. Smelting",
+    "FieldTest heard Added the smelting enchant!",
+    "FieldTest heard commands.data.entity.query .*diamond_pickaxe.*[Ss]melting",
+    "block mined minecraft:air",
+    "FieldTest heard commands.data.entity.query .*minecraft:iron_ingot",
+    "FieldTest window 90",
+    "FieldTest window 54",
+    "RidgeTest window 72",
+    "items book RidgeTest {ENCHANTED_BOOK=1}",
+    "FieldTest heard AE Configuration and enchantments have been reloaded"
+   ],
+   "restart": [
+    "FieldTest heard commands.data.entity.query .*diamond_pickaxe.*[Ss]melting",
+    "items book RidgeTest {ENCHANTED_BOOK=1}"
+   ]
+  }
+ },
+ "ProtectionStones": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "console minecraft:gamerule spawn_mobs false",
+   "FieldTest /ps give 64 FieldTest",
+   "FieldTest /ps give 64 RidgeTest",
+   "console flameprobe items RidgeTest given",
+   "together FieldTest places 4106 -61 8 & RidgeTest places 12298 -61 8",
+   "FieldTest /ps info",
+   "RidgeTest /ps info",
+   "console deop RidgeTest",
+   "console minecraft:tp RidgeTest 4104.5 -60 8.5",
+   "wait 2",
+   "console minecraft:gamemode survival RidgeTest",
+   "RidgeTest digs 4105 1",
+   "console flameprobe block 4105 -61 8 stranger",
+   "FieldTest /ps add RidgeTest",
+   "wait 1",
+   "RidgeTest digs 4107 3",
+   "console flameprobe block 4107 -61 8 member",
+   "FieldTest /ps list",
+   "console minecraft:tp FieldTest 12304.5 -60 8.5",
+   "wait 2",
+   "FieldTest /ps tp ps4106x-60y8z",
+   "wait 4",
+   "FieldTest where"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "console minecraft:gamemode survival RidgeTest",
+   "FieldTest /ps info",
+   "FieldTest /ps remove RidgeTest",
+   "console minecraft:tp RidgeTest 4104.5 -60 8.5",
+   "wait 2",
+   "RidgeTest digs 4105 1",
+   "console flameprobe block 4105 -61 8 removed",
+   "FieldTest /ps unclaim",
+   "wait 1",
+   "RidgeTest digs 4105 3",
+   "console flameprobe block 4105 -61 8 unclaimed"
+  ],
+  "want": {
+   "first": [
+    "items given RidgeTest {EMERALD_ORE=1}",
+    [
+     "FieldTest heard This area is now protected",
+     "RidgeTest heard This area is now protected"
+    ],
+    "FieldTest heard Region: ps4106x-60y8z",
+    "RidgeTest heard Region: ps12298x-60y8z",
+    "block stranger minecraft:grass_block",
+    "FieldTest heard RidgeTest has been added",
+    "block member minecraft:air",
+    "FieldTest heard > ps4106x-60y8z",
+    "FieldTest at 410\\d"
+   ],
+   "restart": [
+    "FieldTest heard Members: RidgeTest",
+    "FieldTest heard RidgeTest has been removed",
+    "block removed minecraft:grass_block",
+    "FieldTest heard This area is no longer protected",
+    "block unclaimed minecraft:air"
+   ]
+  }
+ },
+ "Chunky": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console chunky world world",
+   "console chunky center 20000 8",
+   "console chunky radius 64",
+   "console chunky start",
+   "wait 6",
+   "FieldTest /minecraft:execute if loaded 20000 0 8 run say loaded",
+   "FieldTest /chunky center 30000 30000",
+   "FieldTest /chunky radius 3000",
+   "FieldTest /chunky start",
+   "wait 2",
+   "FieldTest /chunky pause",
+   "RidgeTest /chunky progress"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /chunky continue",
+   "wait 2",
+   "FieldTest /chunky progress",
+   "FieldTest /chunky cancel",
+   "FieldTest /chunky confirm"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*Center changed to 30000, 30000",
+    "FieldTest heard .*Task started in minecraft:overworld for the square region",
+    "FieldTest heard .*Task paused for minecraft:overworld",
+    "RidgeTest heard command.unknown"
+   ],
+   "restart": [
+    "FieldTest heard .*Task continuing for minecraft:overworld",
+    "FieldTest heard .*Processed: [1-9]\\d* chunks",
+    "FieldTest heard .*Cancelling all tasks"
+   ]
+  }
+ },
+ "GSit": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "FieldTest /sit",
+   "console flameprobe near FieldTest sat",
+   "FieldTest /sit",
+   "wait 1",
+   "console flameprobe near FieldTest stood",
+   "RidgeTest /crawl",
+   "wait 1",
+   "RidgeTest /crawl",
+   "RidgeTest /lay",
+   "wait 1",
+   "console flameprobe near RidgeTest lay",
+   "FieldTest /sit",
+   "FieldTest /minecraft:tp @s 12312 -60 8",
+   "wait 2",
+   "FieldTest where",
+   "console flameprobe near FieldTest moved",
+   "FieldTest /gsitreload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /sit",
+   "console flameprobe near FieldTest sat",
+   "FieldTest leaves",
+   "wait 1",
+   "RidgeTest /minecraft:tp @s 4104 -60 8",
+   "wait 2",
+   "console flameprobe near RidgeTest left"
+  ],
+  "want": {
+   "first": [
+    "near sat FieldTest {ARMOR_STAND=1}",
+    "near stood FieldTest {}",
+    "near lay RidgeTest {.*ARMOR_STAND=1",
+    "FieldTest at 12312",
+    "near moved FieldTest",
+    "FieldTest heard .*successfully reloaded"
+   ],
+   "restart": [
+    "near sat FieldTest {ARMOR_STAND=1}",
+    "near left RidgeTest {}"
+   ]
+  },
+  "never": [
+   "RidgeTest heard .*You can't crawl"
+  ]
+ },
+ "Jobs": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console minecraft:gamemode survival @a",
+   "FieldTest /jobs join Digger",
+   "RidgeTest /jobs join Digger",
+   "console minecraft:give @a minecraft:diamond_shovel",
+   "FieldTest /jobs browse",
+   "FieldTest closes",
+   "FieldTest digs 4105 1",
+   "FieldTest digs 4106 3",
+   "RidgeTest digs 12297 1",
+   "wait 6",
+   "FieldTest /jobs stats",
+   "RidgeTest /jobs stats",
+   "console flameprobe money one",
+   "FieldTest /jobs top Digger"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /jobs stats",
+   "RidgeTest /jobs stats",
+   "RidgeTest /jobs leave Digger"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard You have joined the job Digger",
+    "RidgeTest heard You have joined the job Digger",
+    "FieldTest window 72",
+    "FieldTest heard .*Level 1 for Digger: 0.60/14xp",
+    "RidgeTest heard .*Level 1 for Digger: 0.30/14xp",
+    "money one {FieldTest=100.6, RidgeTest=100.3}"
+   ],
+   "restart": [
+    "FieldTest heard .*Level 1 for Digger: 0.60/14xp",
+    "RidgeTest heard .*Level 1 for Digger: 0.30/14xp",
+    "RidgeTest heard You have left the job Digger"
+   ]
+  },
+  "errors": {
+   "Jobs": "It asks for a permission plugin that supports Vault"
+  }
+ },
+ "WorldGuard": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest //pos1 4100,-64,0",
+   "FieldTest //pos2 4115,-50,20",
+   "FieldTest /rg define spot",
+   "FieldTest /rg info spot",
+   "FieldTest /rg flag spot greeting Hello there",
+   "FieldTest /rg flag spot pvp deny",
+   "RidgeTest /rg info spot",
+   "console minecraft:tp RidgeTest 4104.5 -60 8.5",
+   "wait 2",
+   "RidgeTest digs 4105 1",
+   "console flameprobe block 4105 -61 8 denied",
+   "FieldTest digs 4106 1",
+   "console flameprobe block 4106 -61 8 owner",
+   "FieldTest /rg addmember spot RidgeTest",
+   "wait 1",
+   "RidgeTest digs 4107 5",
+   "console flameprobe block 4107 -61 8 member",
+   "FieldTest /rg list"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 4104",
+   "FieldTest /rg removemember spot RidgeTest",
+   "wait 1",
+   "RidgeTest digs 4109 1",
+   "console flameprobe block 4109 -61 8 denied2",
+   "FieldTest /rg info spot"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard A new region has been made named 'spot'",
+    "RidgeTest heard You don't have permission",
+    "RidgeTest heard Hey! Sorry, but you can't break that block here",
+    "block denied minecraft:grass_block",
+    "block owner minecraft:air",
+    "FieldTest heard Region 'spot' updated with new members",
+    "block member minecraft:air"
+   ],
+   "restart": [
+    "FieldTest heard Region 'spot' updated with members removed",
+    "RidgeTest heard Hey! Sorry",
+    "block denied2 minecraft:grass_block",
+    "FieldTest heard .*Flags: greeting: Hello there, pvp: DENY"
+   ]
+  }
+ },
+ "Lootin": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "console op FieldTest",
+   "FieldTest /minecraft:setblock 4106 -60 8 minecraft:chest{LootTable:\"minecraft:chests/simple_dungeon\"}",
+   "wait 1",
+   "FieldTest places 4106 -60 8",
+   "console flameprobe menu FieldTest a",
+   "FieldTest closes",
+   "RidgeTest places 4106 -60 8",
+   "console flameprobe menu RidgeTest b",
+   "RidgeTest closes",
+   "FieldTest places 4106 -60 8",
+   "console flameprobe menu FieldTest c",
+   "FieldTest clicks 0",
+   "FieldTest closes"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "FieldTest places 4106 -60 8",
+   "console flameprobe menu FieldTest d",
+   "FieldTest closes",
+   "FieldTest digs 4105 1"
+  ],
+  "want": {
+   "first": [
+    "menu a FieldTest 'Chest' size=27 \\d",
+    "menu b RidgeTest 'Chest' size=27 \\d",
+    "menu c FieldTest 'Chest' size=27 \\d"
+   ],
+   "restart": [
+    "menu d FieldTest 'Chest' size=27 \\d"
+   ]
+  }
+ },
+ "CommandWhitelist": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "RidgeTest /plugins",
+   "RidgeTest /version",
+   "RidgeTest /help",
+   "FieldTest /cw add default version",
+   "FieldTest /cw list",
+   "FieldTest /cw reload",
+   "wait 1",
+   "RidgeTest /version",
+   "FieldTest /plugins"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "RidgeTest /version",
+   "RidgeTest /plugins"
+  ],
+  "want": {
+   "first": [
+    "RidgeTest heard CommandWhitelist > No such command",
+    "RidgeTest heard CommandWhitelist > No such command",
+    "FieldTest heard CommandWhitelist > Whitelisted command version",
+    "FieldTest heard CommandWhitelist > Configuration reloaded",
+    "> RidgeTest /version",
+    "RidgeTest heard Sugarcane",
+    "FieldTest heard .*CommandWhitelist"
+   ],
+   "restart": [
+    "RidgeTest heard Sugarcane",
+    "RidgeTest heard CommandWhitelist > No such command"
+   ]
+  }
+ },
+ "CrazyVouchers": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /vouchers types",
+   "FieldTest /vouchers give Example 1 RidgeTest",
+   "console flameprobe items RidgeTest got",
+   "RidgeTest uses",
+   "console flameprobe items RidgeTest used",
+   "FieldTest /vouchers reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "console flameprobe items RidgeTest back",
+   "console minecraft:clear RidgeTest",
+   "FieldTest /vouchers give Example 1 RidgeTest",
+   "RidgeTest uses",
+   "console flameprobe items RidgeTest again"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*Example-Arg, PlayerHead, Example",
+    "RidgeTest heard .*You have given RidgeTest 1 Example",
+    "items got RidgeTest {DIAMOND_HELMET=1}",
+    "RidgeTest heard Congratulations, you gave yourself fancy trims",
+    "items used RidgeTest {DIAMOND=\\d+",
+    "FieldTest heard .*You have reloaded the plugin"
+   ],
+   "restart": [
+    "items back RidgeTest {DIAMOND=\\d+",
+    "RidgeTest heard Congratulations, you gave yourself fancy trims",
+    "items again RidgeTest {DIAMOND=\\d+"
+   ]
+  }
+ },
+ "AuraMobs": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "console minecraft:difficulty easy",
+   "console minecraft:time set 18000",
+   "FieldTest /auraskills:sk skill setlevel FieldTest fighting 30",
+   "together FieldTest /minecraft:summon zombie ~2 ~ ~ {NoAI:1b} & RidgeTest /minecraft:summon zombie ~2 ~ ~ {NoAI:1b}",
+   "wait 2",
+   "FieldTest /minecraft:data get entity @e[type=zombie,limit=1,sort=nearest] CustomName",
+   "RidgeTest /minecraft:data get entity @e[type=zombie,limit=1,sort=nearest] CustomName",
+   "FieldTest /minecraft:damage @e[type=zombie,limit=1,sort=nearest] 4",
+   "wait 1",
+   "FieldTest /minecraft:data get entity @e[type=zombie,limit=1,sort=nearest] CustomName",
+   "FieldTest /auramobs:auramobs reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /minecraft:data get entity @e[type=zombie,limit=1,sort=nearest] CustomName"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*\\[Lvl \\d+ \\| Zombie \\| ❤ (\\d+)/\\1\\]",
+    "RidgeTest heard .*\\[Lvl \\d+ \\| Zombie \\| ❤ (\\d+)/\\1\\]",
+    "FieldTest heard .*\\[Lvl \\d+ \\| Zombie \\| ❤ (\\d+)/(?!\\1\\])\\d+\\]",
+    "FieldTest heard AuraMobs successfully reloaded"
+   ],
+   "restart": [
+    "FieldTest heard .*\\[Lvl \\d+ \\| Zombie \\| ❤"
+   ]
+  }
+ },
+ "CoreProtect": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console minecraft:tp RidgeTest 4104.5 -60 8.5",
+   "wait 2",
+   "wait 2",
+   "RidgeTest digs 4105 1",
+   "FieldTest digs 4106 3",
+   "wait 4",
+   "FieldTest /co lookup u:RidgeTest t:1h a:block",
+   "wait 2",
+   "FieldTest /co rollback u:RidgeTest t:1h r:10",
+   "wait 3",
+   "console flameprobe block 4105 -61 8 rolled",
+   "console flameprobe block 4106 -61 8 kept",
+   "FieldTest /co restore u:RidgeTest t:1h r:10",
+   "wait 3",
+   "console flameprobe block 4105 -61 8 restored",
+   "FieldTest /co status",
+   "FieldTest closes",
+   "FieldTest /co inspect",
+   "FieldTest punches 4106 -62 8",
+   "wait 1"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "wait 2",
+   "FieldTest /co lookup u:RidgeTest t:1h a:block",
+   "wait 2",
+   "FieldTest /co rollback u:RidgeTest t:1h r:10",
+   "wait 3",
+   "console flameprobe block 4105 -61 8 again"
+  ],
+  "want": {
+   "first": [
+    "FieldTest dialog .*RidgeTest",
+    "FieldTest heard .*Modified 1/1 chunk",
+    "block rolled minecraft:grass_block",
+    "block kept minecraft:air",
+    "FieldTest heard .*Modified 1/1 chunk",
+    "block restored minecraft:air",
+    "FieldTest dialog .*25\\.0",
+    "FieldTest heard .*Inspector now enabled"
+   ],
+   "restart": [
+    "FieldTest dialog .*RidgeTest",
+    "FieldTest heard .*Modified 1/1 chunk",
+    "block again minecraft:grass_block"
+   ]
+  }
+ },
+ "ImageFrame": {
+  "first": [
+   "pictures",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console minecraft:give FieldTest minecraft:item_frame",
+   "console minecraft:give FieldTest minecraft:map 8",
+   "FieldTest /imageframe create pic http://127.0.0.1:8099/a.png 1 1",
+   "wait 3",
+   "FieldTest /imageframe list",
+   "FieldTest /imageframe get pic",
+   "console flameprobe items FieldTest map",
+   "RidgeTest /imageframe create two http://127.0.0.1:8099/b.png 1 1",
+   "FieldTest /imageframe info",
+   "FieldTest /imageframe get pic combined"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /imageframe list",
+   "FieldTest /imageframe delete pic"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard imageframe.messages.image_map_created",
+    "FieldTest heard imageframe.messages.map_lookup .*\\[pic\\]",
+    "items map FieldTest {FILLED_MAP=2",
+    "RidgeTest heard imageframe.messages.no_permission"
+   ],
+   "restart": [
+    "FieldTest heard imageframe.messages.map_lookup .*\\[pic\\]",
+    "FieldTest heard imageframe.messages.image_map_deleted"
+   ]
+  }
+ },
+ "ChatCop": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "RidgeTest says plain hello",
+   "FieldTest /chatcop",
+   "FieldTest /ccmute RidgeTest 5m test",
+   "wait 1",
+   "RidgeTest says while muted",
+   "FieldTest /ccunmute RidgeTest",
+   "wait 1",
+   "RidgeTest says after unmute",
+   "RidgeTest says what the fuck",
+   "FieldTest /ccwarn RidgeTest test",
+   "RidgeTest says THIS IS ALL CAPS SHOUTING"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "RidgeTest says back again",
+   "FieldTest /chatcop reload"
+  ],
+  "want": {
+   "first": [
+    "FieldTest chat .*plain hello",
+    "RidgeTest heard .*You are muted\\. .*Reason: test",
+    "> RidgeTest says while muted",
+    "RidgeTest heard .*You are muted\\.",
+    "RidgeTest heard .*no longer muted",
+    "FieldTest chat .*after unmute",
+    "RidgeTest heard .*was censored",
+    "FieldTest chat .*what the \\*\\*\\*\\*",
+    "RidgeTest heard .*Warning \\(1\\): test",
+    "RidgeTest heard .*blocked. Reason: Excessive caps"
+   ],
+   "restart": [
+    "FieldTest chat .*back again",
+    "FieldTest heard .*configuration reloaded"
+   ]
+  },
+  "never": [
+   "FieldTest chat .*while muted",
+   "FieldTest chat .*SHOUTING"
+  ]
+ },
+ "JustRTP": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /rtp",
+   "wait 8",
+   "FieldTest where",
+   "FieldTest /rtp RidgeTest",
+   "wait 8",
+   "RidgeTest where",
+   "FieldTest /justrtp reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "RidgeTest /rtp",
+   "wait 8",
+   "RidgeTest where"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard Wilderness Teleport",
+    "FieldTest at (?!4104)-?\\d",
+    "RidgeTest heard Wilderness Teleport",
+    "RidgeTest at (?!12296)-?\\d",
+    "FieldTest heard .*Configuration and messages have been reloaded"
+   ],
+   "restart": [
+    "RidgeTest heard Wilderness Teleport",
+    "RidgeTest at (?!12296)-?\\d"
+   ]
+  }
+ },
+ "VotingPlugin": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /vote",
+   "FieldTest /av User RidgeTest ForceVote PlanetMinecraft",
+   "wait 3",
+   "RidgeTest /vote total",
+   "RidgeTest /vote points",
+   "FieldTest /av User RidgeTest AddPoints 5",
+   "wait 2",
+   "RidgeTest /vote points",
+   "RidgeTest /vote gui",
+   "RidgeTest closes",
+   "RidgeTest /vote last",
+   "RidgeTest /vote next",
+   "FieldTest /vote top",
+   "FieldTest /av reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "RidgeTest /vote points",
+   "RidgeTest /vote total"
+  ],
+  "want": {
+   "first": [
+    "FieldTest window 45",
+    "RidgeTest heard Thanks for voting on PlanetMinecraft!",
+    "RidgeTest heard RidgeTest currently has 1 Points",
+    "FieldTest heard Gave RidgeTest 5 points, RidgeTest now has 6",
+    "RidgeTest heard RidgeTest currently has 6 Points",
+    "RidgeTest window 45",
+    "FieldTest heard VotingPlugin v7.1.1 reloaded"
+   ],
+   "restart": [
+    "RidgeTest heard RidgeTest currently has 6 Points"
+   ]
+  }
+ },
+ "CrazyCrates": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "together FieldTest /minecraft:setblock 4106 -59 8 minecraft:chest & RidgeTest /minecraft:setblock 12298 -59 8 minecraft:chest",
+   "console minecraft:tp FieldTest 4104.5 -60 8.5 -90 0",
+   "FieldTest /crazycrates set CrateExample",
+   "console crazycrates give physical CrateExample 2 FieldTest",
+   "console crazycrates give virtual CrateExample 2 RidgeTest",
+   "console flameprobe items FieldTest keys",
+   "RidgeTest /crates",
+   "console flameprobe menu RidgeTest crates",
+   "RidgeTest closes",
+   "FieldTest places 4106 -59 8",
+   "wait 10",
+   "console flameprobe items FieldTest opened",
+   "FieldTest closes",
+   "RidgeTest /crazycrates open CrateExample virtual",
+   "wait 11",
+   "console flameprobe items RidgeTest opened",
+   "RidgeTest closes",
+   "FieldTest /crazycrates forceopen CrateExample FieldTest",
+   "wait 10",
+   "console flameprobe items FieldTest forced"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "RidgeTest /keys",
+   "FieldTest places 4106 -59 8",
+   "wait 10",
+   "console flameprobe items FieldTest last"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*You have set that block to Basic Crate",
+    "items keys FieldTest {LIME_DYE=2}",
+    "menu crates RidgeTest 'Crazy Crates' size=45",
+    "FieldTest heard .*FieldTest is opening a Basic Crate",
+    "FieldTest heard You have won",
+    "items opened FieldTest {.*LIME_DYE=1"
+   ],
+   "restart": [
+    "FieldTest heard .*FieldTest is opening a Basic Crate"
+   ]
+  }
+ },
+ "TotemCooldown": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "console op FieldTest",
+   "console minecraft:gamemode survival @a",
+   "console minecraft:give @a minecraft:totem_of_undying",
+   "FieldTest swaps",
+   "RidgeTest swaps",
+   "console minecraft:give @a minecraft:totem_of_undying",
+   "FieldTest /minecraft:damage @s 60",
+   "wait 1",
+   "console flameprobe items FieldTest popped",
+   "FieldTest swaps",
+   "wait 1",
+   "FieldTest /minecraft:damage @s 60",
+   "console flameprobe items FieldTest second",
+   "console flameprobe items RidgeTest other"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "wait 2",
+   "console minecraft:gamemode survival @a",
+   "RidgeTest /minecraft:damage @s 60",
+   "FieldTest /minecraft:damage RidgeTest 60",
+   "wait 1",
+   "console flameprobe items RidgeTest saved"
+  ],
+  "want": {
+   "first": [
+    "items popped FieldTest {TOTEM_OF_UNDYING=1}",
+    "FieldTest heard death.attack.generic .*FieldTest",
+    "items other RidgeTest {TOTEM_OF_UNDYING=2}"
+   ],
+   "restart": [
+    "items saved RidgeTest {TOTEM_OF_UNDYING=1}"
+   ]
+  }
+ },
+ "EternalCombat": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "console op FieldTest",
+   "console minecraft:gamemode survival @a",
+   "wait 3",
+   "RidgeTest attacks FieldTest",
+   "wait 1",
+   "RidgeTest /minecraft:me hi",
+   "RidgeTest /spawn",
+   "RidgeTest /version",
+   "FieldTest /combatlog status RidgeTest",
+   "FieldTest /combatlog untag FieldTest",
+   "console minecraft:give RidgeTest minecraft:dirt 5",
+   "RidgeTest leaves",
+   "wait 2"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 4106",
+   "console flameprobe items RidgeTest x"
+  ],
+  "want": {
+   "first": [
+    "RidgeTest heard .*You are in combat with FieldTest",
+    "RidgeTest heard .*Command blocked",
+    "FieldTest heard .*RidgeTest is in combat",
+    "FieldTest heard .*Combat ended",
+    "FieldTest heard death.attack.generic .*RidgeTest",
+    "FieldTest heard .*RidgeTest logged off during combat"
+   ],
+   "restart": [
+    "items x RidgeTest {}"
+   ]
+  }
+ },
+ "LagFixer": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "together FieldTest /minecraft:summon item ~4 ~ ~ {Item:{id:\"minecraft:stone\",count:1}} & RidgeTest /minecraft:summon item ~4 ~ ~ {Item:{id:\"minecraft:stone\",count:1}}",
+   "console flameprobe near FieldTest before",
+   "FieldTest /lagfixer monitor",
+   "FieldTest /lagfixer menu",
+   "console flameprobe menu FieldTest menu",
+   "FieldTest closes",
+   "wait 9",
+   "FieldTest /lagfixer clear items",
+   "wait 2",
+   "console flameprobe near FieldTest after",
+   "console flameprobe near RidgeTest after",
+   "FieldTest /lagfixer reload",
+   "wait 2"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /lagfixer monitor"
+  ],
+  "want": {
+   "first": [
+    "near before FieldTest {ITEM=1}",
+    "FieldTest heard .*Tps: [\\d.]+",
+    "menu menu FieldTest '.*LagFixer' size=27",
+    "FieldTest heard .*Successfully removed 2 entities",
+    "near after FieldTest {}",
+    "near after RidgeTest {}",
+    "FieldTest heard .*Reloaded modules"
+   ],
+   "restart": [
+    "FieldTest heard .*Tps: [\\d.]+"
+   ]
+  }
+ },
+ "AnarchyExploitFixes": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /aef version",
+   "console minecraft:give RidgeTest minecraft:bedrock 3",
+   "console minecraft:give RidgeTest minecraft:dirt 3",
+   "console minecraft:give FieldTest minecraft:dirt 2",
+   "RidgeTest holds 0",
+   "RidgeTest places 12298 -61 8",
+   "wait 4",
+   "RidgeTest holds 1",
+   "RidgeTest holds 0",
+   "wait 1",
+   "console flameprobe block 12298 -60 8 banned",
+   "console flameprobe items RidgeTest after",
+   "RidgeTest holds 1",
+   "RidgeTest places 12298 -61 9",
+   "FieldTest holds 0",
+   "FieldTest places 4106 -61 8",
+   "console flameprobe block 4106 -60 8 dirt",
+   "console flameprobe items RidgeTest dirt",
+   "FieldTest /aef geared",
+   "FieldTest /aef reload",
+   "wait 2",
+   "console minecraft:give RidgeTest minecraft:barrier 1",
+   "RidgeTest holds 0",
+   "RidgeTest places 12298 -61 7",
+   "wait 4",
+   "RidgeTest holds 1",
+   "RidgeTest holds 0",
+   "wait 1",
+   "console flameprobe items RidgeTest reloaded"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "console minecraft:give RidgeTest minecraft:bedrock 3",
+   "RidgeTest holds 1",
+   "RidgeTest holds 0",
+   "wait 4",
+   "RidgeTest places 12298 -61 10",
+   "wait 4",
+   "RidgeTest holds 1",
+   "RidgeTest holds 0",
+   "wait 1",
+   "console flameprobe block 12298 -60 10 banned",
+   "console flameprobe items RidgeTest again"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*AnarchyExploitFixes 2.7.14",
+    "block banned minecraft:air",
+    "items after RidgeTest {DIRT=3}",
+    "block dirt minecraft:(dirt|grass_block)",
+    "items dirt RidgeTest {DIRT=2}",
+    "FieldTest heard .*Ungeared players: FieldTest, RidgeTest",
+    "FieldTest heard .*Reload complete",
+    "items reloaded RidgeTest {DIRT=2}"
+   ],
+   "restart": [
+    "block banned minecraft:air",
+    "items again RidgeTest {DIRT=2}"
+   ]
+  },
+  "files": {
+   "plugins/AnarchyExploitFixes/config.yml": [
+    "illegals:",
+    "  ban-specific-materials:",
+    "    enable: true",
+    "    handling: STRICT"
+   ]
+  }
+ },
+ "QuickShop-Hikari": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /minecraft:setblock 4106 -60 8 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:32}]}",
+   "console minecraft:give FieldTest minecraft:diamond 1",
+   "FieldTest holds 0",
+   "FieldTest punches 4106 -60 8 4",
+   "wait 1",
+   "FieldTest says 5",
+   "wait 2",
+   "RidgeTest leaves",
+   "join RidgeTest 4104",
+   "RidgeTest punches 4106 -60 8 4",
+   "wait 1",
+   "RidgeTest says 2",
+   "wait 3",
+   "console flameprobe items RidgeTest bought",
+   "console flameprobe money RidgeTest",
+   "FieldTest /quickshop find diamond"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 4104",
+   "wait 2",
+   "FieldTest /quickshop find diamond",
+   "RidgeTest punches 4106 -60 8 4",
+   "wait 1",
+   "RidgeTest says 1",
+   "wait 3",
+   "console flameprobe items RidgeTest again",
+   "console flameprobe money RidgeTest",
+   "FieldTest /quickshop history"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard Enter in chat, how much",
+    "RidgeTest heard . Owner: FieldTest",
+    "RidgeTest heard . Stock: 32",
+    "RidgeTest heard . 2 item.minecraft.diamond for \\$10.0",
+    "items bought RidgeTest {DIAMOND=2}",
+    "money RidgeTest {FieldTest=110.0, RidgeTest=89.5}",
+    "FieldTest heard - Info: Selling 30 Price: \\$5.0"
+   ],
+   "restart": [
+    "FieldTest heard - Info: Selling 30 Price: \\$5.0",
+    "RidgeTest heard . Stock: 30",
+    "RidgeTest heard . 1 item.minecraft.diamond for \\$5.0",
+    "items again RidgeTest {DIAMOND=3}"
+   ]
+  }
+ },
+ "TAB": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "watch [Test]|[Tag]|Hello bar",
+   "FieldTest /tab player RidgeTest tabprefix &c[Test]",
+   "FieldTest /tab player RidgeTest tagprefix &c[Tag]",
+   "wait 2",
+   "FieldTest /tab nametag hide RidgeTest",
+   "FieldTest /tab nametag show RidgeTest",
+   "FieldTest /tab reload",
+   "wait 2",
+   "console minecraft:tp RidgeTest 4110.5 -60 8.5",
+   "wait 2",
+   "wait 2",
+   "RidgeTest leaves",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /tab parse RidgeTest %player%"
+  ],
+  "restart": [
+   "watch [Test]|[Tag]",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 3",
+   "FieldTest /tab parse RidgeTest %player%"
+  ],
+  "want": {
+   "first": [
+    "> FieldTest /tab player RidgeTest tabprefix",
+    "FieldTest packet 72 has \\[Test\\]",
+    "> FieldTest /tab player RidgeTest tagprefix",
+    "FieldTest packet 112 has \\[Tag\\]",
+    "RidgeTest heard Your nametag was hidden",
+    "RidgeTest heard Your nametag was shown",
+    "> FieldTest /tab reload",
+    [
+     "FieldTest heard \\[TAB\\] Successfully reloaded",
+     "FieldTest packet 72 has \\[Test\\]"
+    ],
+    "> join RidgeTest",
+    [
+     "FieldTest packet 72 has \\[Test\\]",
+     "FieldTest packet 112 has \\[Tag\\]"
+    ],
+    "FieldTest heard Raw colors: \"RidgeTest\""
+   ],
+   "restart": [
+    [
+     "FieldTest packet 72 has \\[Test\\]",
+     "FieldTest packet 112 has \\[Tag\\]"
+    ]
+   ]
+  }
+ },
+ "EvenMoreFish": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "FieldTest /emf admin fish common Cod 2 RidgeTest",
+   "console flameprobe items RidgeTest fish",
+   "FieldTest /emf admin competition start mainCompetition",
+   "wait 2",
+   "RidgeTest /emf top",
+   "RidgeTest /emf sellall",
+   "console flameprobe money RidgeTest",
+   "console flameprobe items RidgeTest sold",
+   "FieldTest /emf admin competition end"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /emf admin fish common Cod 2 RidgeTest",
+   "RidgeTest /emf shop",
+   "console flameprobe menu RidgeTest shop",
+   "RidgeTest closes",
+   "RidgeTest /emf sellall",
+   "console flameprobe money RidgeTest"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*You have given RidgeTest a Cod",
+    "items fish RidgeTest {COD=2}",
+    "RidgeTest heard .*A fishing contest for the largest fish has started",
+    "RidgeTest heard .*You've sold 2 fish",
+    "money RidgeTest {RidgeTest=1(?!00.0)\\d+\\.",
+    "items sold RidgeTest {}",
+    "RidgeTest heard .*The fishing contest has ended"
+   ],
+   "restart": [
+    "menu shop RidgeTest 'EvenMoreFish - Sell Fish' size=36",
+    "RidgeTest heard .*You've sold 2 fish",
+    "money RidgeTest {RidgeTest=1(?!00.0)\\d+\\."
+   ]
+  }
+ },
+ "SkinsRestorer": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "watch TGFiU2tpblZhbHVl",
+   "FieldTest /skin set lab",
+   "wait 3",
+   "RidgeTest /skin set lab",
+   "wait 3",
+   "wait 2",
+   "FieldTest /sr applyskin RidgeTest",
+   "FieldTest /skin set lab RidgeTest",
+   "wait 2",
+   "FieldTest /skins",
+   "wait 2",
+   "console flameprobe menu FieldTest skins",
+   "FieldTest closes",
+   "FieldTest /sr reload"
+  ],
+  "restart": [
+   "watch TGFiU2tpblZhbHVl",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 3"
+  ],
+  "want": {
+   "first": [
+    "> FieldTest /skin set lab",
+    [
+     "FieldTest packet 72 has",
+     "RidgeTest packet 72 has",
+     "FieldTest heard .*Your skin changed"
+    ],
+    "> FieldTest /skin set lab RidgeTest",
+    [
+     "FieldTest packet 72 has",
+     "FieldTest heard .*You changed the skin of RidgeTest"
+    ],
+    "menu skins FieldTest 'Select a Menu' size=54",
+    "FieldTest heard .*configuration and locale files were reloaded"
+   ],
+   "restart": [
+    [
+     "FieldTest packet 72 has",
+     "RidgeTest packet 72 has"
+    ]
+   ]
+  },
+  "files": {
+   "plugins/SkinsRestorer/skins/lab.customskin": "{\"skinName\":\"lab\",\"value\":\"TGFiU2tpblZhbHVl\",\"signature\":\"TGFi\",\"dataVersion\":1}"
+  }
+ },
+ "ExtendedHorizons": {
+  "first": [
+   "view 16",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "wait 8",
+   "chunks",
+   "FieldTest /eh stats",
+   "FieldTest /eh reload",
+   "wait 2",
+   "console minecraft:tp RidgeTest 4400.5 -60 8.5",
+   "wait 2",
+   "wait 5",
+   "chunks"
+  ],
+  "restart": [
+   "view 16",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 6",
+   "chunks"
+  ],
+  "want": {
+   "first": [
+    "FieldTest chunks 12\\d",
+    "FieldTest heard ExtendedHorizons: 2 sessions",
+    "FieldTest heard Config reloaded",
+    "FieldTest chunks 1[5-9]\\d"
+   ],
+   "restart": [
+    "FieldTest chunks 1[5-9]\\d"
+   ]
+  }
+ },
+ "HeadsAnywhere": {
+  "first": [
+   "pictures",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /papi parse FieldTest %headsanywhere_head_RidgeTest%",
+   "wait 3",
+   "FieldTest /papi parse FieldTest %headsanywhere_head_RidgeTest%",
+   "FieldTest /papi parse RidgeTest %headsanywhere_head_FieldTest%",
+   "wait 2",
+   "FieldTest /papi parse RidgeTest %headsanywhere_head_FieldTest%"
+  ],
+  "restart": [
+   "pictures",
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /papi parse FieldTest %headsanywhere_head_RidgeTest%",
+   "wait 2",
+   "FieldTest /papi parse FieldTest %headsanywhere_head_RidgeTest%"
+  ],
+  "want": {
+   "first": [
+    "fetched /avatar/",
+    "FieldTest heard [Ϡ-Ͽ]{64}$"
+   ],
+   "restart": [
+    "FieldTest heard [Ϡ-Ͽ]{64}$"
+   ]
+  },
+  "errors": {
+   "PlaceholderAPI": "Its malware list and expansion list are online"
+  },
+  "files": {
+   "plugins/HeadsAnywhere/config.yml": [
+    "heads-provider: 'http://127.0.0.1:8099/avatar/%s/8'"
+   ]
+  }
+ },
+ "ProtocolLib": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /protocol version",
+   "FieldTest /packet add play server SYSTEM_CHAT detailed",
+   "console minecraft:op RidgeTest",
+   "FieldTest /protocol listeners",
+   "FieldTest /packet remove play server SYSTEM_CHAT",
+   "FieldTest /protocol listeners"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /packet add play client CHAT_COMMAND",
+   "RidgeTest /help",
+   "FieldTest /protocol listeners"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard ProtocolLib v5.5.0",
+    "FieldTest heard Added listener .*SYSTEM_CHAT",
+    "ProtocolLib\\] Sent SYSTEM_CHAT.* to RidgeTest",
+    "FieldTest heard .*CommandPacket",
+    "FieldTest heard Removing packet types"
+   ],
+   "restart": [
+    "FieldTest heard Added listener .*CHAT_COMMAND",
+    "ProtocolLib\\] Received CHAT_COMMAND.* from RidgeTest"
+   ]
+  }
+ },
+ "PlugManX": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "FieldTest /plugman list",
+   "FieldTest /plugman info DeluxeTags",
+   "FieldTest /plugman lookup tags",
+   "RidgeTest /tags",
+   "RidgeTest closes",
+   "FieldTest /plugman disable DeluxeTags",
+   "wait 1",
+   "RidgeTest /tags"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /plugman list",
+   "FieldTest /tags"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard .*Plugins \\(3\\): DeluxeTags, FlameProbe, PlugManX",
+    "FieldTest heard - Status: Enabled",
+    "FieldTest heard .*/tags is registered to DeluxeTags",
+    "RidgeTest window 90",
+    "FieldTest heard .*DeluxeTags has been disabled",
+    "RidgeTest heard command.unknown"
+   ],
+   "restart": [
+    "FieldTest heard .*Plugins \\(3\\)",
+    "FieldTest window 90"
+   ]
+  },
+  "stopped": [
+   "DeluxeTags"
+  ]
+ },
+ "CraftEngine": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "FieldTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "FieldTest /ce item get default:chessboard_block 4",
+   "RidgeTest /ce item get default:palm_log 4",
+   "console minecraft:give FieldTest minecraft:tinted_glass 4",
+   "console minecraft:give RidgeTest minecraft:tinted_glass 4",
+   "console flameprobe items FieldTest got",
+   "console flameprobe items RidgeTest got",
+   "FieldTest holds 0",
+   "FieldTest places 4106 -61 8",
+   "RidgeTest holds 0",
+   "RidgeTest places 12298 -61 8",
+   "FieldTest holds 1",
+   "FieldTest places 4106 -61 9",
+   "RidgeTest holds 1",
+   "RidgeTest places 12298 -61 9",
+   "FieldTest /minecraft:execute if block 4106 -60 9 minecraft:tinted_glass",
+   "RidgeTest /minecraft:execute if block 12298 -60 9 minecraft:tinted_glass",
+   "console flameprobe items FieldTest placed",
+   "console flameprobe items RidgeTest placed",
+   "console flameprobe block 4106 -60 8 custom",
+   "console flameprobe block 12298 -60 8 custom",
+   "FieldTest punches 4106 -60 8 0",
+   "wait 1",
+   "FieldTest punches 4106 -60 9 0",
+   "wait 2",
+   "console flameprobe block 4106 -60 8 broken",
+   "console flameprobe items FieldTest broken",
+   "FieldTest /ce item browser FieldTest",
+   "console flameprobe menu FieldTest browser",
+   "FieldTest closes",
+   "FieldTest /ce item get default:bench",
+   "RidgeTest /minecraft:tp @s 4108.5 -60 12.5",
+   "FieldTest holds 2",
+   "FieldTest places 4106 -61 10",
+   "console flameprobe items FieldTest furniture",
+   "console flameprobe near FieldTest furniture",
+   "FieldTest /ce reload all",
+   "wait 5",
+   "FieldTest /ce resource list"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 3",
+   "console flameprobe near FieldTest furniture",
+   "console flameprobe block 12298 -60 8 kept",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest punches 12298 -60 8 0",
+   "console flameprobe block 12298 -60 8 gone",
+   "RidgeTest /minecraft:tp @s 12298.5 -60 8.5",
+   "wait 2",
+   "console flameprobe items RidgeTest broke"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard Got 4 default:chessboard_block",
+    "RidgeTest heard Got 4 default:palm_log",
+    [
+     "FieldTest heard commands.execute.conditional.pass",
+     "RidgeTest heard commands.execute.conditional.pass"
+    ],
+    "items placed FieldTest {NETHER_BRICK=3, TINTED_GLASS=3}",
+    "items placed RidgeTest {.*TINTED_GLASS=3",
+    "block broken minecraft:air",
+    "FieldTest heard Got 1 default:bench",
+    "near furniture FieldTest {.*DISPLAY",
+    "FieldTest heard .*Resource pack generated"
+   ],
+   "restart": [
+    [
+     "FieldTest loaded a pack with \\d+ files",
+     "RidgeTest loaded a pack with \\d+ files"
+    ],
+    "near furniture FieldTest {.*DISPLAY",
+    "block kept craftengine:custom",
+    "block gone minecraft:air",
+    "items broke RidgeTest {NETHER_BRICK=4"
+   ]
+  },
+  "errors": {
+   "CraftEngine": "Two of its commands use a method that Paper removed"
+  }
+ },
+ "ajLeaderboards": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "FieldTest /ajlb add %auraskills_power%",
+   "FieldTest /auraskills:sk skill setlevel FieldTest fighting 30",
+   "FieldTest /auraskills:sk skill setlevel RidgeTest fighting 60",
+   "FieldTest /ajlb updateplayer auraskills_power FieldTest",
+   "FieldTest /ajlb updateplayer auraskills_power RidgeTest",
+   "wait 3",
+   "FieldTest /ajlb list auraskills_power",
+   "FieldTest /papi parse me %ajlb_lb_auraskills_power_1_alltime_name%-%ajlb_lb_auraskills_power_1_alltime_value%",
+   "wait 4",
+   "FieldTest /papi parse me %ajlb_lb_auraskills_power_1_alltime_name%-%ajlb_lb_auraskills_power_1_alltime_value%",
+   "FieldTest /ajlb reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "FieldTest /papi parse me %ajlb_lb_auraskills_power_1_alltime_name%-%ajlb_lb_auraskills_power_1_alltime_value%",
+   "wait 4",
+   "FieldTest /papi parse me %ajlb_lb_auraskills_power_1_alltime_name%-%ajlb_lb_auraskills_power_1_alltime_value%"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard Board 'auraskills_power' successfully created",
+    "FieldTest heard Attempted to update stat for RidgeTest",
+    "FieldTest heard RidgeTest-\\d",
+    "FieldTest heard Configs reloaded"
+   ],
+   "restart": [
+    "FieldTest heard RidgeTest-\\d"
+   ]
+  },
+  "errors": {
+   "PlaceholderAPI": "Its malware list and expansion list are online"
+  }
+ },
+ "Oneblock": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op RidgeTest",
+   "console op FieldTest",
+   "console lp user RidgeTest permission set oneblock.visit true",
+   "console lp user FieldTest permission set oneblock.allow_visit true",
+   "FieldTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "FieldTest /ob set 1000 4104 100 8",
+   "FieldTest /ob j",
+   "wait 2",
+   "RidgeTest /ob j",
+   "wait 2",
+   "FieldTest where",
+   "RidgeTest where",
+   "FieldTest mines",
+   "FieldTest mines",
+   "RidgeTest mines",
+   "RidgeTest mines",
+   "wait 1",
+   "console flameprobe items FieldTest mined",
+   "console flameprobe items RidgeTest mined",
+   "FieldTest /ob top",
+   "RidgeTest /ob top",
+   "FieldTest closes",
+   "RidgeTest closes",
+   "FieldTest /ob invite RidgeTest",
+   "wait 1",
+   "RidgeTest /ob accept",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "RidgeTest /ob idreset",
+   "wait 2",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "FieldTest /ob allow_visit",
+   "RidgeTest /ob v FieldTest",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "FieldTest /ob setleave",
+   "RidgeTest /ob leave",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "FieldTest /ob setlevel RidgeTest 3",
+   "FieldTest /ob border true",
+   "wait 2",
+   "RidgeTest /minecraft:setblock 5106 100 8 minecraft:gold_block",
+   "console flameprobe block 5106 100 8 marker",
+   "FieldTest /ob clear RidgeTest",
+   "wait 3",
+   "console flameprobe block 5106 100 8 cleared",
+   "RidgeTest mines",
+   "FieldTest /ob reload",
+   "wait 3",
+   "FieldTest mines",
+   "RidgeTest mines"
+  ],
+  "restart": [
+   "join FieldTest",
+   "join RidgeTest",
+   "wait 5",
+   "FieldTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "FieldTest mines",
+   "RidgeTest mines",
+   "RidgeTest /ob v FieldTest",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "FieldTest /ob j",
+   "wait 2",
+   "FieldTest mines"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard 4104, 100, 8 in world world",
+    "FieldTest at 4104.5 101.2 8.5",
+    "RidgeTest at 5104.5 101.2 8.5",
+    "items mined FieldTest {[^}]+}",
+    "items mined RidgeTest {[^}]+}",
+    [
+     "FieldTest window 63",
+     "RidgeTest window 63"
+    ],
+    "RidgeTest heard Succesfully accepted the invitation",
+    "RidgeTest at 4104.5 101.2 8.5",
+    "RidgeTest heard Now your data has been reset",
+    "RidgeTest at 5104.5 101.2 8.5",
+    "FieldTest heard You have allowed other players to visit",
+    "RidgeTest at 4104.5 101.2 8.5",
+    "RidgeTest at 5104.5 101.2 8.5",
+    "RidgeTest at 4104",
+    "FieldTest heard for player RidgeTest, level 3 is set",
+    "FieldTest heard border is now enabled",
+    "block marker minecraft:gold_block",
+    "FieldTest heard player RidgeTest island is destroyed",
+    "block cleared minecraft:air",
+    "FieldTest heard All \\*.yml reloaded"
+   ],
+   "restart": [
+    "RidgeTest at 4104.5 101.2 8.5",
+    "RidgeTest at 5104.5 101.2 8.5"
+   ]
+  }
+ },
+ "Oneblock close": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op RidgeTest",
+   "console op FieldTest",
+   "console lp user RidgeTest permission set oneblock.visit true",
+   "console lp user FieldTest permission set oneblock.allow_visit true",
+   "FieldTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "FieldTest /ob set 100 4104 100 8",
+   "together FieldTest /ob j & RidgeTest /ob j",
+   "wait 2",
+   "FieldTest where",
+   "RidgeTest where",
+   "FieldTest mines",
+   "FieldTest mines",
+   "RidgeTest mines",
+   "RidgeTest mines",
+   "wait 1",
+   "console flameprobe items FieldTest mined",
+   "console flameprobe items RidgeTest mined",
+   "FieldTest /ob top",
+   "RidgeTest /ob top",
+   "FieldTest closes",
+   "RidgeTest closes",
+   "FieldTest /ob invite RidgeTest",
+   "wait 1",
+   "RidgeTest /ob accept",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "RidgeTest /ob idreset",
+   "wait 2",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "FieldTest /ob allow_visit",
+   "RidgeTest /ob v FieldTest",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "FieldTest /ob setleave",
+   "RidgeTest /ob leave",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "FieldTest /ob setlevel RidgeTest 3",
+   "FieldTest /ob border true",
+   "wait 2",
+   "FieldTest /ob clear RidgeTest",
+   "wait 3",
+   "RidgeTest mines",
+   "FieldTest /ob reload",
+   "wait 3",
+   "FieldTest mines",
+   "RidgeTest mines"
+  ],
+  "restart": [
+   "join FieldTest",
+   "join RidgeTest",
+   "wait 5",
+   "FieldTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "RidgeTest /minecraft:attribute @s minecraft:block_break_speed base set 1024",
+   "FieldTest mines",
+   "RidgeTest mines",
+   "RidgeTest /ob v FieldTest",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest /ob j",
+   "wait 3",
+   "RidgeTest where",
+   "RidgeTest mines",
+   "FieldTest /ob j",
+   "wait 2",
+   "FieldTest mines"
+  ],
+  "want": {
+   "first": [
+    "FieldTest heard 4104, 100, 8 in world world",
+    "FieldTest at 4[12]04.5 101.2 8.5",
+    "RidgeTest at 4[12]04.5 101.2 8.5",
+    "items mined FieldTest {[^}]+}",
+    "items mined RidgeTest {[^}]+}",
+    "RidgeTest heard Succesfully accepted",
+    "RidgeTest at 4[12]04.5 101.2 8.5",
+    "RidgeTest heard Now your data has been reset",
+    "FieldTest heard player RidgeTest island is destroyed",
+    "FieldTest heard All \\*.yml reloaded"
+   ],
+   "restart": [
+    "RidgeTest at 4[12]04.5 101.2 8.5",
+    "RidgeTest at 4[12]04.5 101.2 8.5"
+   ]
+  }
+ },
+ "AxSellwands": {
+  "first": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "console op FieldTest",
+   "console op RidgeTest",
+   "together FieldTest /minecraft:setblock 4106 -60 8 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:64}]} & RidgeTest /minecraft:setblock 12298 -60 8 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:32}]}",
+   "console axsellwands give FieldTest normal-sellwand 1",
+   "console axsellwands give RidgeTest normal-sellwand 1",
+   "console flameprobe items FieldTest wand",
+   "console flameprobe items RidgeTest wand",
+   "FieldTest holds 0",
+   "RidgeTest holds 0",
+   "together FieldTest places 4106 -60 8 & RidgeTest places 12298 -60 8",
+   "wait 2",
+   "console flameprobe money sold",
+   "FieldTest /minecraft:data get block 4106 -60 8 Items",
+   "RidgeTest /minecraft:data get block 12298 -60 8 Items",
+   "FieldTest /axsellwands reload"
+  ],
+  "restart": [
+   "join FieldTest 4104",
+   "join RidgeTest 12296",
+   "wait 2",
+   "console flameprobe items FieldTest back",
+   "FieldTest /minecraft:setblock 4106 -60 9 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:4}]}",
+   "FieldTest places 4106 -60 9",
+   "wait 2",
+   "console flameprobe money again"
+  ],
+  "want": {
+   "first": [
+    "items wand FieldTest {STICK=1}",
+    "items wand RidgeTest {STICK=1}",
+    "money sold {FieldTest=228.0, RidgeTest=164.0}"
+   ],
+   "restart": [
+    "items back FieldTest {STICK=1}",
+    "money again {FieldTest=108.0"
+   ]
+  },
+  "minecraft": "26.4"
+ }
+}

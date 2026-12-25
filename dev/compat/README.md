@@ -1301,6 +1301,54 @@ All eight declare Folia support. Six needed a server change first.
 
 Plain Paper gives the same UltraCosmetics pet and InteractionVisualizer results. `--cached` takes the folder with the libraries that a plugin downloads. For Kingdoms that is its own `libs` folder, and for InteractiveChat it is the one of LuckPerms.
 
+### Thirty-three that had only been started
+
+These plugins had started and stopped cleanly before, but nobody had played on a server with them. [Their steps and expected results](tryouts.json) are plain text, one list per plugin, and [this check](check_tryout.py) follows them. Two players stand in separate regions, and every expected line has to appear in order, on the first boot and after a restart. Name the plugin, then give its jar and its dependencies.
+
+```sh
+python3 -B dev/compat/check_tryout.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/tryout" "$VAULT" CoreProtect CoreProtect.jar
+```
+
+All 33 pass. Only Oneblock needed a server change. Before it, the second player could not join an island in another region, although nothing went wrong while the server started.
+
+| Plugin | JAR SHA-256 | What works, and what was not tried |
+| --- | --- | --- |
+| AdvancedEnchantments 9.25.1 | `efded336…bc21` | An enchanted pickaxe smelts the ore it mines and keeps its enchant after a restart. The menus open and a book reaches a player in another region. Enchants that act in combat are untested. |
+| ajLeaderboards 2.11.0 | `e4cdc0b0…14c5` | A board ranks two players from different regions and keeps the order after a restart. With PlaceholderAPI and AuraSkills. Signs, heads and other databases are untested. |
+| AnarchyExploitFixes 2.7.14 | `2d7924a5…952c` | With one ban list switched on, placed bedrock and barriers disappear from the world and the inventory, also after a reload and a restart. With PacketEvents and NBTAPI. Its other fixes are untested. It checks a player at most every 3 seconds, on Paper too. |
+| AuraMobs 2.3.0 | `94ee60d0…3846` | Mobs in two regions get levels, more health and a name that follows damage. Levels survive a restart. With AuraSkills. Bosses and per-world settings are untested. |
+| AxSellwands 1.18.0 | `ae4af499…c563` | Tested on **26.4**, because the plugin does not support 26.4.1. Two players sell a chest in two regions at once, are paid the right amounts and the chests are empty, also after a restart. With VaultUnlocked. Limits, multipliers and other price sources are untested. |
+| ChatCop 1.1.0 | `f2f3d76b…79dd` | Mutes hold and end, swearing is censored, shouting is blocked and a warning arrives. Slow mode and the chat lock are untested. |
+| Chunky 1.5.120 | `9a389d6f…1b4a` | Generates an area, pauses, continues after a restart and cancels. Only on a flat test world. |
+| CommandWhitelist 2.13.1 | `2dd0cf43…f67f` | Hides commands, and a command added to the list works at once and after a restart. |
+| CoreProtect 25.0 | `201ce689…aa32` | Lookup, rollback and restore change only the blocks of the chosen player, also after a restart. Status and the inspector answer. Containers, large rollbacks and MySQL are untested. |
+| CraftEngine 26.11 | `fe8d4cb4…ae6b` | Custom blocks, tinted glass and a bench can be placed and broken in two regions, and are still there after a restart. Both players receive its resource pack when they join after a restart. `/ce item give` and `/ce item browser` fail, on Paper too. |
+| CrazyCrates 26.1.2-e78bd6c | `19412c4f…cc76` | Opening with a physical key at a crate, with a virtual key and by force all pay out. Two players in two regions. `forceopen` for a player in another region is refused. |
+| CrazyVouchers 6.0.2 | `c08ef593…528e` | A voucher given across regions pays out once and the items survive a restart. Use 6.0.2 or newer. 3.6.4 does not work on 26.4.1, on Paper either. |
+| DeluxeTags 1.10.1-Release | `c622bfa8…a285` | Menu, choosing a tag and the placeholder work, and the tag survives a restart. With PlaceholderAPI. |
+| EternalCombat 2.6.0-SNAPSHOT+3 | `b4265676…415e` | A hit tags both players, commands are blocked, an operator can end a fight, and leaving in combat kills. With PacketEvents. The knockback border and pearl settings are untested. |
+| EvenMoreFish 2.6.0 | `380ccb78…151b` | Fish given across regions can be sold in the shop and with a command, and a contest starts and ends for everyone. With VaultUnlocked. Catching a fish with a rod is untested. |
+| ExtendedHorizons 4.0.5 | `ca7ba9da…e67e` | A player with a longer view distance receives chunks around a distant player that the server alone does not send. Also after a restart. With MapacheeeLib. Bedrock players and permission limits are untested. |
+| GSit 3.9.0 | `6e27c862…6799` | Sitting, lying and standing up again work, a seat goes away when its player leaves or teleports to another region. Sitting on other players is untested. |
+| HeadsAnywhere 1.3 | `9458967b…cade` | The placeholder draws a player's head from a picture service. With PlaceholderAPI. The picture service was a stand-in. |
+| ImageFrame 2026.1.7.0 | `5cb6569a…be21` | A picture from a web address becomes a map, other players are refused, and it survives a restart. The picture itself was not looked at. |
+| Jobs 5.2.6.7 | `21dfc80e…3b3f` | Two players join a job, dig in two regions and are paid the right amounts. Levels survive a restart. With CMILib and VaultUnlocked. |
+| JustRTP 3.8.4 | `243ae2a3…a489` | Random teleports for yourself and for a player in another region arrive on the ground, also after a restart. Zones, costs and queues are untested. |
+| LagFixer 1.7.2 [folia build] | `cdc78970…caa9` | Menu and monitor open, and a cleanup removes items in both regions. Its other modules are untested. Items younger than 10 seconds stay, by default. |
+| Lootin 14.0.2 | `1d1d6ec5…70f5` | Two players find their own loot in the same chest, and what one took stays gone after a restart. |
+| Oneblock 1.6.3 | `6f6f45b1…db7d` | Two players create islands 100 and 1,000 blocks apart, mine, invite, reset, visit, leave and clear, also after a restart. With LuckPerms. **Needs the December 25 server change.** Clearing is refused when islands are thousands of blocks apart. |
+| PlugManX 3.0.2 | `2879b177…9909` | Listing, looking up and stopping a plugin work. Starting a stopped plugin again fails, on Paper too. |
+| ProtectionStones 2.10.6 | `dbe4dabe…1ade` | A stone protects its land from a stranger, a member may dig, home teleports across regions, and all of it holds after a restart. With WorldEdit, WorldGuard and VaultUnlocked. `/ps view` shows no border, because its particles are larger than Paper allows. |
+| ProtocolLib 5.5.0-SNAPSHOT | `aa35fddd…ce5c` | Listeners see what is sent to and received from a player in another region, and can be removed. |
+| QuickShop-Hikari 6.3.0.5 | `71426669…4294` | A chest shop is created in chat, sells the right number once and moves the money once, also after a restart. With VaultUnlocked. Displays, buying shops and MySQL are untested. |
+| SkinsRestorer 15.12.7 | `d0e39d8b…ccc3` | A skin set by its player or by an operator reaches both players at once and after a restart. Fetching skins from Mojang is untested, because the test server has no network. |
+| TAB 6.2.2-SNAPSHOT | `01e1b324…956b` | Prefixes in the player list and above heads reach both players, survive a rejoin and a restart, and follow a reload. With LuckPerms. Scoreboard, boss bar and proxies are untested. |
+| TotemCooldown 1.0 | `c034c95d…ed6d` | The first totem saves a player and a second one right after it does not. |
+| VotingPlugin 7.1.1 | `e2120aec…8a06` | A vote reaches both players and pays points, menus open, and points survive a restart. With VaultUnlocked. Real votes over the network are untested. |
+| WorldGuard 7.0.19+2400-f395a16 | `396df065…ca03` | A stranger cannot dig in a region, the owner and a member can, and flags and members survive a restart. With WorldEdit. |
+
+Add `--stock` to run the same steps on plain Paper. That is how the problems marked "on Paper too" were found. `--cached` takes a folder that is copied over the new server folder, for libraries that a plugin would download. The client accepts resource packs like the game does. CraftEngine makes players wait for that answer after a restart.
+
 ## PlaceholderAPI 2.12.3 on Canvas 26.4.1
 
 ```sh
