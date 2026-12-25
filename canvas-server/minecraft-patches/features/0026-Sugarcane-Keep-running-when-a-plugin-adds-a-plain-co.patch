@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 22:41:29 -0800
+Subject: [PATCH] Sugarcane - Keep running when a plugin adds a plain command
+ argument
+
+Plugins such as LuckPerms add plain Brigadier types to a player's command list
+through AsyncPlayerSendCommandsEvent. The packet only took wrapped types, so
+building it failed the region tick and halted the server when an operator
+joined. Wrap those types. If one still cannot be sent, log it and keep running.
+
+diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
+index b19e8c29fcdf29d2b38051c6b15d9831045bda6c..44b1a53cf22c7b5bd95de7d25f2630041a119331 100644
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -497,7 +497,16 @@ public class Commands {
+ 
+             // Canvas start - region threading
+                 if (updatedPlayer.connection == connection && connection.sugarcaneCommandRevision.get() == revision) {
+-                    connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(usableCommandRoot, SuggestionBox.COMMAND_NODE_INSPECTOR));
++                    // Sugarcane start - A plugin argument the client cannot read must not fail the region and stop the server
++                    final net.minecraft.network.protocol.game.ClientboundCommandsPacket packet;
++                    try {
++                        packet = new net.minecraft.network.protocol.game.ClientboundCommandsPacket(usableCommandRoot, SuggestionBox.COMMAND_NODE_INSPECTOR);
++                    } catch (final IllegalArgumentException | UnsupportedOperationException ex) {
++                        LOGGER.error("Cannot send the command list to {}. A plugin added a command the client cannot read.", updatedPlayer.getScoreboardName(), ex);
++                        return;
++                    }
++                    connection.send(packet);
++                    // Sugarcane end - A plugin argument the client cannot read must not fail the region and stop the server
+                 }
+             }, null, 1L);
+             // Canvas end - region threading
+diff --git a/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java b/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
+index 193c99d5f509da1b1190e6d804398cc2776a642a..d119424c03109c7a75c26abf1d4671be99caec75 100644
+--- a/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
+@@ -168,7 +168,7 @@ public class ClientboundCommandsPacket implements Packet<ClientCommonPacketListe
+                 break;
+             case ArgumentCommandNode<? extends S, ?> arg:
+                 String id = arg.getName();
+-                SerializableArgument<?> type = SerializableArgument.unwrapOrThrow(arg.getType());
++                SerializableArgument<?> type = SerializableArgument.unwrapOrThrow(io.papermc.paper.command.brigadier.argument.SerializableArgumentMapper.serializableOrThrow(arg.getType())); // Sugarcane - AsyncPlayerSendCommandsEvent listeners such as Commodore add plain Brigadier types
+                 flags |= TYPE_ARGUMENT;
+                 SuggestionProvider<? extends S> customSuggestions = arg.getCustomSuggestions();
+                 if (customSuggestions != null) {
