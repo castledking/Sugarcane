@@ -184,6 +184,7 @@ public final class LegacyProfiles {
         SpigotProxyConfig.inspect(meta, file);
         SpigotMarker.inspect(meta, file);
         HeadMenus.inspect(meta, file);
+        CosmeticPets.inspect(meta, file);
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
