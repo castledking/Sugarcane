@@ -20,6 +20,8 @@ No download has been published for these changes. Keep using a disposable world 
 - **AdvancedBan 2.3.0 console bans.** The ban was saved, but a player who was online stayed online. The reviewed jar now kicks them at once. Bans issued by a player already worked. ([39c7cc535a](https://github.com/castledking/Sugarcane/commit/39c7cc535a))
 - **Oneblock 1.6.3.** Islands in different regions failed. Creating, mining, inviting, visiting, resetting, clearing and leaving now work for two players at once, also after a restart. If islands are spaced so widely that clearing one would reach into another region, it is refused with the spacing to set. ([0a93df8e87](https://github.com/castledking/Sugarcane/commit/0a93df8e87))
 - **`/canvas reload`.** It changed the size of barrels and ender chests that were already loaded. Those sizes and the keepalive mode now wait for the next start, and a file with a bad value no longer replaces the running settings. ([c16d12e18a](https://github.com/castledking/Sugarcane/commit/c16d12e18a))
+- **Low TPS in crowds.** The locator bar sent every step of every player to everyone three times. With 250 players fighting in one place the server ran at 12 TPS, and with 500 it stalled. It now sends the bar once per tick and skips what the game client works out by itself. The same 250 players run at 20 TPS, and every dot still points at its player. ([62c0a2c208](https://github.com/castledking/Sugarcane/commit/62c0a2c208), [test](../../dev/crowd/README.md))
+- **Locator bar dots that stayed behind.** After a quick trip to another world, a dot could stay on the bar until the player reconnected. Fixed by DemonDucky in [Canvas #395](https://github.com/CraftCanvasMC/Canvas/pull/395). ([b282ecae35](https://github.com/castledking/Sugarcane/commit/b282ecae35))
 
 ## New: `/sugarcane`
 
@@ -50,7 +52,7 @@ Player-tested with two clients on join, rejoin, reload, a failed download and a 
 
 ## Checks
 
-The unit tests and the command, scheduler, menu, ResourcePackManager, LibsDisguises, block-box and FastAsyncWorldEdit checks passed. Seventeen more plugins from the FlameMC list were played with two clients, and all but PlayerAuctions passed. See the [results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641).
+The unit tests and the command, scheduler, menu, ResourcePackManager, LibsDisguises, block-box, locator bar and FastAsyncWorldEdit checks passed. Seventeen more plugins from the FlameMC list were played with two clients, and all but PlayerAuctions passed. See the [results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641).
 
 Another 33 plugins that had only been started before were played with two clients, before and after a restart. All 33 passed: 32 on 26.4.1, and AxSellwands on 26.4 because it does not support 26.4.1. Each has [its own limits](../../dev/compat/README.md#thirty-three-that-had-only-been-started).
 
