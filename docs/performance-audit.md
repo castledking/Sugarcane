@@ -70,7 +70,7 @@ before any port.
 | Async compression | Not audited yet |
 | Rail logic, block-entity specialization, compact palettes, visibility API (research doc 2) | Rails/redstone **measured 2026-12-20: no patch warranted** — 180 carts on powered loops within baseline noise; 100 observer clocks + dust cost +5.4–8.4 ms CPU/tick in Mojang's vanilla evaluator (lab and SF both `redstone-implementation: VANILLA`; cheaper evaluators are behavior-changing operator config); piston extension initially unexercised (fixture's reversed diode FACING), corrected and priced 2026-12-21 at ~0.86 ms/tick for 300 cycling pistons; see "Measured: rails, redstone, pistons" below. Block-entity specialization, palettes, visibility API not audited yet |
 | Vanilla Preservation Audit (25 items) | Not started (0/25); checklist in research doc 1 |
-| Diagnostics ("Sugarcane Insights" concept) | Missing; spark is the current answer |
+| Diagnostics ("Sugarcane Insights" concept) | `/sugarcane status`, `regions`, `network` and `doctor` on Canvas 26.4.1. spark stays the answer for CPU profiles |
 
 ## Measured: static display entities (2026-12-20)
 
