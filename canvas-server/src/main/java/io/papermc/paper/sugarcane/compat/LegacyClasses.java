@@ -126,6 +126,7 @@ public final class LegacyClasses {
         bytes = PortalsHook.adapt(meta, path, bytes);
         bytes = DecentViewers.adapt(meta, path, bytes);
         bytes = SpigotProxyConfig.adapt(meta, path, bytes);
+        bytes = SpigotMarker.adapt(meta, path, bytes);
         bytes = AuthRegistration.adapt(meta, path, bytes);
         bytes = LegacyMaterials.adapt(meta, path, bytes);
         bytes = TeamsAdapter.adapt(meta, path, bytes);

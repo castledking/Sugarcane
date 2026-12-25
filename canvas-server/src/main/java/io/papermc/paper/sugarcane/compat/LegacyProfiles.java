@@ -182,6 +182,7 @@ public final class LegacyProfiles {
         AuraSkillsFill.inspect(file, meta, CONFIG.getProperty("bridge.auraskills-fill", "").trim());
         DisguisesAdapter.inspect(file, meta);
         SpigotProxyConfig.inspect(meta, file);
+        SpigotMarker.inspect(meta, file);
         LegacyMaterials.inspectBars(meta, file);
         checkTeleportPin(file, meta);
         checkRouterPin(file, meta);
