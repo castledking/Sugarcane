@@ -117,6 +117,10 @@ public final class LegacyClasses {
     }
 
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
+        return LegacyFutures.adapt(meta, path, adaptReviewed(meta, path, bytes));
+    }
+
+    private static byte[] adaptReviewed(PluginMeta meta, String path, byte[] bytes) {
         bytes = AuraSkillsFill.adapt(meta, path, bytes);
         bytes = DisguisesAdapter.adapt(meta, path, bytes);
         bytes = PortalsHook.adapt(meta, path, bytes);

@@ -207,8 +207,11 @@ public final class DirectProbe extends JavaPlugin {
                     }, 5);
                     scheduler.runTaskAsynchronously(this.plugin, () -> {
                         check(!Bukkit.isPrimaryThread() && !Bukkit.isGlobalTickThread(), "Async work on a tick");
-                        refused(() -> scheduler.runTask(this.plugin, () -> {}), true);
-                        log("async " + player.getName());
+                        // Background work returns to the player whose command started it.
+                        scheduler.runTask(this.plugin, () -> {
+                            owned.run();
+                            log("async " + player.getName());
+                        });
                     });
                 }
                 case "nested" -> {
