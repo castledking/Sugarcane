@@ -188,6 +188,23 @@ public class ConfigurationProvider {
         }
     }
 
+    // Sugarcane start - check edited settings before they replace the file
+    /** Loads {@code text} the way {@link #buildSolidConfiguration} would, without writing or applying anything. */
+    public static void check(final String text, final Part defaults) {
+        if (!(YAML.compose(new StringReader(text)) instanceof MappingNode node)) {
+            throw new IllegalArgumentException("The file has no settings");
+        }
+        final NodeDiff nodeDiff = NodeDiff.compute(node, YAML.represent(defaults), defaults.getClass(), 90);
+        while (nodeDiff.hasNext()) {
+            nodeDiff.applyNext(_ -> {}, _ -> {});
+        }
+        node.setTag(Tag.MAP);
+        final StringWriter whole = new StringWriter();
+        YAML.serialize(node, whole);
+        Validator.validateObject(YAML.loadAs(whole.toString(), defaults.getClass()));
+    }
+    // Sugarcane end - check edited settings before they replace the file
+
     public static <C extends Part> void buildPatchableConfiguration(
         final Path patchAbsolute,
         final Path baseAbsolute,

@@ -54,6 +54,13 @@ public final class LegacyProfiles {
     // Both supported descriptor types use identity equality. Failed discovery must not retain a loader.
     private static final Map<PluginMeta, Profile> ADMITTED = Collections.synchronizedMap(new WeakHashMap<>());
 
+    // Admitted because this exact jar was reviewed or pinned, not by the drop-in default.
+    private static final Map<PluginMeta, Boolean> REVIEWED_BUILDS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    static boolean reviewed(final PluginMeta meta) {
+        return REVIEWED_BUILDS.containsKey(meta);
+    }
+
     // Native plugins opt into a read-only teleport view independently of the task scheduler.
     private static final Map<PluginMeta, Boolean> TELEPORT_READERS = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<PluginMeta, Boolean> WORLD_ROUTERS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -204,6 +211,7 @@ public final class LegacyProfiles {
         final String setting = CONFIG.getProperty(name, "").trim();
         if (setting.equals("deny")) {
             LOGGER.warn("Denied {}. Blocked by an explicit deny in {}.", name, FILE);
+            CompatReport.notLoaded(name, "blocked by a deny line in " + FILE);
             return false;
         }
         // Drop-in default: an unconfigured legacy Bukkit jar is admitted under bridged
@@ -221,10 +229,14 @@ public final class LegacyProfiles {
                 builtinAuto = builtin.fingerprint().equals(actual);
             } catch (IOException | SecurityException ex) {
                 LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);
+                CompatReport.notLoaded(name, "its jar could not be read");
                 return false;
             }
         }
-        if (setting.isEmpty() && !auto && !builtinAuto && !TeamsAdapter.requested(meta, setting)) return false;
+        if (setting.isEmpty() && !auto && !builtinAuto && !TeamsAdapter.requested(meta, setting)) {
+            if (!meta.isFoliaSupported()) CompatReport.notLoaded(name, "it does not support region threading and has no line in " + FILE);
+            return false;
+        }
         Reviewed rule;
         if (builtinAuto) {
             rule = builtin;
@@ -235,6 +247,7 @@ public final class LegacyProfiles {
         } else if (meta.isFoliaSupported()) {
             if (!(meta instanceof PluginDescriptionFile) || !setting.matches("async-only:[0-9a-f]{64}")) {
                 LOGGER.warn("Denied async bridge for {}. Expected an exact native Bukkit pin.", name);
+                CompatReport.notLoaded(name, "its line in " + FILE + " needs an exact pin");
                 return false;
             }
             rule = new Reviewed(Profile.ASYNC_ONLY, setting.substring("async-only:".length()));
@@ -251,6 +264,7 @@ public final class LegacyProfiles {
             rule = new Reviewed(Profile.OWNER_AND_ASYNC_WORKER, setting.substring("owner-and-async-worker:".length()));
         } else {
             LOGGER.warn("Denied {}. Unknown profile in {} or no built-in review for this plugin.", name, FILE);
+            CompatReport.notLoaded(name, "unknown profile in " + FILE + ", or no built-in review for this plugin");
             return false;
         }
         final boolean simplePaper = rule.profile() == Profile.GENERATOR_ONLY || rule.profile() == Profile.ECONOMY_ONLY;
@@ -260,6 +274,7 @@ public final class LegacyProfiles {
             || meta instanceof PluginDescriptionFile bukkit
                 && (bukkit.getPaperPluginLoader() != null || !bukkit.getLibraries().isEmpty())) {
             LOGGER.warn("Denied {}. Unsupported descriptor, loader or external libraries.", name);
+            CompatReport.notLoaded(name, "it uses its own loader or downloads libraries, which is not supported for this kind of plugin");
             return false;
         }
         try {
@@ -269,10 +284,12 @@ public final class LegacyProfiles {
             if (auto && name.equals("VexBot") && "c3ca8900778c19b9f750860cd6fe57cfeeca0a98a473af8b697dbf51f9d5311c".equals(actual)) {
                 LOGGER.warn("Skipped automatic admission of {}. Its control panel needs a single global tick and "
                     + "cannot run from per-region ServerTickEndEvent. Use a region-aware build.", meta.getDisplayName());
+                CompatReport.notLoaded(name, "its control panel needs one tick for the whole server");
                 return false;
             }
             if (!auto && !builtinAuto && !rule.fingerprint().equals(actual)) {
                 LOGGER.warn("Denied {}. Jar fingerprint mismatch. Review this exact build before opting in.", name);
+                CompatReport.notLoaded(name, "the jar is a different build than the one pinned in " + FILE);
                 return false;
             }
             // The exact reviewed FAWE build submits edits from its own workers, so
@@ -343,8 +360,10 @@ public final class LegacyProfiles {
             }
         } catch (IOException | SecurityException ex) {
             LOGGER.warn("Denied {}. Could not verify the plugin jar.", name, ex);
+            CompatReport.notLoaded(name, "its jar could not be read");
             return false;
         }
+        if (!auto || builtinAuto) REVIEWED_BUILDS.put(meta, Boolean.TRUE);
         ADMITTED.put(meta, rule.profile());
         LOGGER.info("Admitted {} using experimental {} compatibility", meta.getDisplayName(), rule.profile());
         return true;

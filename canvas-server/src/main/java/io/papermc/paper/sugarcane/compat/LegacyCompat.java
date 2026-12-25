@@ -163,6 +163,8 @@ public final class LegacyCompat {
         // No region (or global tick) may park waiting for another owner, including
         // during startup or shutdown when no region is available to drain the queue.
         if (TickRegions.hasStarted() && (TickThread.isTickThread() || Bukkit.isGlobalTickThread() || Bukkit.isStopping())) {
+            Session caller = callerSession();
+            if (caller != null) CompatReport.refused(caller.plugin.getName(), "read another region's chunk", "it would make this region wait for another one");
             throw new UnsupportedOperationException("[SugarcaneLegacy] Cannot wait for chunk " + x + "," + z
                 + " in " + level.getWorld().getName() + " from a tick thread or during shutdown. Use the region scheduler.");
         }
@@ -352,6 +354,7 @@ public final class LegacyCompat {
     }
 
     static UnsupportedOperationException denied(Session session, String operation, Owner owner, String reason) {
+        CompatReport.refused(session.plugin.getName(), operation, reason);
         return new UnsupportedOperationException("[SugarcaneLegacy] " + session.plugin.getName() + " " + operation
             + " owner=" + (owner == null ? "unknown" : owner) + " thread=" + Thread.currentThread().getName()
             + " denied (" + reason + "). Use an explicit Folia scheduler for the target.");
@@ -411,7 +414,10 @@ public final class LegacyCompat {
                 return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
             String known = PackManagerHandoffs.explain(plugin.getPluginMeta(), callback, delay, period);
-            if (known != null) throw new UnsupportedOperationException(known);
+            if (known != null) {
+                CompatReport.refused(plugin.getName(), "schedule", known);
+                throw new UnsupportedOperationException(known);
+            }
             // Background work that a player, entity or block started goes back to that owner. Its result can only
             // reach state there, and the server still checks every access. The global tick owns none of that state.
             if (session.profile.ownerAndAsync() && frame.origin != null && frame.origin != Owner.Global.INSTANCE) {

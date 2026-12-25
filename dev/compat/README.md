@@ -1243,6 +1243,23 @@ long same-world teleports is not covered here.
 python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
 ```
 
+## The `/sugarcane` command on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_admin.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/admin"
+```
+
+[This check](check_admin.py) runs the reports and changes settings with two operators in separate regions, then restarts. It covers:
+
+- `status`, `regions`, `network` and `doctor`, with one plugin blocked on purpose and one that is refused an action. The saved report has no player names or coordinates.
+- A setting that applies at once, one that waits for a restart, and both after the restart. Comments and the rest of each file stay as they were.
+- Refused values: a word where a number belongs, a number out of range, an unknown choice, an unknown file and a secret. The file and the running server stay as they were, and the secret is never printed.
+- Two operators who save different settings of the same file at the same moment. Both are kept.
+- A player without the permission.
+- A loaded barrel keeps its 27 slots when the rows are changed, and has 54 after the restart. `/canvas reload` used to change it at once, with the barrel's items loaded.
+
+The menu is checked by its packets and by running what its buttons send. Nobody has looked at it in the game yet.
+
 ## Plugins from the FlameMC list on Canvas 26.4.1
 
 [This check](check_flame.py) runs one plugin at a time with two clients and its default settings, across two boots. The players stand 8,192 blocks apart unless the feature needs them together. A [native probe](FlameProbe.java) reads items, entities and balances on the region that owns them, so a plugin's own success message is never enough.
