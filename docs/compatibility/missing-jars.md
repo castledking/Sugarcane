@@ -116,10 +116,12 @@ closing FlameMC gaps. All queued behind the saturation chain.
 - **Aliases (2):** `Essentials` (= EssentialsX jar, already tested) and
   `Jobs` (provisionally grouped with Jobs Reborn). Kept separate from
   genuine gaps.
-- **Actionable with jars already on hand (10):** PlaceholderAPI,
-  ViaBackwards, FancyHolograms, FancyNpcs, Kingdoms, NotBounties,
-  OkTreasures, EssentialsLite, ModelEngine, HeadDatabase — lab queue,
-  no acquisition needed.
-- **Known caveats (5):** InteractionVisualizer, InteractiveChat, Oraxen,
-  UltimateAutoRestart, UltraCosmetics — jars on hand; targeted player
-  checks pending.
+- **Tested on 2026-12-24:** PlaceholderAPI, Kingdoms, NotBounties,
+  HeadDatabase, InteractionVisualizer, InteractiveChat, Oraxen,
+  UltimateAutoRestart and UltraCosmetics all pass. See the
+  [results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641).
+- **Needs another build (6):** ModelEngine R4.1.1 refuses 26.4.1, so a newer
+  one is needed. FancyHolograms 2.11.0+193, FancyNpcs 2.11.0 and ViaBackwards
+  4.2.0 are the exact versions on the list, and none of them supports 26.4.1.
+  EssentialsLite 5.0.4 has script errors with Skript 2.17.2. OkTreasures
+  1.0.2-beta could not finish a search.
