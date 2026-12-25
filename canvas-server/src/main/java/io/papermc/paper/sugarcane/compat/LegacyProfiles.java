@@ -330,6 +330,8 @@ public final class LegacyProfiles {
                 PartiesAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ResourcePackManager")) {
                 PackManagerHandoffs.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("AdvancedBan")) {
+                BanHandoffs.review(meta, actual);
             }
             if (auto && !builtinAuto) {
                 LOGGER.warn("Auto-admitted legacy plugin {} under experimental {} compatibility"
