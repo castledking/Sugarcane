@@ -17,6 +17,7 @@ No download has been published for these changes. Keep using a disposable world 
 - **HeadDatabase 4.24.0.** Its menus open again. ([9e1c852335](https://github.com/castledking/Sugarcane/commit/9e1c852335))
 - **UltraCosmetics 3.17-DEV-b3 pets.** They stayed behind or stopped following after a long teleport. They now arrive with their owner. ([b75184019c](https://github.com/castledking/Sugarcane/commit/b75184019c))
 - **Disappearing ghasts.** A ghast vanished when a plugin sent it towards another region. ([faf8efe1f5](https://github.com/castledking/Sugarcane/commit/faf8efe1f5))
+- **AdvancedBan 2.3.0 console bans.** The ban was saved, but a player who was online stayed online. The reviewed jar now kicks them at once. Bans issued by a player already worked. ([39c7cc535a](https://github.com/castledking/Sugarcane/commit/39c7cc535a))
 
 ## ResourcePackManager 2.4.6 limits
 
@@ -30,6 +31,7 @@ Player-tested with two clients on join, rejoin, reload, a failed download and a 
 ## Known problems
 
 - Older builds, including `a8b462c861`, still have the BattlePass and broadcast problems above. Do not use BattlePass 1.3.0 on them.
+- Builds from `883b84110f` to `f33d564d1f` have the AdvancedBan problem above. There, kick the player as well when you ban from the console.
 - A background worker that serves several players returns every result to the player who started it. The server refuses the access if that is the wrong one.
 - PlayerAuctions 3.1.0 (MinekartaStudio) does not start on 26.4.1, on Paper either.
 - Canvas does not call `PlayerTeleportEvent` for most teleports, including `/tp`. Plugins that wait for it may react late or not at all. For example, InteractionVisualizer shows its displays only after the player walks into another chunk.
