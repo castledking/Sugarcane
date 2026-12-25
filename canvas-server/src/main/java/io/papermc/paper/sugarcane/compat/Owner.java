@@ -1,10 +1,15 @@
 package io.papermc.paper.sugarcane.compat;
 
+import io.papermc.paper.commands.FeedbackForwardingSender;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.command.BlockCommandSender;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -47,6 +52,20 @@ sealed interface Owner {
             return new At(chunk.getWorld(), chunk.getX(), chunk.getZ());
         }
         return null;
+    }
+
+    /** Null means nothing is known to own the sender, so its command may not schedule synchronous work. */
+    static Owner from(CommandSender sender) {
+        if (sender instanceof Entity entity) return new Following(entity);
+        // Canvas disables command blocks, but anything that revives one still runs on the block's region.
+        if (sender instanceof BlockCommandSender source) {
+            var pos = source.getBlock();
+            return new At(pos.getWorld(), pos.getX() >> 4, pos.getZ() >> 4);
+        }
+        // The server dispatches these three on the global tick only.
+        boolean global = sender instanceof ConsoleCommandSender || sender instanceof RemoteConsoleCommandSender
+            || sender instanceof FeedbackForwardingSender;
+        return global && Bukkit.isGlobalTickThread() ? Global.INSTANCE : null;
     }
 
     // A scheduling target only. Never expose it as a synchronous ownership address.

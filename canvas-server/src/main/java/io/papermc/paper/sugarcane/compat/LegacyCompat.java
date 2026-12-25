@@ -1,6 +1,7 @@
 package io.papermc.paper.sugarcane.compat;
 
 import ca.spottedleaf.moonrise.common.util.TickThread;
+import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.sugarcane.compat.LegacyProfiles.Profile;
 import io.papermc.paper.threadedregions.RegionizedServer;
 import io.papermc.paper.threadedregions.TickRegionScheduler;
@@ -23,7 +24,6 @@ import org.bukkit.craftbukkit.CraftWorld;
 import org.jspecify.annotations.Nullable;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.craftbukkit.scheduler.CraftScheduler;
 import org.bukkit.entity.Entity;
@@ -299,6 +299,12 @@ public final class LegacyCompat {
             if (teams != null && teams.live() && TeamsAdapter.reviewed(teams.plugin)
                     && command.getClass().getClassLoader() == teams.plugin.getClass().getClassLoader()) return teams;
         }
+        // Command frameworks add their own Command subclass straight to the command map. Its loader names the
+        // plugin whose code runs. PluginIdentifiableCommand is only a claim, so never use it to pick a session.
+        if (command.getClass().getClassLoader() instanceof ConfiguredPluginClassLoader loader && loader.getPlugin() != null) {
+            Session owner = session(loader.getPlugin());
+            if (bridgeable(owner)) return owner;
+        }
         return null;
     }
 
@@ -325,9 +331,7 @@ public final class LegacyCompat {
             command.execute(sender, label, args);
             return;
         }
-        Owner owner = session.profile == Profile.ASYNC_ONLY ? null
-            : sender instanceof Entity entity ? new Owner.Following(entity)
-            : sender instanceof ConsoleCommandSender && Bukkit.isGlobalTickThread() ? Owner.Global.INSTANCE : null;
+        Owner owner = session.profile == Profile.ASYNC_ONLY ? null : Owner.from(sender);
         checkOwner(session, "/" + label, owner);
         Runnable dispatch = () -> ScopedValue.where(CURRENT, new Frame(session, owner, null))
             .run(() -> command.execute(sender, label, args));

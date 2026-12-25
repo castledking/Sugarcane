@@ -78,6 +78,21 @@ python3 -B dev/compat/check_async.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 
 Use the extracted server library tree for `LIBRARIES`. The test covers nested and repeated async callbacks, cancellation by ID and consumer, cleanup on disable, refusal of cross-plugin callbacks, refusal of implicit sync work from an async task, `callSyncMethod` and the existing synchronous profile. A separate native observer disables both the legacy and pinned native probes. Each queues a delayed callback in its own disable event, so slow startup cannot let the timer expire before the test begins. The observer checks for leftover tasks after the deadline. The test fails on a missing marker, even if Java exited cleanly.
 
+### Commands added straight to the command map
+
+Shaded command frameworks register their own `Command` subclass and never touch `plugin.yml`. [This check](check_direct.py) gives four small plugins such commands. Two players 8,192 blocks apart run them, along with the console, RCON and a forwarded sender.
+
+```sh
+python3 -B dev/compat/check_direct.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/direct"
+```
+
+- Immediate and delayed work stays with the player who ran the command, including after a teleport into another region. Console, RCON and forwarded commands stay on the global tick.
+- A command dispatched inside another plugin's command gets its own context. The outer command gets its context back afterwards. Neither plugin can schedule the other's callback.
+- When a player disconnects, their delayed and repeating tasks are cancelled. Rejoining does not revive them.
+- Command work does not reach other players. Changing a player in another region fails with the server's thread check, which logs one expected error. The probe then succeeds through that player's own scheduler.
+- Canvas never runs command blocks, even with `enable-command-block=true`. The check confirms that, then hands the same block sender to the dispatcher on the block's region. Its work stays on that chunk.
+- Native plugins keep the original refusal.
+
 ### Asynchronous submissions from a plugin worker
 
 The 26.4.1 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
