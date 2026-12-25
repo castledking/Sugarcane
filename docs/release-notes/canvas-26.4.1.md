@@ -18,6 +18,17 @@ No download has been published for these changes. Keep using a disposable world 
 - **UltraCosmetics 3.17-DEV-b3 pets.** They stayed behind or stopped following after a long teleport. They now arrive with their owner. ([b75184019c](https://github.com/castledking/Sugarcane/commit/b75184019c))
 - **Disappearing ghasts.** A ghast vanished when a plugin sent it towards another region. ([faf8efe1f5](https://github.com/castledking/Sugarcane/commit/faf8efe1f5))
 - **AdvancedBan 2.3.0 console bans.** The ban was saved, but a player who was online stayed online. The reviewed jar now kicks them at once. Bans issued by a player already worked. ([39c7cc535a](https://github.com/castledking/Sugarcane/commit/39c7cc535a))
+- **Oneblock 1.6.3.** Islands in different regions failed. Creating, mining, inviting, visiting, resetting, clearing and leaving now work for two players at once, also after a restart. If islands are spaced so widely that clearing one would reach into another region, it is refused with the spacing to set. ([0a93df8e87](https://github.com/castledking/Sugarcane/commit/0a93df8e87))
+- **`/canvas reload`.** It changed the size of barrels and ender chests that were already loaded. Those sizes and the keepalive mode now wait for the next start, and a file with a bad value no longer replaces the running settings. ([c16d12e18a](https://github.com/castledking/Sugarcane/commit/c16d12e18a))
+
+## New: `/sugarcane`
+
+- `status`, `regions` and `network` show how the server is doing: the busiest regions, and how much data still waits for each player.
+- `doctor` lists plugins that did not load and plugin actions that were refused, with the reason. `doctor export` writes a report without player names or coordinates that you can share.
+- `find`, `get`, `set` and `reload` change the settings in `canvas-server.yml`, `canvas-worlds.yml`, `paper-global.yml` and `paper-world-defaults.yml` while the server runs. A bad value changes nothing, comments stay, and secrets are never shown. Settings that are only read at startup say so.
+- `menu` shows the same settings in the game.
+
+Operators can use it. Other players need `sugarcane.command.<part>`, for example `sugarcane.command.doctor`. Lists and per-world files still have to be edited by hand. ([d0bdf80533](https://github.com/castledking/Sugarcane/commit/d0bdf80533))
 
 ## ResourcePackManager 2.4.6 limits
 
@@ -40,5 +51,7 @@ Player-tested with two clients on join, rejoin, reload, a failed download and a 
 ## Checks
 
 The unit tests and the command, scheduler, menu, ResourcePackManager, LibsDisguises, block-box and FastAsyncWorldEdit checks passed. Seventeen more plugins from the FlameMC list were played with two clients, and all but PlayerAuctions passed. See the [results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641).
+
+Another 33 plugins that had only been started before were played with two clients, before and after a restart. All 33 passed: 32 on 26.4.1, and AxSellwands on 26.4 because it does not support 26.4.1. Each has [its own limits](../../dev/compat/README.md#thirty-three-that-had-only-been-started).
 
 BetterTeams and Multiverse-Core were not tested again, because their verified jars were not available. Their earlier results come from older builds, so problems caused by these changes are not ruled out.
