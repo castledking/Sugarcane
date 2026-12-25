@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 23:04:25 -0800
+Subject: [PATCH] Sugarcane - Send plain command arguments that plugins add
+
+Plugins such as LuckPerms add plain Brigadier types to a player's command list
+through AsyncPlayerSendCommandsEvent. The packet only took wrapped types, so
+building it failed and operators got no command list. Wrap those types.
+
+diff --git a/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java b/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
+index 193c99d5f509da1b1190e6d804398cc2776a642a..d119424c03109c7a75c26abf1d4671be99caec75 100644
+--- a/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
+@@ -168,7 +168,7 @@ public class ClientboundCommandsPacket implements Packet<ClientCommonPacketListe
+                 break;
+             case ArgumentCommandNode<? extends S, ?> arg:
+                 String id = arg.getName();
+-                SerializableArgument<?> type = SerializableArgument.unwrapOrThrow(arg.getType());
++                SerializableArgument<?> type = SerializableArgument.unwrapOrThrow(io.papermc.paper.command.brigadier.argument.SerializableArgumentMapper.serializableOrThrow(arg.getType())); // Sugarcane - AsyncPlayerSendCommandsEvent listeners such as Commodore add plain Brigadier types
+                 flags |= TYPE_ARGUMENT;
+                 SuggestionProvider<? extends S> customSuggestions = arg.getCustomSuggestions();
+                 if (customSuggestions != null) {
