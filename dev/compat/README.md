@@ -1198,9 +1198,11 @@ the wolf never arrives.
 
 ## LibsDisguises 26.12.15 on Canvas 26.4.1
 
-Supply a reviewed archive (`945e69c2…68e5d2` free or `af746cfa…6b946`
-premium) and its packetevents dependency. Both are admitted automatically
-by exact fingerprint with no compatibility config file.
+Supply a reviewed archive (`945e69c2…68e5d2` free b1860, `3919e98e…2433ae`
+free b1858 or `af746cfa…6b946` premium b1858) and its packetevents dependency.
+All are admitted automatically by exact fingerprint with no compatibility
+config file. The b1858 builds only name 26.4, so Sugarcane adds 26.4.1 to
+their v26_R4 entry in memory, as upstream did in b1860.
 
 ```sh
 python3 -B dev/compat/check_disguises.py "$CANVAS" "$MOJANG" "$EULA" \

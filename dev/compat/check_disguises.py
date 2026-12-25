@@ -17,8 +17,15 @@ import boot
 HERE = Path(__file__).resolve().parent
 LAB = Path(boot.__file__).resolve().parent
 NAME = "LibsDisguises"
-JAR_SHA256 = "dcaf173a7637e84e86ccec4a3a67f728f588120bde62ce91a51a669eb1f8644b"
-PACKET_SHA256 = "2aa9bb2eeac3b1a00ffc90b46f2c26bf1c08a39f64d84dc0186fe7180b5a3ab7"
+JAR_SHA256 = {
+    "dcaf173a7637e84e86ccec4a3a67f728f588120bde62ce91a51a669eb1f8644b",  # free b1860
+    "3efcd58e71189191fa0d7e9aca5dd50e21f012b5597b89d4cd11494be2b45905",  # free b1858, which only names 26.4
+    "420cfda05f1f4aee23bd0ecaa956c1523eba96bcc7b05ae5efe69c0b2f7f2f94",  # premium b1858
+}
+PACKET_SHA256 = {
+    "2aa9bb2eeac3b1a00ffc90b46f2c26bf1c08a39f64d84dc0186fe7180b5a3ab7",
+    "27624b7416e5ded48dcf3a96a219fea24ba2b9dbbc345bf0477c3aacc517b48c",  # SF's 2.15.2 build
+}
 
 
 def run(root, phase, jars, delay, players):
@@ -59,7 +66,7 @@ def main():
     for name in ("server", "mojang", "eula", "libraries", "out", "plugin", "packetevents"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
     args = parser.parse_args()
-    if boot.digest(args.plugin) != JAR_SHA256 or boot.digest(args.packetevents) != PACKET_SHA256:
+    if boot.digest(args.plugin) not in JAR_SHA256 or boot.digest(args.packetevents) not in PACKET_SHA256:
         parser.error("Use the reviewed LibsDisguises 26.12.15 and packetevents archives")
     if boot.digest(args.mojang) != boot.MC["26.4.1"]:
         parser.error("Use Minecraft 26.4.1")

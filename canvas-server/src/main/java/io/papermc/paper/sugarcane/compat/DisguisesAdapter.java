@@ -13,6 +13,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -22,12 +23,15 @@ import org.slf4j.LoggerFactory;
  * LibsDisguises 26.12.15 ships no v26_R4_Folia reflection manager, so its Folia
  * lookup fails and disguise values never load. Load the reviewed v26_R4 manager
  * instead and give its entity tracker the Folia lookup the missing class provided.
+ * Build 1858 also predates 26.4.1; name it beside 26.4 as upstream's build 1860 does.
  */
 public final class DisguisesAdapter {
     private static final Set<String> PINS = Set.of(
         "945e69c2a34763ad89f67a69440dc067d539f0e1ff95818c25234c651268e5d2", // free 26.12.15-SNAPSHOT b1860-rc
-        "af746cfaf52ae5f0077adb949fe3d292970ce06d5c8a2699e2c38d8333a6b946"); // premium 26.12.15
+        "3919e98e59924b1c8869703be1a078cc1ca3c360f5901be2b5e25078092433ae", // free 26.12.15 b1858, the auto-updater's copy
+        "af746cfaf52ae5f0077adb949fe3d292970ce06d5c8a2699e2c38d8333a6b946"); // premium 26.12.15 b1858
     static final String BASE = "me/libraryaddict/disguise/utilities/reflection/ReflectionManager";
+    static final String VERSIONS = "me/libraryaddict/disguise/utilities/reflection/NmsVersion";
     static final String R4 = "me/libraryaddict/disguise/utilities/reflection/v26_R4/ReflectionManager";
     private static final String UTILITIES = "me/libraryaddict/disguise/utilities/DisguiseUtilities";
     private static final String MANAGER = "(Lme/libraryaddict/disguise/utilities/reflection/NmsVersion;)"
@@ -55,8 +59,47 @@ public final class DisguisesAdapter {
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
         boolean base = (BASE + ".class").equals(path);
         boolean r4 = (R4 + ".class").equals(path);
-        if ((!base && !r4) || !REVIEWED.contains(meta)) return bytes;
-        return base ? baseName(bytes) : tracker(bytes);
+        boolean versions = (VERSIONS + ".class").equals(path);
+        if ((!base && !r4 && !versions) || !REVIEWED.contains(meta)) return bytes;
+        return base ? baseName(bytes) : r4 ? tracker(bytes) : versions(bytes);
+    }
+
+    // v26_R4("26.4") becomes v26_R4("26.4", "26.4.1"). A build that already names it is left alone.
+    static byte[] versions(byte[] bytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        if (!VERSIONS.equals(node.name)) throw new IllegalStateException("Unexpected LibsDisguises version class");
+        for (var method : node.methods) {
+            for (var insn : method.instructions) {
+                if (insn instanceof LdcInsnNode name && "26.4.1".equals(name.cst)) return bytes;
+            }
+        }
+        int sites = 0;
+        for (var method : node.methods) {
+            if (!method.name.equals("<clinit>")) continue;
+            for (var insn : method.instructions.toArray()) {
+                if (!(insn instanceof LdcInsnNode name)) continue;
+                if (!"26.4".equals(name.cst)) continue;
+                var array = name.getPrevious().getPrevious().getPrevious();
+                var store = name.getNext();
+                if (name.getPrevious().getOpcode() != Opcodes.ICONST_0 || array.getOpcode() != Opcodes.ANEWARRAY
+                        || array.getPrevious().getOpcode() != Opcodes.ICONST_1 || store.getOpcode() != Opcodes.AASTORE) {
+                    throw new IllegalStateException("Unexpected LibsDisguises version table");
+                }
+                method.instructions.set(array.getPrevious(), new InsnNode(Opcodes.ICONST_2));
+                var extra = new InsnList();
+                extra.add(new InsnNode(Opcodes.DUP));
+                extra.add(new InsnNode(Opcodes.ICONST_1));
+                extra.add(new LdcInsnNode("26.4.1"));
+                extra.add(new InsnNode(Opcodes.AASTORE));
+                method.instructions.insert(store, extra);
+                sites++;
+            }
+        }
+        if (sites != 1) throw new IllegalStateException("Unexpected LibsDisguises version count");
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        node.accept(writer);
+        return writer.toByteArray();
     }
 
     // Never append the "_Folia" suffix the reviewed builds do not ship.

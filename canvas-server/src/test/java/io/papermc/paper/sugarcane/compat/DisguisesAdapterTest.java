@@ -70,4 +70,40 @@ class DisguisesAdapterTest {
         assertEquals("moonrise$getTrackedEntity", calls.get(1).name);
         assertThrows(IllegalStateException.class, () -> DisguisesAdapter.tracker(trackerFixture("other/ReflectionManager")));
     }
+
+    /** {@code names = new String[] {...}} in the static initializer, the way the enum passes its varargs. */
+    private static byte[] versionFixture(String... names) {
+        var writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, DisguisesAdapter.VERSIONS, null, "java/lang/Object", null);
+        writer.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "names", "[Ljava/lang/String;", null, null).visitEnd();
+        var method = writer.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+        method.visitCode();
+        method.visitInsn(Opcodes.ICONST_0 + names.length);
+        method.visitTypeInsn(Opcodes.ANEWARRAY, "java/lang/String");
+        for (int i = 0; i < names.length; i++) {
+            method.visitInsn(Opcodes.DUP);
+            method.visitInsn(Opcodes.ICONST_0 + i);
+            method.visitLdcInsn(names[i]);
+            method.visitInsn(Opcodes.AASTORE);
+        }
+        method.visitFieldInsn(Opcodes.PUTSTATIC, DisguisesAdapter.VERSIONS, "names", "[Ljava/lang/String;");
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(0, 0);
+        method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    @Test
+    void olderBuildsLearnTheHotfixVersion() throws Exception {
+        byte[] adapted = DisguisesAdapter.versions(versionFixture("26.4"));
+        var type = new ClassLoader(null) {
+            Class<?> define() { return this.defineClass(null, adapted, 0, adapted.length); }
+        }.define();
+        assertArrayEquals(new String[]{"26.4", "26.4.1"}, (String[]) type.getField("names").get(null));
+        byte[] current = versionFixture("26.4", "26.4.1");
+        assertSame(current, DisguisesAdapter.versions(current));
+        assertThrows(IllegalStateException.class, () -> DisguisesAdapter.versions(versionFixture("26.3")));
+        assertThrows(IllegalStateException.class, () -> DisguisesAdapter.versions(versionFixture("26.3", "26.4")));
+    }
 }
