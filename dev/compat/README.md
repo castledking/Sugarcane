@@ -1243,6 +1243,20 @@ long same-world teleports is not covered here.
 python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
 ```
 
+## The locator bar on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_locator.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/locator"
+```
+
+[This check](check_locator.py) compares every dot that a client receives with where the other player really is. It covers:
+
+- A walk next to the watching player, one out of tracking range, one out of view, one past 332 blocks and one in another region. It also counts the packets: ten blocks next to somebody took 30, and now take 4.
+- Sneaking, hiding with a plugin, the game rule, leaving, joining without moving, and an entity with a dot.
+- Changing worlds. One player enters the Nether and leaves again after one to three ticks, 40 times, while six runners in other regions there keep sending updates. Before [Canvas #395](https://github.com/CraftCanvasMC/Canvas/pull/395), a runner's dot stayed on the bar in the Overworld within the first ten tries.
+
+A dot of a player nearby may be up to three blocks behind in the packets. The game client then draws it at the player itself, so nothing is late on the screen. A plugin that shows a player as another entity can break that link, and the dot is then up to two blocks off until the player stops.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh

@@ -1,0 +1,321 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 25 Dec 2026 07:57:20 -0800
+Subject: [PATCH] Sugarcane - Send the locator bar once per tick
+
+One step over a block edge used to send the dot three times, because the
+position is set again before and after the move event. Every move packet
+also went through all players of the world up to seven times. In a crowd
+of 250 this halved the TPS, and at 500 a tick took seconds.
+
+Players are now marked when they reach another block, and the region
+updates the bar once at the end of its tick. A client that has the other
+player loaded draws the dot at that player by itself as long as the last
+position is within three blocks, so it only gets a new one from the third
+block on, and the exact one half a second after the player stopped.
+
+A dot of a player who left could also stay when somebody joined, changed
+worlds or lost the bar in the same moment.
+
+diff --git a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+index aa39e474d76a3e80635814b7120d12a40aa389a1..72e3b447eba39606e20053c29b95757a6e2a985b 100644
+--- a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
++++ b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+@@ -4,9 +4,12 @@ import ca.spottedleaf.moonrise.common.util.TickThread;
+ import com.google.common.collect.Sets;
+ import io.canvasmc.canvas.GlobalConfiguration;
+ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
++import java.util.ArrayList;
+ import java.util.HashSet;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import net.minecraft.server.level.ChunkMap;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.server.level.ServerPlayer;
+ import net.minecraft.server.waypoints.ServerWaypointManager;
+@@ -53,6 +56,118 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     private final Set<ServerPlayer> players = Sets.newConcurrentHashSet();
+     private final ServerLevel level;
+ 
++    // Sugarcane start - cheap locator bar in crowds
++    /**
++     * A client that has the entity of a waypoint loaded draws the dot at the entity itself, as long as the entity is
++     * within 3 blocks of the last position sent. One block is left for a client that is a few ticks behind.
++     */
++    private static final int DRAWN_FROM_ENTITY = 2;
++    /** Ticks until a player who stopped moving sends the exact position to everyone. */
++    private static final int SETTLE_TICKS = 10;
++    /** Ticks between two looks at every waypoint for a player who sent a position, moving or not. */
++    private static final int REFRESH_TICKS = 10;
++
++    /** What is still to do for one player. Everything but {@link #refresh} belongs to the region of that player. */
++    public static final class PlayerState {
++        private boolean moved = true;
++        private boolean unsettled;
++        private int ticksStill;
++        private volatile boolean refresh;
++
++        public void moved() {
++            this.moved = true;
++        }
++    }
++
++    /**
++     * Brings the locator bars of the players in this region up to date, once per tick and after all of them moved.
++     * One move packet sets the position up to three times, and a player who lags sends several packets in one tick.
++     */
++    @Override
++    public void tickPlayers(final List<ServerPlayer> localPlayers, final long tick) {
++        if (localPlayers.isEmpty() || isLocatorBarDisabled()) return;
++
++        final List<ServerPlayer> receivers = new ArrayList<>(localPlayers.size());
++        for (final ServerPlayer player : localPlayers) {
++            if (players.contains(player)) receivers.add(player);
++        }
++
++        for (final ServerPlayer player : localPlayers) {
++            final PlayerState state = player.sugarcane$locatorBar;
++            final boolean moved = state.moved;
++            if (moved) {
++                state.moved = false;
++                state.unsettled = true;
++                state.ticksStill = 0;
++                updateLocalWaypoint(player, receivers, false);
++            } else if (state.unsettled && ++state.ticksStill >= SETTLE_TICKS) {
++                state.unsettled = false;
++                updateLocalWaypoint(player, receivers, true);
++            }
++
++            final boolean refresh = state.refresh && (tick + player.getId()) % REFRESH_TICKS == 0;
++            if (refresh) state.refresh = false;
++            if ((moved || refresh) && players.contains(player)) {
++                updateConnections(player, refresh);
++            }
++        }
++    }
++
++    // note: "source" and "receivers" are in the current region
++    private void updateLocalWaypoint(final ServerPlayer source, final List<ServerPlayer> receivers, final boolean settled) {
++        if (!waypoints.contains(source)) return;
++
++        final ChunkMap.@Nullable TrackedEntity tracker = settled ? null : source.moonrise$getTrackedEntity();
++        for (final ServerPlayer receiver : receivers) {
++            if (receiver == source) continue;
++            if (tracker != null && tracker.seenBy.contains(receiver.connection) && isCloseEnough(source, receiver)) continue;
++            updateWaypoint(source, receiver);
++        }
++
++        // players in other regions always get the exact position
++        if (players.size() > receivers.size()) {
++            updateWaypoint(source, true);
++        }
++    }
++
++    private static boolean isCloseEnough(final LivingEntity source, final ServerPlayer receiver) {
++        return receiver.canvas$activeWaypoints.get(source) instanceof WaypointTransmitter.EntityBlockConnection connection
++            && connection.distanceManhattan() <= DRAWN_FROM_ENTITY
++            && !WaypointTransmitter.doesSourceIgnoreReceiver(source, receiver);
++    }
++
++    // note: this should be called on the "player" param
++    private void updateConnections(final ServerPlayer player, final boolean all) {
++        final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
++        List<Runnable> callbacks = null;
++
++        for (final Map.Entry<WaypointTransmitter, WaypointTransmitter.Connection> entry : map.object2ObjectEntrySet()) {
++            // the client works out the direction to a block by itself, so only the source moving matters.
++            // whether the player may still see the waypoint is checked with the others, every few ticks
++            if (entry.getValue() instanceof WaypointTransmitter.EntityBlockConnection
++                && (!all || isCloseEnough((LivingEntity) entry.getKey(), player))) {
++                continue;
++            }
++
++            final Runnable callback = updateConnection(player, entry.getKey(), entry.getValue());
++            if (callback != null) {
++                if (callbacks == null) callbacks = new ArrayList<>();
++                callbacks.add(callback);
++            }
++        }
++
++        if (callbacks != null) callbacks.forEach(Runnable::run);
++
++        if (all && waypoints.size() - (waypoints.contains(player) ? 1 : 0) > map.size()) {
++            for (final WaypointTransmitter waypoint : waypoints) {
++                if (!map.containsKey(waypoint)) {
++                    createConnection(player, waypoint);
++                }
++            }
++        }
++    }
++    // Sugarcane end - cheap locator bar in crowds
++
+     public RegionizedWaypointManager(final ServerLevel level) {
+         super(level);
+         this.level = level;
+@@ -84,7 +199,16 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
+         if (isLocatorBarDisabled()) return;
+         if (!waypoints.contains(waypoint)) return;
++        // Sugarcane start - cheap locator bar in crowds - players wait for tickPlayers
++        if (waypoint instanceof ServerPlayer player) {
++            player.sugarcane$locatorBar.moved();
++            return;
++        }
++        updateWaypoint(waypoint, false);
++    }
+ 
++    private void updateWaypoint(final WaypointTransmitter waypoint, final boolean remoteOnly) {
++        // Sugarcane end - cheap locator bar in crowds
+         // the living entity class is what implements the transmitter interface,
+         // so we can safely cast to that
+ 
+@@ -92,6 +216,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+ 
+         for (final ServerPlayer trackedPlayer : players) {
+             if (trackedPlayer == updating) continue;
++            if (remoteOnly && TickThread.isTickThreadFor(trackedPlayer)) continue; // Sugarcane - cheap locator bar in crowds
+ 
+             if (updating.distanceTo(trackedPlayer) > 332.0F && !shouldScheduleBasedOnDistance(updating, trackedPlayer)) {
+                 continue;
+@@ -105,13 +230,12 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+ 
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
++        waypoints.remove(waypoint); // Sugarcane - remove it first, or a player who joins meanwhile keeps the dot
+         for (final ServerPlayer trackedPlayer : players) {
+             trackedPlayer.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer entityPlayer) -> {
+                 disconnectWaypoint(waypoint, entityPlayer);
+             });
+         }
+-
+-        waypoints.remove(waypoint);
+     }
+ 
+     // note: this should be called on the "player" param
+@@ -133,31 +257,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     @Override
+     public void updatePlayer(final ServerPlayer player) {
+         if (isLocatorBarDisabled()) return;
+-        player.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer entityPlayer) -> {
+-            final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+-            // only contains null entries if has fewer callbacks than active waypoints
+-            final @Nullable Runnable[] callbacks = new Runnable[map.size()];
+-
+-            int idx = 0;
+-            for (final Map.Entry<WaypointTransmitter, WaypointTransmitter.Connection> entry : map.object2ObjectEntrySet()) {
+-                final Runnable callback = updateConnection(entityPlayer, entry.getKey(), entry.getValue());
+-                if (callback != null) {
+-                    callbacks[idx] = callback;
+-                    idx++;
+-                }
+-            }
+-
+-            for (final Runnable callback : callbacks) {
+-                if (callback == null) break;
+-                callback.run();
+-            }
+-
+-            for (final WaypointTransmitter waypoint : waypoints) {
+-                if (!map.containsKey(waypoint)) {
+-                    createConnection(entityPlayer, waypoint);
+-                }
+-            }
+-        });
++        player.sugarcane$locatorBar.refresh = true; // Sugarcane - cheap locator bar in crowds - see tickPlayers
+     }
+ 
+     // note: this should be called on the "player" param
+@@ -211,6 +311,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     // note: this should be scheduled on the "player" param
+     private void disconnectWaypoint(final WaypointTransmitter waypoint, final ServerPlayer player) {
+         TickThread.ensureTickThread(player, "Cannot disconnect waypoint async");
++        if (!players.contains(player)) return; // Sugarcane - the player's waypoints belong to another world by now
+         final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+         final WaypointTransmitter.Connection conn = map.remove(waypoint);
+         if (conn != null) {
+@@ -224,6 +325,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         TickThread.ensureTickThread(player, "Cannot create waypoint connection async");
+         // may have left this world between scheduling and running
+         if (!players.contains(player)) return;
++        if (!waypoints.contains(waypoint) || isLocatorBarDisabled()) return; // Sugarcane - the same goes for the waypoint and the game rule
+ 
+         final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+ 
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index f5d3b78b46a6580f6ce5a5174c6860bd5200c185..6a27f265ef8ba4be5d7578c19deb643dd0bd9b78 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1870,6 +1870,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+         // Folia & Canvas start - region threading
+         regionizedWorldData.tickConnections();
++        region.world.getWaypointManager().tickPlayers(regionizedWorldData.getLocalPlayers(), region.getCurrentTick()); // Sugarcane - cheap locator bar in crowds
+         // this.playerList.tick(); // moved to global tick
+         regionizedWorldData.debugSubscribers.tick();
+         // the game test framework is not safe for region threading
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 75ab83b8e98fbe7800cac2efe02928296a2b6d5f..777f3c64147068d969091e173ea9fa8048795323 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -284,6 +284,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     // Canvas start - region threading
+     public final it.unimi.dsi.fastutil.objects.Object2ObjectMap<net.minecraft.world.waypoints.WaypointTransmitter, net.minecraft.world.waypoints.WaypointTransmitter.Connection>
+         canvas$activeWaypoints = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>();
++    public final io.canvasmc.canvas.threadedregions.world.waypoints.RegionizedWaypointManager.PlayerState sugarcane$locatorBar =
++        new io.canvasmc.canvas.threadedregions.world.waypoints.RegionizedWaypointManager.PlayerState(); // Sugarcane - cheap locator bar in crowds
+     public volatile double waypointReceiveRangeCached = Attributes.WAYPOINT_RECEIVE_RANGE.value().getDefaultValue();
+ 
+     public void updateWaypointCache() {
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index ff28dfbc71e9935f67c02dbfc0e7a0548c44a1b3..ac186dfde4a69a7dfd6dea17a0f2d6895adec800 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -50,6 +50,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         // Folia - region threading
+     }
+ 
++    // Sugarcane start - cheap locator bar in crowds
++    public void tickPlayers(final java.util.List<ServerPlayer> localPlayers, final long tick) {
++    }
++    // Sugarcane end - cheap locator bar in crowds
++
+     public void removePlayer(final ServerPlayer player) {
+         // Folia - region threading
+     }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 0b4a78a380eae4a60d55955ed27d8be2ca9f7762..dace09a650a206017b7c98e83db269ddc76ad167 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -6803,7 +6803,9 @@ public abstract class Entity
+             int fx = Mth.floor(x);
+             int fy = Mth.floor(y);
+             int fz = Mth.floor(z);
++            boolean blockChanged = false; // Sugarcane - cheap locator bar in crowds
+             if (fx != this.blockPosition.getX() || fy != this.blockPosition.getY() || fz != this.blockPosition.getZ()) {
++                blockChanged = true; // Sugarcane - cheap locator bar in crowds
+                 this.blockPosition = new BlockPos(fx, fy, fz);
+                 this.inBlockState = null;
+                 if (SectionPos.blockToSectionCoord(fx) != this.chunkPosition.x() || SectionPos.blockToSectionCoord(fz) != this.chunkPosition.z()) {
+@@ -6812,15 +6814,15 @@ public abstract class Entity
+             }
+ 
+             this.levelCallback.onMove();
+-            if (!this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) {
+-                if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
++            // Sugarcane start - cheap locator bar in crowds - the bar works in blocks, and players update it once per tick
++            if (blockChanged && !this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) {
++                if (this instanceof ServerPlayer player) {
++                    player.sugarcane$locatorBar.moved();
++                } else if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
+                     serverLevel.getWaypointManager().updateWaypoint(waypoint);
+                 }
+-
+-                if (this instanceof ServerPlayer player && player.isReceivingWaypoints() && player.connection != null) {
+-                    serverLevel.getWaypointManager().updatePlayer(player);
+-                }
+             }
++            // Sugarcane end - cheap locator bar in crowds
+             // Paper start - Fix MC-44654
+             if (!this.getType().hasUpdateInterval()) {
+                 this.needsSync = true;
