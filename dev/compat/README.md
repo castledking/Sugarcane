@@ -1225,6 +1225,30 @@ long same-world teleports is not covered here.
 python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
 ```
 
+## Plugins from the FlameMC list on Canvas 26.4.1
+
+[This check](check_flame.py) runs one plugin at a time with two clients and its default settings, across two boots. The players stand 8,192 blocks apart unless the feature needs them together. A [native probe](FlameProbe.java) reads items, entities and balances on the region that owns them, so a plugin's own success message is never enough.
+
+```sh
+python3 -B dev/compat/check_flame.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/flame" "$VAULT" PLUGIN.jar [DEPENDENCY.jar ...]
+```
+
+Results on `a8b462c861`. ChatBubbles, osNewbie, BattlePass and CombatLog also pass the same check on plain Paper.
+
+| Plugin | JAR SHA-256 | Result |
+| --- | --- | --- |
+| Anti-Silverfish-Farm 1.0 | `6620d861…b45d` | Passes. Infested spawns are stopped in both regions and ordinary silverfish stay |
+| Badwords 1.0 | `3398c565…8b36` | Passes. A blocked word never reaches the other player, and the list survives a restart |
+| ChatBubbles 1.21.0.a.1 | `d6e47782…dcf6` | Passes with DecentHolograms `2.10.3-SNAPSHOT+4c03c4a`. Players need its permissions by default. DecentHolograms `b9cd33a` and `c649eaa` refuse this server |
+| osNewbie 1.9.6 | `2090f3ab…1f49` | Passes. Protection blocks attacks and falls, ends on command, and the console can renew it for a player in another region. Give `--cached` a Maven folder with its two libraries |
+| PlayerWarps 2.1 (Mamtak) | `eb5963fc…678d` | Passes. Command, menu and search teleports cross regions. Only owners can rename |
+| SetModelData 1.0.0 | `843b587a…4a67` | Passes. Operators can set a model and other players are refused |
+| BattlePass 1.3.0 (ResistanceCore) | `0d591ae4…50d7` | **Fails. Do not use it.** Its console reward is refused after the items are handed over and before the claim is saved, so players can claim the same reward again |
+| CombatLog 1.21 (Nikey) | `355def9e…fb3b` | Fails in part. Tags, timers and the logout kill work. The logout command is refused and its broadcast reaches only the console |
+| PlayerAuctions 3.1.0 (MinekartaStudio) | `f9038389…2c2f` | Does not start on 26.4.1. Its command library cannot find an item method, and plain Paper fails the same way |
+
+The script shortens one BattlePass quest and turns on two CombatLog punishments. Everything else stays at its default. This check does not cover other settings, integrations or larger groups of players.
+
 ## PlaceholderAPI 2.12.3 on Canvas 26.4.1
 
 ```sh

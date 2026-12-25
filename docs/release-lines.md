@@ -33,6 +33,10 @@ This checks server type, version, numbered API coordinate, bundled API bytes and
 
 The current Canvas branch changes 29 feature patches and the server build patch relative to upstream. The older branches have not been built in this review. No plugin pass on one version implies the same result on another.
 
+## 26.4.1 since the build 16 candidates
+
+The [release notes](release-notes/canvas-26.4.1.md) list the fixes up to `a8b462c861`, their limits and the known problems. BetterTeams and Multiverse-Core have not been tested again on these changes.
+
 ## 26.4.1 checks
 
 The local build 16 candidates used Java 25. The Paper source was `586c4a62ea` with `BUILD_NUMBER=16`. The Canvas runtime was built from `55b2aae859`. The hashes below identify the tested launchers. A later build from the branch can differ, even when the filename is identical.

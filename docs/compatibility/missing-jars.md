@@ -23,29 +23,37 @@ Sources were reconciled 2026-12-21 against `dev/compat/flamemc.tsv`, the
 public listing exists but author/version identity must be confirmed against
 the advertised product before crediting a test.
 
+**Update 2026-12-24.** The nine jars received on 2026-12-21 have now been
+played with two clients. [Results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641):
+six pass, BattlePass and CombatLog fail on `a8b462c861`, and
+PlayerAuctions does not start on 26.4.1 on any server. That leaves 26 labels
+without a tested jar.
+
 ## A. Obtainable from public repositories (free)
+
+Checked again on 2026-12-24. None of the exact versions could be downloaded.
 
 | Plugin | Source | Version wanted | Dependencies | Notes |
 | --- | --- | --- | --- | --- |
-| FancyGlow | Modrinth: `fancy-glow` | 4.0.8 | — | FancyInnovations line; verify version line at download |
-| FairPlay | Modrinth: `fairplay` | 4.1.1 | — | Verify author/version identity at download |
-| spark | Modrinth: `spark` | 1.10.172 | — | lucko/spark; note: Paper bundles spark, standalone comparison was out of scope before |
-| ExploitFixer | SpigotMC (free listing) | 26.4.x-compatible | — | Not on Modrinth/Hangar; fetch from its Spigot resource page |
-| SkyWarsReloaded | GitHub `SkyWarsReloaded/SkyWarsReloaded` / SpigotMC | 5.6.34 | Vault (economy optional) | Open source; needs maps/config fixture to player-test |
+| FancyGlow | Modrinth: `fancy-glow`, GitHub `Smarts-Hub/FancyGlow` | 4.0.8 | — | No public 4.x build. Modrinth ends at 2.10.3 and GitHub at 2.10.5 |
+| FairPlay | None found | 4.1.1 | — | The public plugins with this name are other products at 1.x. The advertised author is still unknown |
+| spark | ci.lucko.me | 1.10.172 | — | Modrinth has only the Fabric, Forge and NeoForge jars of 1.10.172, and the build server no longer keeps that Bukkit build. The server bundles 1.10.191 |
+| ExploitFixer | SpigotMC 59840 (free) | 26.4.x-compatible | — | That listing only names Minecraft 1.8 and 1.9. No current build found under this name |
+| SkyWarsReloaded | SpigotMC 69436, hosted at my.gcnt.net | 5.6.34 | Vault (economy optional) | The publisher's download server returned error 526 on 2026-12-24. Source is at GitHub `lukasvdgaag/SkyWarsReloaded`. Needs a map fixture |
 
 ## B. Public candidates with identity ambiguity — verify before crediting
 
 | Plugin | Candidate found | Why ambiguous |
 | --- | --- | --- |
-| BattlePass | **Received 2026-12-21**: ResistanceCore 1.3.0 (`0d591ae4…`), legacy | Identity pinned by supplied jar; queue after saturation chain |
-| ChatBubbles | **Received 2026-12-21**: TheTealViper 1.21.0.a.1 (`d6e47782…`), legacy | Identity pinned ([upstream](https://github.com/thetealviper/Spigot_ChatBubbles)); queue after saturation chain. The earlier failing 2018 namesake was a different build |
-| PlayerAuctions | **Received 2026-12-21**: MinekartaStudio 3.1.0 (`f9038389…`), legacy, hard-depends Vault | Identity pinned to the MinekartaStudio product (matches broader inventory note); queue after saturation chain |
-| PlayerWarps | **Received 2026-12-21**: Mamtak 2.1 (`eb5963fc…`), legacy, single-class | Identity pinned to the Mamtak build (matches broader inventory note); queue after saturation chain |
-| SMPCombat 1.1.5 | **Received 2026-12-21**: CombatLog 1.21 by Nikey (`355def9e…`, api-version 26.3), supplied as this label's build | Descriptor name/version differ from the advertised label, so identity is user-attested; lab tests this jar. Modrinth `smpcombatlog` is archived — not pursued |
-| Anti-Silverfish-Farm | **Received 2026-12-21**: 1.0 by vn.hano (`6620d861…`), legacy, 3 classes | Identity pinned by supplied jar; queue after saturation chain |
-| aNewbie | **Received 2026-12-21**: osNewbie 1.9.6 by Origin Studios (`2090f3ab…`), **folia-supported: true** | Probable identity for this label (user-supplied mapping). No separate aNewbie API jar inside — `Libs/` only shades bStats; if the vendor page lists an API companion jar, supply it too. Declares runtime `libraries:` (HikariCP, mysql-connector) which need pre-caching for offline lab boots |
-| Badword | **Received 2026-12-21**: Badwords 1.0 by GFelberg (`3398c565…`), 2021 vintage, no api-version declared | Identity user-supplied for this label; age makes 26.4 breakage likely — lab result may be a version failure, recorded as such |
-| SetModelData | **Received 2026-12-21**: 1.0.0 by Humblebunny123 (`843b587a…`), api-version 1.18, 2022 vintage | Uses legacy integer CustomModelData API — behavior on 26.4's component model data is exactly what the lab run must check |
+| BattlePass | **Received 2026-12-21**: ResistanceCore 1.3.0 (`0d591ae4…`), legacy | Identity pinned by supplied jar. **Tested 2026-12-24: Fails: rewards can be claimed again. Paper passes** |
+| ChatBubbles | **Received 2026-12-21**: TheTealViper 1.21.0.a.1 (`d6e47782…`), legacy | Identity pinned ([upstream](https://github.com/thetealviper/Spigot_ChatBubbles)). The earlier failing 2018 namesake was a different build. **Tested 2026-12-24: Passes** |
+| PlayerAuctions | **Received 2026-12-21**: MinekartaStudio 3.1.0 (`f9038389…`), legacy, hard-depends Vault | Identity pinned to the MinekartaStudio product (matches broader inventory note). **Tested 2026-12-24: Does not start on 26.4.1, on Paper either** |
+| PlayerWarps | **Received 2026-12-21**: Mamtak 2.1 (`eb5963fc…`), legacy, single-class | Identity pinned to the Mamtak build (matches broader inventory note). **Tested 2026-12-24: Passes** |
+| SMPCombat 1.1.5 | **Received 2026-12-21**: CombatLog 1.21 by Nikey (`355def9e…`, api-version 26.3), supplied as this label's build | Descriptor name/version differ from the advertised label, so identity is user-attested; lab tests this jar. Modrinth `smpcombatlog` is archived — not pursued. **Tested 2026-12-24: Fails in part: no logout command or broadcast. Paper passes** |
+| Anti-Silverfish-Farm | **Received 2026-12-21**: 1.0 by vn.hano (`6620d861…`), legacy, 3 classes | Identity pinned by supplied jar. **Tested 2026-12-24: Passes** |
+| aNewbie | **Received 2026-12-21**: osNewbie 1.9.6 by Origin Studios (`2090f3ab…`), **folia-supported: true** | Probable identity for this label (user-supplied mapping). No separate aNewbie API jar inside — `Libs/` only shades bStats; if the vendor page lists an API companion jar, supply it too. Declares runtime `libraries:` (HikariCP, mysql-connector) which need pre-caching for offline lab boots. **Tested 2026-12-24: Passes** |
+| Badword | **Received 2026-12-21**: Badwords 1.0 by GFelberg (`3398c565…`), 2021 vintage, no api-version declared | Identity user-supplied for this label; age makes 26.4 breakage likely — lab result may be a version failure, recorded as such. **Tested 2026-12-24: Passes** |
+| SetModelData | **Received 2026-12-21**: 1.0.0 by Humblebunny123 (`843b587a…`), api-version 1.18, 2022 vintage | Uses legacy integer CustomModelData API — behavior on 26.4's component model data is exactly what the lab run must check. **Tested 2026-12-24: Passes** |
 
 ## C. Premium — licensed jar must be supplied by the owner
 
@@ -83,7 +91,7 @@ the advertised product before crediting a test.
 2. Ax family (6 jars, one vendor, shared AxAPI surface — high coverage
    per investigation hour).
 3. BattlePass + BountyHunters + CustomNameplates (large user bases).
-4. ~~PlayerWarps + PlayerAuctions~~ — received 2026-12-21 (Mamtak 2.1, MinekartaStudio 3.1.0); also BattlePass (ResistanceCore 1.3.0), ChatBubbles (TheTealViper 1.21.0.a.1), CombatLog for SMPCombat (Nikey 1.21), Anti-Silverfish-Farm (vn.hano 1.0), osNewbie for aNewbie (Origin Studios 1.9.6, native Folia), Badwords for Badword (GFelberg 1.0), SetModelData (Humblebunny123 1.0.0). 9 of 35 now in lab queue.
+4. ~~PlayerWarps + PlayerAuctions~~ — received 2026-12-21 (Mamtak 2.1, MinekartaStudio 3.1.0); also BattlePass (ResistanceCore 1.3.0), ChatBubbles (TheTealViper 1.21.0.a.1), CombatLog for SMPCombat (Nikey 1.21), Anti-Silverfish-Farm (vn.hano 1.0), osNewbie for aNewbie (Origin Studios 1.9.6, native Folia), Badwords for Badword (GFelberg 1.0), SetModelData (Humblebunny123 1.0.0). All 9 were tested on 2026-12-24.
 5. Everything else above as convenient.
 
 ## Also received 2026-12-21 (not FlameMC labels)
