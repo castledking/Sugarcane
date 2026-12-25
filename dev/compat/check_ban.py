@@ -12,7 +12,8 @@ CLIENT = HERE.parent/"region-tests/client.py"
 PLUGIN = "7b4965adab8a8110e28fcc14603be7148273c2e543014d915ddf44a639031dd8"
 RULE = "AdvancedBan=owner-and-async:3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be41b48acdaec6c0ac7aa"
 EXPECTED = {
-    "first": dict(initial="joined", after_ban="kicked", retry="refused", other_guest="joined"),
+    "first": dict(initial="joined", after_ban="kicked", retry="refused", rejoined="joined",
+                  after_player_ban="kicked", other_guest="joined"),
     "restart": dict(initial="refused", after_unban="joined", other_guest="joined"),
 }
 
@@ -47,7 +48,9 @@ def main(args):
     args.out = args.out.resolve()  # Bubblewrap runs with the disposable world as its working directory.
     if boot.digest(args.jars[0]) != PLUGIN:
         raise ValueError("Use the unmodified AdvancedBan 2.3.0 bundle")
-    if args.region and (not args.profiles or args.profiles.read_text().splitlines() != [RULE]):
+    if args.auto and (not args.region or args.profiles):
+        raise ValueError("Automatic admission needs the region build and no profile")
+    if args.region and not args.auto and (not args.profiles or args.profiles.read_text().splitlines() != [RULE]):
         raise ValueError("Expected the single exact AdvancedBan trial profile")
     boot.main(args, runner=launch)
     report = json.loads((args.out/"result.json").read_text())
@@ -64,5 +67,6 @@ if __name__ == "__main__":
     parser.add_argument("jars", nargs=1, type=Path)
     parser.add_argument("--region", action="store_true")
     parser.add_argument("--profiles", type=Path)
+    parser.add_argument("--auto", action="store_true", help="Use automatic admission in place of a pinned profile")
     parser.set_defaults(players=True, delay=0)
     main(parser.parse_args())

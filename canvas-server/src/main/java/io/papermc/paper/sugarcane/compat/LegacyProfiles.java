@@ -276,6 +276,8 @@ public final class LegacyProfiles {
                 TradeProAdapter.review(meta, actual);
             } else if (rule.profile().ownerAndAsync() && name.equals("ResourcePackManager")) {
                 PackManagerHandoffs.review(meta, actual);
+            } else if (rule.profile().ownerAndAsync() && name.equals("AdvancedBan")) {
+                BanHandoffs.review(meta, actual);
             }
             if (auto) {
                 LOGGER.warn("Auto-admitted unreviewed legacy plugin {} under experimental {} compatibility"

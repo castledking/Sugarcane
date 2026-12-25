@@ -105,7 +105,9 @@ python3 -B dev/compat/check_portals.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" 
 
 ## AdvancedBan 2.3.0
 
-**Passed the scoped ban regression with the pinned profile on the current four-worker fork.** The online target was kicked, denied on retry and after restart, then allowed back after unban. The other player stayed connected. This replaces the earlier result below for the tested actions.
+**Passes the scoped ban check with four region workers, with a pinned profile and with automatic admission.** The console and a player in another region each ban an online player. Both bans disconnect the target at once. The target is refused on retry and after restart, then allowed back after unban. The other player stays connected.
+
+AdvancedBan runs each command on an async task and hands the result to `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/BanHandoffs.java) sends those callbacks to the global tick for fingerprint `3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be41b48acdaec6c0ac7aa` only. It covers the kick, the console commands set under `WarnActions`, and the plugin's own punishment events. Without it, a console ban is saved but the player stays online. Another plugin that listens to those events runs on the global tick and must schedule its own player or world changes. Other versions need their own review.
 
 **Original failure.** The unmodified release bundle fails strict admission. Both the offline 26.4 Paper control and the fork with a per-build profile enabled the plugin on a fresh world and after restart. Running a real moderation command exposed a failure those lifecycle checks missed.
 

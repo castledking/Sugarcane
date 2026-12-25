@@ -344,7 +344,8 @@ public final class LegacyCompat {
             // The session and callback loader were checked above.
             if (session.profile.ownerAndAsync() && Owner.Async.INSTANCE.current()
                     && (frame.startupWorker || LegacyTravel.backupTimer(plugin.getPluginMeta(), callback, delay, period)
-                        || frame.task != null && PackManagerHandoffs.permits(plugin.getPluginMeta(), callback, delay, period))) {
+                        || frame.task != null && (PackManagerHandoffs.permits(plugin.getPluginMeta(), callback, delay, period)
+                            || BanHandoffs.permits(plugin.getPluginMeta(), callback, delay, period)))) {
                 return submit(session, Owner.Global.INSTANCE, callback, Math.max(1, delay), period);
             }
             String known = PackManagerHandoffs.explain(plugin.getPluginMeta(), callback, delay, period);

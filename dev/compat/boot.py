@@ -233,7 +233,7 @@ def main(a, *, runner=None):
         if not any(rule.startswith("admission.default=") for rule in rules):
             rules.insert(0,"admission.default=strict")
         (root/"config/sugarcane-legacy.properties").write_text("\n".join(rules)+"\n")
-    elif getattr(a,"region",False):
+    elif getattr(a,"region",False) and not getattr(a,"auto",False):
         (root/"config/sugarcane-legacy.properties").write_text("admission.default=strict\n")
     players=getattr(a,"players",False)
     props=PROPERTIES.replace("server-port=0","server-port=25566")

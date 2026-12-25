@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 
-from client import Client
+from client import Client, string
 
 
 class PacketReader:
@@ -77,6 +77,27 @@ async def run(phase, java):
             target.close()
             await asyncio.sleep(1.5)
             result["retry"] = state(await connect("RidgeTest"))
+
+            # Repeat with a player as the issuer. The command and its async task belong to that player's region.
+            await console("advancedban:unban RidgeTest")
+            await asyncio.sleep(3)
+            target = await connect("RidgeTest")
+            result["rejoined"] = state(target)
+            if result["rejoined"] != "joined":
+                raise RuntimeError("Expected guest online before the player's ban")
+            await console("op FieldTest")
+            for guest, x in ((witness, 4104.5), (target, 12296.5)):
+                await console(f"minecraft:tp {guest.name} {x} -60 8.5")
+                async with asyncio.timeout(20):
+                    while abs(guest.positions[-1][0] - x) > .05:
+                        await asyncio.sleep(.1)
+            await asyncio.sleep(2)
+            witness.send(7, string("advancedban:ban RidgeTest BanTrial264"))
+            await asyncio.wait([target.task], timeout=8)
+            result["after_player_ban"] = state(target)
+            target.close()
+            await console("deop FieldTest")
+            await asyncio.sleep(1.5)
         else:
             await console("advancedban:unban RidgeTest")
             await asyncio.sleep(3)
