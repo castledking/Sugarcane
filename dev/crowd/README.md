@@ -32,8 +32,9 @@ The [bots](Swarm.java) act like game clients: they send 20 moves per second what
 | `ping_p50`, `ping_p95` | Milliseconds until the server's network threads answer a client |
 | `network_cores` | CPU cores that the network threads used. There are 4 by default, so close to 4 is full |
 | `mbit_per_bot` | Traffic to each player |
+| `other_cores` | CPU cores that everything else on the machine used meanwhile |
 
-Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow.
+Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow. Only compare results with a similar `other_cores`: a compiler or a game running next to the benchmark slows the servers down, and not all of them equally.
 
 ## Results, 2026-12-25
 

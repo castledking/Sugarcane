@@ -14,7 +14,7 @@ import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-PROTOCOL = {"26.3": 777, "26.4.1": 779}
+PROTOCOL = {"26.3": 777, "26.4": 778, "26.4.1": 779}
 PROPERTIES = """server-ip=127.0.0.1
 server-port=25566
 online-mode=false
@@ -67,6 +67,15 @@ class Child:
         raise SystemExit(f"No {text!r}: " + "".join(self.lines[-15:]))
 
 
+def cpu_seconds(pid=None):
+    """CPU time used so far by one process, or without a pid by all of them. Interrupts are left out: most are our own traffic."""
+    if pid is None:
+        ticks = sum(map(int, Path("/proc/stat").read_text().split(None, 4)[1:4]))
+    else:
+        ticks = sum(map(int, Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:13]))
+    return ticks / os.sysconf("SC_CLK_TCK")
+
+
 def inside(plan):
     server = Child(["taskset", "-c", plan["server_cpus"], "java", f"-Xms{plan['heap']}", f"-Xmx{plan['heap']}", *plan["java"],
                     "-Dterminal.ansi=false", "-Dterminal.jline=false", "-Djava.awt.headless=true", "-jar", "server.jar", "nogui"], "server.log", "CROWD")
@@ -83,6 +92,9 @@ def inside(plan):
         def stats():
             swarm.say("stats")
             return swarm.rows.get(timeout=60)[1]
+
+        def others():
+            return cpu_seconds() - cpu_seconds(server.proc.pid) - cpu_seconds(swarm.proc.pid)
 
         for size in plan["sizes"]:
             swarm.say("hold")
@@ -102,17 +114,18 @@ def inside(plan):
             swarm.say("fight")
             time.sleep(plan["warm"])
             stats()
-            start = time.monotonic()
+            start, before = time.monotonic(), others()
             while not server.rows.empty():
                 server.rows.get()
             time.sleep(plan["measure"])
             bots, end = stats(), time.monotonic()
+            other_cores = round((others() - before) / (end - start), 2) if server.proc.poll() is None else None
             samples = []
             while not server.rows.empty():
                 at, row = server.rows.get()
                 if at - row["seconds"] >= start - 1:
                     samples.append(row)
-            result["steps"].append(dict(size=size, joined=joined, join_seconds=round(took, 1), bots=bots, server=samples))
+            result["steps"].append(dict(size=size, joined=joined, join_seconds=round(took, 1), bots=bots, server=samples, other_cores=other_cores))
             print(json.dumps(summary(result["steps"][-1], plan["protocol"])), flush=True)
             if server.proc.poll() is not None or bots["playing"] == 0:
                 break
@@ -131,7 +144,7 @@ def inside(plan):
 
 
 # Packets that show another player at a new place, by the numbers of 26.3. 26.4 added one packet before them.
-MOVEMENT = {777: (35, 54, 55, 128), 779: (36, 55, 56, 129)}
+MOVEMENT = {777: (35, 54, 55, 128), 778: (36, 55, 56, 129), 779: (36, 55, 56, 129)}
 
 
 def summary(step, protocol):
@@ -154,7 +167,8 @@ def summary(step, protocol):
                network_cores=round(statistics.fmean(sum(v for k, v in r["threads"].items() if k.startswith("Netty")) for r in rows), 2) if rows else None)
     out.update(mbit_per_bot=round(bots["bytes"] * 8e-6 / bots["seconds"] / max(1, bots["playing"]), 3),
                packets_per_bot=round(bots["packets"] / bots["seconds"] / max(1, bots["playing"])),
-               bot_tps=round(bots["bot_ticks"] / bots["seconds"], 2), bot_cores=bots["cores"], busiest_reader=bots["busiest_reader"], left=bots["left"])
+               bot_tps=round(bots["bot_ticks"] / bots["seconds"], 2), bot_cores=bots["cores"], busiest_reader=bots["busiest_reader"],
+               other_cores=step["other_cores"], left=bots["left"])
     return out
 
 

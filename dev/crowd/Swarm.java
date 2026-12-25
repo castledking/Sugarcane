@@ -24,7 +24,7 @@ import java.util.zip.Inflater;
  * A crowd of bots for the crowd benchmark, in one process that uses little CPU itself. Two armies join, stand in rows and
  * fight. Reads commands from standard input and answers with one line of JSON per {@code stats}.
  *
- * <p>Loopback and offline mode only. Packet numbers come from Mojang's own reports for protocol 777 and 779.
+ * <p>Loopback and offline mode only. Packet numbers come from Mojang's own reports for protocols 777 to 779.
  */
 public final class Swarm {
     private static final double SPEED = 0.2, REACH = 2.6;
@@ -44,7 +44,7 @@ public final class Swarm {
         port = Integer.parseInt(args[1]);
         shift = switch (protocol) {
             case 777 -> 0;
-            case 779 -> 1;
+            case 778, 779 -> 1;
             default -> throw new IllegalArgumentException("Unknown protocol " + protocol);
         };
         for (int i = 0; i < IO_THREADS; i++) {
