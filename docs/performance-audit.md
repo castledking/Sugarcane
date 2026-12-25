@@ -324,7 +324,7 @@ Folia's designed refusals, included as the contrast case.
 | sync teleport accept (×200) | refused | 48–203 µs | Dominated by `teleportAsync` machinery, not routing |
 | inventory open (×1k) | 17.6 µs | 13.5–15.7 µs | No compat delta (the owner check is patch 0010, both modes) |
 | task flood submit, 5k × delay-1 | refused (CraftScheduler) | 1.9 µs submit, 276 B; completion p50 47.9 ms (≈1 tick), p99 51.5 ms | One native entity-scheduler task per legacy task; 5k flood drains in the next tick with no backpressure growth |
-| sync task from async context (×1k) | refused | refused (14 µs denial) | By design: no tick owner can be inferred from a detached async context; legacy plugins must schedule against an entity/region |
+| sync task from async context (×1k) | refused | refused (14 µs denial) | By design for detached work. Background tasks that a player or block started now return to that owner, which this run predates |
 
 Hot-path classification of the 37 compat classes:
 

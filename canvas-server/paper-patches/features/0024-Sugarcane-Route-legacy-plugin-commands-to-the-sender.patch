@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 21:15:31 -0800
+Subject: [PATCH] Sugarcane - Route legacy plugin commands to the sender's
+ owner
+
+A legacy plugin's console command moves to the global tick and an entity's
+command moves to that entity's region. Async callers and native plugins keep
+the original checks.
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index f7054999388123ecd2741c64df4bad0266dc6ca4..90ff5d1e5d10f13d20109352c7852c29bad369a5 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -860,6 +860,10 @@ public final class CraftServer implements Server {
+         Preconditions.checkArgument(rawSender != null, "sender cannot be null");
+         Preconditions.checkArgument(commandLine != null, "commandLine cannot be null");
+         org.spigotmc.AsyncCatcher.catchOp("Command Dispatched Async: " + commandLine); // Spigot // Paper - Include command in error message
++        // Sugarcane start - send a legacy plugin's command to the thread that owns its sender
++        final Boolean routed = io.papermc.paper.sugarcane.compat.LegacyCompat.dispatchCommand(rawSender, commandLine);
++        if (routed != null) return routed;
++        // Sugarcane end
+         // Folia start - region threading
+         if ((rawSender instanceof Entity entity)) {
+             ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(((org.bukkit.craftbukkit.entity.CraftEntity)entity).getHandle(), "Dispatching command async");

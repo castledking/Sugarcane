@@ -93,6 +93,22 @@ python3 -B dev/compat/check_direct.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "
 - Canvas never runs command blocks, even with `enable-command-block=true`. The check confirms that, then hands the same block sender to the dispatcher on the block's region. Its work stays on that chunk.
 - Native plugins keep the original refusal.
 
+### Background results and commands sent from other regions
+
+Many plugins load data in the background and publish it with `runTask`. That worker belongs to no region, so the publishing step used to be refused. Sugarcane now remembers which player, entity, block or chunk started a one-shot background task and sends the result back to that owner. Callbacks on a `CompletableFuture` keep the owner they were registered from. A command that a plugin dispatches for the console or for another player moves to the thread that owns that sender. The [execution model](../legacy/README.md#execution-model) lists the exact rules.
+
+```sh
+python3 -B dev/compat/check_routing.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/routing"
+```
+
+[RoutingProbe](RoutingProbe.java) runs with two players 8,192 blocks apart, on two boots.
+
+- Results from tasks, nested tasks, futures, the plugin's own executor and `getMainThreadExecutor` come back to the player who asked. A future shared by both players keeps them apart.
+- A result follows a player who teleports to another region. It is dropped when the player leaves.
+- Work started at startup or from the console stays refused, along with repeating background timers, plain threads and `callSyncMethod`. The message says which of these it was.
+- Commands for the console run on the global tick, and commands for another player run in that player's region. A dispatch from a background thread stays refused.
+- Native plugins see no change.
+
 ### ResourcePackManager
 
 ResourcePackManager 2.4.6 prepares its pack on async tasks and publishes each result with `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PackManagerHandoffs.java) sends those callbacks to the global tick for fingerprint `37c1ae7cb2a3f518cacee9c865e956745a640b4df47535772c8c9071539cd3f4` only. It covers the plugin's own startup, its progress bar, pack broadcasts, export notices and the `/logify` result. Its updater and plugin hot swap stay refused.
@@ -1233,7 +1249,7 @@ python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES
 python3 -B dev/compat/check_flame.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/flame" "$VAULT" PLUGIN.jar [DEPENDENCY.jar ...]
 ```
 
-Results on `a8b462c861`. ChatBubbles, osNewbie, BattlePass and CombatLog also pass the same check on plain Paper.
+Results with background routing and the permission fix. ChatBubbles, osNewbie, BattlePass and CombatLog also pass the same check on plain Paper.
 
 | Plugin | JAR SHA-256 | Result |
 | --- | --- | --- |
@@ -1243,8 +1259,8 @@ Results on `a8b462c861`. ChatBubbles, osNewbie, BattlePass and CombatLog also pa
 | osNewbie 1.9.6 | `2090f3ab…1f49` | Passes. Protection blocks attacks and falls, ends on command, and the console can renew it for a player in another region. Give `--cached` a Maven folder with its two libraries |
 | PlayerWarps 2.1 (Mamtak) | `eb5963fc…678d` | Passes. Command, menu and search teleports cross regions. Only owners can rename |
 | SetModelData 1.0.0 | `843b587a…4a67` | Passes. Operators can set a model and other players are refused |
-| BattlePass 1.3.0 (ResistanceCore) | `0d591ae4…50d7` | **Fails. Do not use it.** Its console reward is refused after the items are handed over and before the claim is saved, so players can claim the same reward again |
-| CombatLog 1.21 (Nikey) | `355def9e…fb3b` | Fails in part. Tags, timers and the logout kill work. The logout command is refused and its broadcast reaches only the console |
+| BattlePass 1.3.0 (ResistanceCore) | `0d591ae4…50d7` | Passes. Each reward arrives once, with its console command, and stays claimed after a restart. **Do not use it on `a8b462c861` or older**, where players can claim the same reward again |
+| CombatLog 1.21 (Nikey) | `355def9e…fb3b` | Passes. Tags, timers, the logout command, broadcast and kill work. On `a8b462c861` the command is refused and the broadcast reaches only the console |
 | PlayerAuctions 3.1.0 (MinekartaStudio) | `f9038389…2c2f` | Does not start on 26.4.1. Its command library cannot find an item method, and plain Paper fails the same way |
 
 The script shortens one BattlePass quest and turns on two CombatLog punishments. Everything else stays at its default. This check does not cover other settings, integrations or larger groups of players.

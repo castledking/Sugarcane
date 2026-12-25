@@ -24,6 +24,7 @@ import org.bukkit.craftbukkit.CraftWorld;
 import org.jspecify.annotations.Nullable;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.craftbukkit.scheduler.CraftScheduler;
 import org.bukkit.entity.Entity;
@@ -544,6 +545,22 @@ public final class LegacyCompat {
         Owner place = from.place();
         Owner held = place != null && place.current() ? place : null;
         return ScopedValue.where(CURRENT, new Frame(from.session, held, null, null, false, place)).call(action);
+    }
+
+    /**
+     * A null miss always takes CraftServer's original checked path. A command line captures no state, so its sender
+     * alone decides where it may run: the global tick for the console and the owning region for an entity.
+     */
+    public static @Nullable Boolean dispatchCommand(CommandSender sender, String line) {
+        if (ACTIVE.isEmpty() || Bukkit.isStopping() || !TickRegions.hasStarted() || line.isBlank()) return null;
+        Owner target = sender instanceof ConsoleCommandSender ? Owner.Global.INSTANCE
+            : sender instanceof Entity entity ? new Owner.Following(entity) : null;
+        if (target == null || target.current()) return null;
+        Session session = callerSession();
+        if (!bridgeable(session)) return null;
+        boolean known = Bukkit.getCommandMap().getCommand(line.strip().split("\\s", 2)[0].toLowerCase(java.util.Locale.ENGLISH)) != null;
+        submit(session, target, (Runnable) () -> Bukkit.dispatchCommand(sender, line), 1, -1);
+        return known;
     }
 
     static void remove(LegacyTask task) {
