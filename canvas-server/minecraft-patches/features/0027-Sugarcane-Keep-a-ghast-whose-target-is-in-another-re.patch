@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Thu, 24 Dec 2026 22:41:29 -0800
+Subject: [PATCH] Sugarcane - Keep a ghast whose target is in another region
+
+A plugin can send a ghast far away. It then looked at blocks another region
+owns, which failed its tick and removed it from the world.
+
+diff --git a/net/minecraft/world/entity/monster/Ghast.java b/net/minecraft/world/entity/monster/Ghast.java
+index 4fdb59065d0a98b50b28a1f1cf0b04f0c0dc0641..934238e0cbeaa814855813c499c21809fee50301 100644
+--- a/net/minecraft/world/entity/monster/Ghast.java
++++ b/net/minecraft/world/entity/monster/Ghast.java
+@@ -254,7 +254,8 @@ public class Ghast extends Mob implements Enemy {
+                 if (this.floatDuration-- <= 0) {
+                     this.floatDuration = this.floatDuration + this.mob.getRandom().nextInt(5) + 2;
+                     Vec3 travel = new Vec3(this.wantedX - this.mob.getX(), this.wantedY - this.mob.getY(), this.wantedZ - this.mob.getZ());
+-                    if (this.canReach(travel)) {
++                    // Sugarcane - nothing here can look at blocks of another region. Trying would remove the mob.
++                    if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.mob.level(), this.mob.getBoundingBox().expandTowards(travel).inflate(1.0)) && this.canReach(travel)) {
+                         this.mob.addDeltaMovement(travel.normalize().scale(this.mob.getAttributeValue(Attributes.FLYING_SPEED) * 5.0 / 3.0));
+                     } else {
+                         this.operation = MoveControl.Operation.WAIT;
