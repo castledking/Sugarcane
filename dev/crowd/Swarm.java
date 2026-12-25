@@ -1,0 +1,550 @@
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.ByteBuffer;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.locks.LockSupport;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
+
+/**
+ * A crowd of bots for the crowd benchmark, in one process that uses little CPU itself. Two armies join, stand in rows and
+ * fight. Reads commands from standard input and answers with one line of JSON per {@code stats}.
+ *
+ * <p>Loopback and offline mode only. Packet numbers come from Mojang's own reports for protocol 777 and 779.
+ */
+public final class Swarm {
+    private static final double SPEED = 0.2, REACH = 2.6;
+    private static final int COOLDOWN = 13;
+    private static final int IO_THREADS = Integer.getInteger("swarm.io", 4);
+
+    private static int protocol, port;
+    /** Every play packet from the server after the first two moved up by one in 26.4. */
+    private static int shift;
+    private static final List<Bot> BOTS = new ArrayList<>();
+    private static volatile boolean fighting;
+    private static final Reader[] READERS = new Reader[IO_THREADS];
+    private static volatile long moves, attacks, slowestTick, lateTicks, brainTicks;
+
+    public static void main(String[] args) throws Exception {
+        protocol = Integer.parseInt(args[0]);
+        port = Integer.parseInt(args[1]);
+        shift = switch (protocol) {
+            case 777 -> 0;
+            case 779 -> 1;
+            default -> throw new IllegalArgumentException("Unknown protocol " + protocol);
+        };
+        for (int i = 0; i < IO_THREADS; i++) {
+            READERS[i] = new Reader(i);
+            READERS[i].start();
+        }
+        Thread brain = new Thread(Swarm::think, "brain");
+        brain.setDaemon(true);
+        brain.start();
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        long last = System.nanoTime();
+        Totals before = new Totals();
+        for (String line; (line = in.readLine()) != null; ) {
+            String[] word = line.split(" ");
+            switch (word[0]) {
+                case "join" -> join(Integer.parseInt(word[1]), Integer.parseInt(word[2]));
+                case "fight" -> fighting = true;
+                case "hold" -> fighting = false;
+                case "stats" -> {
+                    long now = System.nanoTime();
+                    Totals totals = new Totals();
+                    System.out.println("SWARM " + totals.since(before, (now - last) / 1e9));
+                    before = totals;
+                    last = now;
+                }
+                case "quit" -> System.exit(0);
+                default -> System.out.println("SWARM unknown command");
+            }
+        }
+        System.exit(0);
+    }
+
+    private static void join(int total, int perSecond) {
+        Thread.ofPlatform().daemon().start(() -> {
+            long next = System.nanoTime();
+            while (true) {
+                synchronized (BOTS) {
+                    if (BOTS.size() >= total) return;
+                    Bot bot = new Bot(BOTS.size());
+                    BOTS.add(bot);
+                    READERS[bot.index % IO_THREADS].add(bot);
+                }
+                next += 1_000_000_000L / perSecond;
+                LockSupport.parkNanos(next - System.nanoTime());
+            }
+        });
+    }
+
+    private static List<Bot> bots() {
+        synchronized (BOTS) {
+            return new ArrayList<>(BOTS);
+        }
+    }
+
+    /** Moves every bot at 20 ticks per second, like a game client does, no matter how the server is doing. */
+    private static void think() {
+        long next = System.nanoTime();
+        Random random = new Random(264115);
+        for (int tick = 0; ; tick++) {
+            long start = System.nanoTime();
+            if (start - next > 25_000_000L) lateTicks++;
+            List<Bot> all = bots();
+            for (Bot bot : all) {
+                if (!bot.playing || bot.gone) continue;
+                if (fighting && bot.wait == 0) {
+                    if (bot.target == null || bot.target.gone || (tick + bot.index) % 10 == 0) bot.target = nearestEnemy(bot, all);
+                    bot.fight(tick, random);
+                }
+                bot.tick(tick);
+            }
+            brainTicks++;
+            slowestTick = Math.max(slowestTick, System.nanoTime() - start);
+            next += 50_000_000L;
+            LockSupport.parkNanos(next - System.nanoTime());
+        }
+    }
+
+    private static Bot nearestEnemy(Bot bot, List<Bot> all) {
+        Bot best = null;
+        double least = Double.MAX_VALUE;
+        for (Bot other : all) {
+            if (((other.index ^ bot.index) & 1) == 0 || !other.playing || other.gone) continue;
+            double x = other.x - bot.x, z = other.z - bot.z, distance = x * x + z * z;
+            if (distance < least) {
+                least = distance;
+                best = other;
+            }
+        }
+        return best;
+    }
+
+    private static final class Bot {
+        final int index;
+        final String name;
+        private final ByteBuffer out = ByteBuffer.allocate(1 << 16);
+        ByteBuffer in = ByteBuffer.allocate(1 << 15);
+        SocketChannel channel;
+        boolean compression, compressed, loaded;
+        /** 0 login, 1 configuration, 2 play. */
+        int state;
+        volatile boolean playing, gone;
+        volatile String reason;
+        volatile int entity;
+        volatile double x, y, z;
+        float yaw;
+        Bot target;
+        private int swing, side, wait = 20;
+        private boolean moved;
+
+        Bot(int index) {
+            this.index = index;
+            this.name = "Bot%04d".formatted(index);
+            this.swing = index % COOLDOWN;
+            this.side = (index >> 1 & 1) * 2 - 1;
+        }
+
+        void fight(int tick, Random random) {
+            Bot enemy = this.target;
+            if (enemy == null) return;
+            double dx = enemy.x - this.x, dz = enemy.z - this.z, distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance < 1e-6) {
+                dx = distance = 1;
+            }
+            dx /= distance;
+            dz /= distance;
+            this.yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            if (random.nextInt(30) == 0) this.side = -this.side;
+            if (distance > REACH - 0.3) {
+                this.x += dx * SPEED;
+                this.z += dz * SPEED;
+            } else { // Circle the enemy and keep some distance
+                double back = distance < 1.6 ? -0.08 : 0;
+                this.x += -dz * this.side * SPEED * 0.7 + dx * back;
+                this.z += dx * this.side * SPEED * 0.7 + dz * back;
+            }
+            this.moved = true;
+            if (++this.swing >= COOLDOWN && distance <= REACH + 0.2) {
+                this.swing = 0;
+                byte[] hit = new byte[6];
+                ByteBuffer body = ByteBuffer.wrap(hit);
+                body.put((byte) 1);
+                putVar(body, enemy.entity);
+                this.send(Arrays.copyOf(hit, body.position()));
+                this.send(new byte[] {46});
+                attacks++;
+            }
+        }
+
+        void tick(int tick) {
+            if (this.wait > 0) { // A real client is still loading
+                this.wait--;
+                return;
+            }
+            if (this.moved || (tick + this.index) % 20 == 0) {
+                ByteBuffer body = ByteBuffer.allocate(34);
+                body.put((byte) 31).putDouble(this.x).putDouble(this.y).putDouble(this.z).putFloat(this.yaw).putFloat(0).put((byte) 1);
+                this.send(body.array());
+                this.moved = false;
+                moves++;
+            }
+            this.send(new byte[] {13});
+            if ((tick + this.index) % 20 == 7) this.send(38, ByteBuffer.allocate(8).putLong(System.nanoTime()).array());
+            this.flush();
+        }
+
+        void connect(Selector selector) throws IOException {
+            this.channel = SocketChannel.open();
+            this.channel.setOption(StandardSocketOptions.TCP_NODELAY, true);
+            this.channel.connect(new InetSocketAddress("127.0.0.1", port));
+            this.channel.configureBlocking(false);
+            this.channel.register(selector, SelectionKey.OP_READ, this);
+            ByteBuffer hello = ByteBuffer.allocate(64);
+            hello.put((byte) 0);
+            putVar(hello, protocol);
+            putString(hello, "127.0.0.1");
+            hello.putShort((short) port).put((byte) 2);
+            this.send(Arrays.copyOf(hello.array(), hello.position()));
+            hello.clear();
+            hello.put((byte) 0);
+            putString(hello, this.name);
+            UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + this.name).getBytes(StandardCharsets.UTF_8));
+            hello.putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits());
+            this.send(Arrays.copyOf(hello.array(), hello.position()));
+            this.flush();
+        }
+
+        void send(byte[] body) {
+            synchronized (this.out) {
+                if (this.out.remaining() < body.length + 8) return; // The server stopped reading. Do not pile up.
+                putVar(this.out, body.length + (this.compressed ? 1 : 0));
+                if (this.compressed) this.out.put((byte) 0);
+                this.out.put(body);
+            }
+        }
+
+        void send(int id, byte[] rest) {
+            byte[] body = new byte[rest.length + 1];
+            body[0] = (byte) id;
+            System.arraycopy(rest, 0, body, 1, rest.length);
+            this.send(body);
+        }
+
+        void flush() {
+            synchronized (this.out) {
+                try {
+                    this.out.flip();
+                    this.channel.write(this.out);
+                } catch (IOException e) {
+                    this.leave("write: " + e.getMessage());
+                } finally {
+                    this.out.compact();
+                }
+            }
+        }
+
+        void leave(String why) {
+            if (this.gone) return;
+            this.reason = why;
+            this.gone = true;
+            this.playing = false;
+            try {
+                this.channel.close();
+            } catch (IOException ignored) {
+            }
+        }
+
+        /** Only packets that a client must answer are read. The rest is counted and skipped. */
+        void receive(int id, ByteBuffer body, Reader reader) {
+            if (this.state == 0) {
+                switch (id) {
+                    case 0 -> this.leave("login: " + text(body));
+                    case 2 -> {
+                        this.send(new byte[] {3});
+                        this.compressed = this.compression;
+                        this.state = 1;
+                        ByteBuffer info = ByteBuffer.allocate(32);
+                        putString(info, "en_us");
+                        info.put(new byte[] {8, 0, 1, 127, 1, 0, 1, 0});
+                        this.send(0, Arrays.copyOf(info.array(), info.position()));
+                    }
+                    case 3 -> { // 26.3 compresses from here on, 26.4 from the packet after the login is accepted
+                        this.compression = true;
+                        this.compressed = shift == 0;
+                    }
+                    default -> this.leave("unexpected login packet " + id);
+                }
+            } else if (this.state == 1) {
+                switch (id) {
+                    case 2 -> this.leave("configuration: " + text(body));
+                    case 3 -> {
+                        this.send(new byte[] {3});
+                        this.state = 2;
+                    }
+                    case 4, 5, 15 -> this.send(id == 15 ? 7 : id, bytes(body)); // Keepalive, ping, and the same data packs
+                    default -> { }
+                }
+            } else if (id >= 2) {
+                switch (id - shift) {
+                    case 11 -> this.send(11, ByteBuffer.allocate(4).putFloat(25).array());
+                    case 32 -> this.leave("play: " + text(body));
+                    case 45 -> this.send(28, bytes(body));
+                    case 50 -> this.entity = body.getInt();
+                    case 62 -> this.send(45, bytes(body));
+                    case 63 -> reader.pings[(int) Math.min(9999, (System.nanoTime() - body.getLong()) / 1_000_000)]++;
+                    case 73 -> {
+                        int start = body.position();
+                        getVar(body);
+                        int length = body.position() - start;
+                        this.x = body.getDouble();
+                        this.y = body.getDouble();
+                        this.z = body.getDouble();
+                        body.position(body.position() + 24);
+                        ByteBuffer accept = ByteBuffer.allocate(length + 32);
+                        accept.put(body.slice(start, length)).putDouble(this.x).putDouble(this.y).putDouble(this.z);
+                        this.yaw = body.getFloat();
+                        accept.putFloat(this.yaw).putFloat(body.getFloat());
+                        this.send(0, accept.array());
+                        if (!this.loaded) {
+                            this.loaded = true;
+                            this.send(new byte[] {44});
+                        }
+                        this.playing = true;
+                    }
+                    default -> { }
+                }
+            }
+        }
+    }
+
+    private static final class Reader extends Thread {
+        private final Selector selector = Selector.open();
+        private final ConcurrentLinkedQueue<Bot> joining = new ConcurrentLinkedQueue<>();
+        private final Inflater inflater = new Inflater();
+        /** Round trips through the server's network threads, counted per millisecond. */
+        final long[] pings = new long[10_000];
+        final long[] packets = new long[256], sizes = new long[256];
+        volatile long reads, bytes, busy;
+
+        Reader(int number) throws IOException {
+            super("reader-" + number);
+            this.setDaemon(true);
+        }
+
+        void add(Bot bot) {
+            this.joining.add(bot);
+            this.selector.wakeup();
+        }
+
+        @Override
+        public void run() {
+            while (true) {
+                try {
+                    this.selector.select();
+                    long start = System.nanoTime();
+                    for (Bot bot; (bot = this.joining.poll()) != null; ) {
+                        try {
+                            bot.connect(this.selector);
+                        } catch (IOException e) {
+                            bot.leave("connect: " + e.getMessage());
+                        }
+                    }
+                    for (SelectionKey key : this.selector.selectedKeys()) {
+                        Bot bot = (Bot) key.attachment();
+                        if (bot.gone) {
+                            key.cancel();
+                            continue;
+                        }
+                        try {
+                            this.read(bot);
+                        } catch (IOException | RuntimeException | DataFormatException e) {
+                            bot.leave("read: " + e);
+                        }
+                    }
+                    this.selector.selectedKeys().clear();
+                    this.busy += System.nanoTime() - start;
+                } catch (IOException e) {
+                    e.printStackTrace();
+                    return;
+                }
+            }
+        }
+
+        private void read(Bot bot) throws IOException, DataFormatException {
+            int count = bot.channel.read(bot.in);
+            if (count < 0) {
+                bot.leave("closed by the server");
+                return;
+            }
+            this.reads++;
+            this.bytes += count;
+            ByteBuffer in = bot.in.flip();
+            boolean answered = false;
+            while (true) {
+                int start = in.position(), length = peekVar(in);
+                if (length < 0 || in.remaining() < length) {
+                    in.position(start);
+                    if (length + 5 > in.capacity()) {
+                        ByteBuffer larger = ByteBuffer.allocate(Math.max(length + 5, in.capacity() * 2));
+                        bot.in = larger.put(in);
+                        if (answered) bot.flush();
+                        return;
+                    }
+                    break;
+                }
+                int end = in.position() + length;
+                ByteBuffer body = in;
+                if (bot.compressed && getVar(in) != 0) {
+                    // The first bytes are enough: only the login packet can be both large and interesting.
+                    byte[] head = new byte[8];
+                    this.inflater.reset();
+                    this.inflater.setInput(in.array(), in.position(), end - in.position());
+                    body = ByteBuffer.wrap(head, 0, this.inflater.inflate(head));
+                }
+                int limit = in.limit();
+                if (body == in) in.limit(end);
+                int id = getVar(body);
+                if (bot.state == 2) {
+                    this.packets[id & 255]++;
+                    this.sizes[id & 255] += end - start;
+                }
+                bot.receive(id, body, this);
+                in.limit(limit).position(end);
+                answered = true;
+                if (bot.gone) return;
+            }
+            in.compact();
+            if (answered) bot.flush();
+        }
+    }
+
+    private static final class Totals {
+        final long[] packets = new long[256], sizes = new long[256], pings = new long[10_000];
+        long reads, bytes, busy;
+        final long moves = Swarm.moves, attacks = Swarm.attacks, late = lateTicks, ticks = brainTicks;
+        final long cpu = ProcessHandle.current().info().totalCpuDuration().orElseThrow().toNanos();
+
+        Totals() {
+            for (Reader reader : READERS) {
+                if (reader == null) continue;
+                for (int i = 0; i < 256; i++) {
+                    this.packets[i] += reader.packets[i];
+                    this.sizes[i] += reader.sizes[i];
+                }
+                for (int i = 0; i < this.pings.length; i++) this.pings[i] += reader.pings[i];
+                this.reads += reader.reads;
+                this.bytes += reader.bytes;
+                this.busy = Math.max(this.busy, reader.busy);
+            }
+        }
+
+        private int ping(Totals old, double share) {
+            long all = 0, seen = 0;
+            for (int i = 0; i < this.pings.length; i++) all += this.pings[i] - old.pings[i];
+            for (int i = 0; i < this.pings.length; i++) {
+                seen += this.pings[i] - old.pings[i];
+                if (seen > 0 && seen >= all * share) return i;
+            }
+            return -1; // Nothing came back
+        }
+
+        String since(Totals old, double seconds) {
+            List<Bot> all = bots();
+            Map<String, Integer> reasons = new TreeMap<>();
+            int playing = 0;
+            double radius = 0;
+            for (Bot bot : all) {
+                if (bot.playing) {
+                    playing++;
+                    radius += Math.hypot(bot.x, bot.z);
+                }
+                if (bot.gone) reasons.merge(String.valueOf(bot.reason).replaceAll("[^ -~]|[\"\\\\]", "?"), 1, Integer::sum);
+            }
+            StringBuilder json = new StringBuilder("{\"seconds\":%.2f,\"asked\":%d,\"playing\":%d,\"radius\":%.1f".formatted(
+                seconds, all.size(), playing, radius / Math.max(1, playing)));
+            long packets = 0;
+            StringBuilder kinds = new StringBuilder();
+            for (int i = 0; i < 256; i++) {
+                long count = this.packets[i] - old.packets[i];
+                packets += count;
+                if (count > 0) kinds.append(kinds.isEmpty() ? "" : ",").append("\"%d\":[%d,%d]".formatted(i, count, this.sizes[i] - old.sizes[i]));
+            }
+            json.append(",\"bytes\":%d,\"packets\":%d,\"reads\":%d,\"moves\":%d,\"attacks\":%d".formatted(
+                this.bytes - old.bytes, packets, this.reads - old.reads, this.moves - old.moves, this.attacks - old.attacks));
+            json.append(",\"bot_ticks\":%d,\"late_ticks\":%d,\"slowest_tick_ms\":%.1f,\"busiest_reader\":%.3f,\"cores\":%.2f".formatted(
+                this.ticks - old.ticks, this.late - old.late, slowestTick / 1e6, (this.busy - old.busy) / 1e9 / seconds, (this.cpu - old.cpu) / 1e9 / seconds));
+            slowestTick = 0;
+            json.append(",\"ping_p50\":%d,\"ping_p95\":%d".formatted(this.ping(old, 0.5), this.ping(old, 0.95)));
+            json.append(",\"kinds\":{").append(kinds).append("},\"left\":{");
+            String comma = "";
+            for (Map.Entry<String, Integer> row : reasons.entrySet()) {
+                json.append(comma).append('"').append(row.getKey()).append("\":").append(row.getValue());
+                comma = ",";
+            }
+            return json.append("}}").toString();
+        }
+    }
+
+    private static byte[] bytes(ByteBuffer body) {
+        byte[] rest = new byte[body.remaining()];
+        body.get(rest);
+        return rest;
+    }
+
+    private static String text(ByteBuffer body) {
+        String raw = new String(bytes(body), StandardCharsets.UTF_8);
+        return raw.substring(0, Math.min(120, raw.length()));
+    }
+
+    private static void putVar(ByteBuffer out, int value) {
+        while ((value & ~127) != 0) {
+            out.put((byte) (value & 127 | 128));
+            value >>>= 7;
+        }
+        out.put((byte) value);
+    }
+
+    private static void putString(ByteBuffer out, String value) {
+        byte[] raw = value.getBytes(StandardCharsets.UTF_8);
+        putVar(out, raw.length);
+        out.put(raw);
+    }
+
+    private static int getVar(ByteBuffer in) {
+        int value = 0;
+        for (int shift = 0; shift < 35; shift += 7) {
+            byte b = in.get();
+            value |= (b & 127) << shift;
+            if (b >= 0) return value;
+        }
+        throw new IllegalArgumentException("bad number");
+    }
+
+    /** A frame length, or -1 when it has not arrived completely. */
+    private static int peekVar(ByteBuffer in) {
+        int value = 0;
+        for (int shift = 0; in.hasRemaining(); shift += 7) {
+            byte b = in.get();
+            value |= (b & 127) << shift;
+            if (b >= 0) return value;
+        }
+        return -1;
+    }
+}

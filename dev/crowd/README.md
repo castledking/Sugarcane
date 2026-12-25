@@ -1,0 +1,66 @@
+# Crowd fight
+
+Two armies of bots join, line up and fight in one place. One crowd is always one region, so this shows what a single region can carry and what the players in it see. It runs Folia and Sugarcane under the same conditions.
+
+```sh
+# Once per server: unpack it into its own folder, with Mojang's jar in cache/
+java -Dpaperclip.patchonly=true -jar server.jar
+
+python3 -B dev/crowd/crowd.py "$EULA" "$TEMP/crowd" \
+    folia-26.3="$FOLIA" sugarcane-26.3="$SUGARCANE" sugarcane-26.3-nobar="$SUGARCANE",no-locator-bar --sizes 100,250 --rounds 3
+```
+
+Each result is one line of JSON, and the raw numbers are saved next to it. `--profile` also records a flight recording of the largest size.
+
+## Conditions
+
+These follow the ones printed on a paid fork's comparison picture, so that the results can be put next to it:
+
+- The server may use 12 threads (`--server-cpus`) and 8 GB of memory. The bots run on the other threads of the same machine.
+- Default settings, a flat world, view distance 8, and 16 bots joining per second. Compression is on, as on a real server.
+- One small [plugin](CrowdProbe.java) hands out iron swords and diamond armor, moves the bots to their rows, and stops the last hit from killing. Damage, knockback and armor wear are normal.
+- No network. Everything happens inside one sandbox on this machine.
+
+The [bots](Swarm.java) act like game clients: they send 20 moves per second whatever the server does, walk to the nearest enemy, circle it and hit it about every 0.65 seconds. They do not apply knockback to themselves.
+
+## Reading a result
+
+| Field | Meaning |
+| --- | --- |
+| `tps`, `ms_mean`, `ms_p50`, `ms_p95` | Speed of the region that owns the fight, and its own tick times. 50 ms is the limit for 20 TPS |
+| `updates_seen` | How often per second a player sees each other player move. About 11 when nothing is late. **Compare this before TPS.** A server can hold 20 TPS and still show everyone late |
+| `ping_p50`, `ping_p95` | Milliseconds until the server's network threads answer a client |
+| `network_cores` | CPU cores that the network threads used. There are 4 by default, so close to 4 is full |
+| `mbit_per_bot` | Traffic to each player |
+
+Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow.
+
+## Results, 2026-12-25
+
+Folia 26.3 build 31 is the newest Folia, so it runs an older Minecraft version than Sugarcane 26.4.1. "Before" is `05ed4e2403` and "after" is `62c0a2c208`, which sends the [locator bar](../compat/README.md#the-locator-bar-on-canvas-2641) once per tick. Folia has no locator bar. Everything ran on one desktop with a Core i7-12700KF.
+
+Means of two rounds, with the order turned around in the second:
+
+| Bots | Server | TPS | Tick, mean | Tick, p95 | Updates seen per second | Traffic per player |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | Folia 26.3 | 20.0 | 17 ms | 63 ms | 11.3 | 0.50 Mbit/s |
+| 100 | Sugarcane, before | 20.0 | 16 ms | 30 ms | 11.7 | 1.03 Mbit/s |
+| 100 | **Sugarcane, after** | 20.0 | 9 ms | 22 ms | 11.7 | 0.54 Mbit/s |
+| 250 | Folia 26.3 | 19.8 | 21 ms | 68 ms | 4.0 | 1.02 Mbit/s |
+| 250 | Sugarcane, before | 12.1 | 82 ms | 167 ms | 6.3 | 2.19 Mbit/s |
+| 250 | **Sugarcane, after** | 20.0 | 24 ms | 40 ms | 11.5 | 1.39 Mbit/s |
+
+At 250 bots Folia keeps its TPS, but its four network threads are full (3.5 cores), so moves reach the server in bursts and players see each other in jumps.
+
+One round each beyond that, measured for 15 seconds. Nobody holds these:
+
+| Bots | Server | TPS | Updates seen per second | Bots that lost their connection |
+| --- | --- | --- | --- | --- |
+| 500 | Folia 26.3 | 12.2 | 0.7 | 0 |
+| 500 | Sugarcane, before | one tick in 7 seconds | 0.05 | 0 |
+| 500 | Sugarcane, after | 12.8 | 1.6 | 28 |
+| 500 | Sugarcane, after, locator bar off | 15.6 | 1.8 | 45 |
+| 1,000 | Folia 26.3 | 13.2 with 432 connected | 0.9 | 568 |
+| 1,000 | Sugarcane, after | 2.1 with 703 connected | 1.2 | 297 |
+
+From 500 bots on, the network threads are full on both servers. Unsent data then piles up until players time out, with or without the locator bar. That makes the network the next thing to work on, before the speed of the region.

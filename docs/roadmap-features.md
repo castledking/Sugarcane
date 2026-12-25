@@ -42,11 +42,10 @@ loaded containers and connected players. Those three now wait for a restart.
 
 ### 1. A crowd benchmark
 
-Everything below needs it. The sellers' picture claims that Folia let 704 of 1,000 bots in at 3 to 12 TPS where their
-fork ran 1,000 at 19.9. Our own version needs the same world, thread limit, heap and view distance on both servers, bots
-that move and hit each other, tick times from the server and bytes from the bots. Start with 100 and 250 bots, because
-the bots must not steal the server's cores on one machine. The recorded 1,000 bot fight with a camera comes last, as
-planned.
+Done: [dev/crowd](../dev/crowd/README.md) runs two armies of bots on Folia and Sugarcane under the same conditions, which
+follow the ones on the sellers' picture. The first run found that the locator bar halved the TPS at 250 players. That is
+fixed, and 250 now run at 20 TPS. At 500 the network threads are full on both servers and players time out, so the
+network comes next. The recorded 1,000 bot fight with a camera comes last, as planned.
 
 ### 2. Network
 
@@ -56,7 +55,8 @@ planned.
 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
 | Lag shield | None. Unsent data can grow until the player times out | Above a limit, drop what a newer packet replaces, such as movement, and hold back chunks. Never drop inventory, chat or block changes |
 
-The lag shield is the smallest and protects the server's memory, so it goes first.
+The lag shield is the smallest, protects the server's memory and should stop the timeouts that the benchmark showed, so
+it goes first.
 
 ### 3. One crowded region on several cores
 
