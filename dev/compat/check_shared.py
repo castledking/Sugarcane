@@ -58,7 +58,7 @@ def before_leaving(stream, entity):
     return found
 
 
-def check(folder):
+def check(folder, plugins):
     report, wrong = json.loads((folder / "result.json").read_text()), []
 
     def need(ok, what):
@@ -73,7 +73,8 @@ def check(folder):
              f"clients or exceptions on {phase}")
         need(notes["compressed"], f"compression on {phase}")
         writers = dict(re.findall(r"SHARED writer (\w+) (\w+)", log))
-        need(writers == dict(FieldTest="true", RidgeTest="false", Sched1="true", Sched2="true"), f"who shares on {phase}: {writers}")
+        alone = "false" if plugins else "true"
+        need(writers == dict(FieldTest=alone, RidgeTest="false", Sched1=alone, Sched2=alone), f"who shares on {phase}: {writers}")
         plain, hooked, german = (between(notes["streams"][name]) for name in ("FieldTest", "RidgeTest", "Sched1"))
         missing = KINDS - {kind for kind, _ in plain}
         need(not missing and len(plain) > 500, f"only {len(plain)} packets on {phase}, without {missing}")
@@ -102,6 +103,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("server", "mojang", "eula", "libraries", "out"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
+    parser.add_argument("--packet-plugins", type=lambda value: Path(value).resolve(), nargs="+", default=[],
+                        help="plugins that hook every connection. Then nobody shares packets, and everything else has to stay the same")
     args = parser.parse_args()
     args.out.mkdir(mode=0o700)
     classes, jar = args.out / "classes", args.out / "SharedProbe.jar"
@@ -110,10 +113,10 @@ if __name__ == "__main__":
     (classes / "plugin.yml").write_text("name: SharedProbe\nversion: '1'\nmain: lab.SharedProbe\napi-version: '26.4'\n"
                                         "folia-supported: true\ncommands: {sharedprobe: {}}\n")
     subprocess.run(["jar", "--create", "--file", jar, "--date=2026-01-01T00:00:00Z", "-C", classes, "."], check=True)
-    args.jars, args.region, args.players, args.delay, args.profiles, args.auto = [jar], True, True, 0, None, True
+    args.jars, args.region, args.players, args.delay, args.profiles, args.auto = [jar, *args.packet_plugins], True, True, 0, None, True
     args.out = args.out / "run"
     boot.main(args, runner=run)
-    problems = check(args.out)
+    problems = check(args.out, args.packet_plugins)
     if problems:
         raise SystemExit("FAIL " + "; ".join(p[:700] for p in problems[:12]))
     print("PASS viewers get the same packets, whether they are encoded once or not")

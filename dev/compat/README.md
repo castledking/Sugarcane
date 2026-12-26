@@ -1293,6 +1293,8 @@ Some packets still go out one by one:
 
 A server without the rules for text and order fails the last two.
 
+With `--packet-plugins` it runs together with real packet plugins. Nobody then gets a copy, and everything else has to stay the same. This passed with compression on, with ViaVersion 5.13.3-SNAPSHOT alone, and with it, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT together.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh
