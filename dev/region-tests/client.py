@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import struct
 import uuid
+import zlib
 
 
 def var(i):
@@ -38,6 +39,7 @@ class Client:
         self.name, self.port = name, port
         self.positions = []
         self.closed = False
+        self.compressed = False
         self.state = "login"
 
     async def connect(self):
@@ -47,7 +49,7 @@ class Client:
         self.task = asyncio.create_task(self.read())
 
     def send(self, pid, data=b""):
-        packet = var(pid) + data
+        packet = (b"\0" if self.compressed else b"") + var(pid) + data
         self.writer.write(var(len(packet)) + packet)
 
     def close(self):
@@ -64,6 +66,7 @@ class Client:
         """Optional configuration-phase dialog handler."""
 
     async def read(self):
+        compression = False
         try:
             while not self.closed:
                 n = 0
@@ -74,15 +77,25 @@ class Client:
                         break
                 if not 0 < n <= 2 ** 24:
                     raise ValueError("bad packet length")
-                pid, data = take(await self.reader.readexactly(n))
+                packet = await self.reader.readexactly(n)
+                if self.compressed:
+                    size, packet = take(packet)
+                    if size:
+                        packet = zlib.decompress(packet)
+                        if len(packet) != size:
+                            raise ValueError("bad packet size")
+                pid, data = take(packet)
                 if self.state == "play":
                     if self.play_ids is not None:
                         pid = self.play_ids.get(pid, -1)
                     self.observe_play(pid, data)
-                if self.state == "login":
+                if self.state == "login" and pid == 3:
+                    compression = True
+                elif self.state == "login":
                     if pid != 2:
                         raise ValueError(("login", pid, data[:150]))
                     self.send(3)
+                    self.compressed = compression  # From here on, both ways
                     self.state = "config"
                 elif self.state == "config":
                     if self.config_ids is not None:

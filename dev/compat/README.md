@@ -1272,6 +1272,27 @@ Armor that loses durability takes its modifiers off and puts the same ones back 
 - A value that changes and changes back before the next update, also when a player starts to see the entity in between. Without its own handling, that player would keep the wrong value.
 - A player who joins later.
 
+## Packets encoded once on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_shared.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/shared"
+```
+
+Everything an entity does in a tick is turned into bytes once, and every viewer gets a copy. Before, each viewer's connection did that work again for every packet. Block changes and sounds work the same way. The setting is `networking.encode-shared-packets-once` in `canvas-server.yml`. It is on by default and can be changed while the server runs.
+
+Some packets still go out one by one:
+
+- Everything for players whose packets a plugin looks at, for example with ProtocolLib, PacketEvents or ViaVersion. Those plugins usually look at every player, so a server with one of them saves little.
+- Packets with text in them, because plugins can translate it for each player.
+
+[This check](check_shared.py) has three players watch a player, a villager and a minecart for three seconds while they move, fight, ride, change clothes, disappear and come back. One viewer's connection is hooked the way those plugins do it, and one viewer plays in German. After a restart the same happens with the setting off. It expects that:
+
+- The normal and the hooked viewer were sent exactly the same bytes, in the same order.
+- The German viewer got the German name and the others the English one. Everything else is the same.
+- When a player is hidden and shown again in the middle of a tick, viewers first get what that player did before.
+
+A server without the rules for text and order fails the last two.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh

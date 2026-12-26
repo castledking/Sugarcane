@@ -1,0 +1,463 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 25 Dec 2026 19:23:26 -0800
+Subject: [PATCH] Sugarcane - Encode packets for many players once
+
+Everything one entity did in a tick is sent as one piece. The first network
+thread turns it into the bytes for the wire, and every other viewer gets a
+copy. Before, each viewer's connection encoded each packet again, with three
+new buffers every time.
+
+Text can differ between players, so packets with text are still sent one by
+one. The same goes for every player whose packets a plugin looks at.
+
+diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
+index ac095f59d9f17d8239d6493d1c1e3942139b039f..21f3d22ac3f964281cb16d3d961f7684fc401d23 100644
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -28,8 +28,18 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+         // Paper end - Use Velocity cipher
+     }
+ 
++    // Sugarcane start - one buffer less for each packet - leave room for the length, which the next handler adds
+     @Override
+-    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use Velocity cipher
++    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception {
++        final Varint21LengthFieldPrepender prepender = ctx.pipeline().get(Varint21LengthFieldPrepender.class);
++        if (prepender != null) {
++            prepender.leaveRoom(out);
++        }
++        this.compress(ctx, uncompressed, out);
++    }
++
++    public void compress(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use Velocity cipher
++        // Sugarcane end - one buffer less for each packet
+         int uncompressedLength = uncompressed.readableBytes();
+         if (uncompressedLength > 8388608) {
+             throw new IllegalArgumentException("Packet too big (is " + uncompressedLength + ", should be less than 8388608)");
+@@ -77,7 +87,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     // Paper start - Use Velocity cipher
+     @Override
+-    protected ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception {
++    public ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception { // Sugarcane - encode packets for many players once - public
+         if (this.compressor != null) {
+             // We allocate bytes to be compressed plus 1 byte. This covers two cases:
+             //
+@@ -87,7 +97,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+             //    size the compressed size will ever be is the input size minus one.
+             // - Uncompressed
+             //    This is fairly obvious - we will then have one more than the uncompressed size.
+-            final int initialBufferSize = msg.readableBytes() + 1;
++            final int initialBufferSize = msg.readableBytes() + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES; // Sugarcane - one buffer less for each packet
+             return com.velocitypowered.natives.util.MoreByteBufUtils.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize);
+         }
+ 
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 5a30a166943de925e751d6f8ab07f3861d9e2115..6e1817d9f813c575f937a1570fafd629385b7152 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -491,6 +491,79 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+         }
+     }
+ 
++    // Sugarcane start - encode packets for many players once
++    /** Same as {@link #send} for each of these packets, but the work is shared with the other players who get them. */
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets, final boolean flush, final boolean deferProcessing) {
++        if (!this.isConnected() && !this.preparing) {
++            return;
++        }
++
++        SharedSendAction action = (SharedSendAction) packets.sendAction;
++        if (action == null) {
++            packets.sendAction = action = new SharedSendAction(packets);
++        }
++        this.pendingActions.add(action);
++        if (flush) this.pendingActions.add(new FlushAction());
++        if (!deferProcessing) this.flushQueue();
++    }
++
++    /** Writes a batch in order, and shared packets that follow each other in one piece. On the event loop. */
++    private void runBatch(final java.util.List<WrappedConsumer> batch) {
++        io.papermc.paper.sugarcane.SharedPackets.Writer writer = null;
++        boolean searched = false;
++        try {
++            for (final WrappedConsumer action : batch) {
++                if (action instanceof SharedSendAction shared) {
++                    if (!searched) {
++                        searched = true;
++                        writer = io.papermc.paper.sugarcane.SharedPackets.Writer.open(this.channel, InnerUtil.single(this));
++                    }
++                    this.sentPackets += shared.packets.size();
++                    if (writer == null) {
++                        shared.packets.forEach(InnerUtil.single(this));
++                    } else if (this.isConnected()) {
++                        writer.write(shared.packets);
++                    }
++                    continue;
++                }
++
++                if (writer != null) {
++                    writer.finish();
++                }
++                action.accept(this);
++                if (action instanceof PacketSendAction send && send.packet.isTerminal()) {
++                    searched = false; // the pipeline is a different one now
++                    writer = null;
++                }
++            }
++        } finally {
++            if (writer != null) {
++                writer.finish();
++            }
++        }
++    }
++
++    /** One of these goes into the queue of every player who gets the packets. */
++    private static final class SharedSendAction extends WrappedConsumer {
++        private final io.papermc.paper.sugarcane.SharedPackets packets;
++
++        private SharedSendAction(final io.papermc.paper.sugarcane.SharedPackets packets) {
++            super(connection -> {
++            });
++            this.packets = packets;
++        }
++
++        @Override
++        public void accept(final Connection connection) {
++            if (connection.channel.eventLoop().inEventLoop()) {
++                connection.runBatch(java.util.List.of(this));
++            } else {
++                connection.channel.eventLoop().execute(() -> connection.runBatch(java.util.List.of(this)));
++            }
++        }
++    }
++    // Sugarcane end - encode packets for many players once
++
+     public void runOnceConnected(final Consumer<Connection> action) {
+         if (false && this.isConnected()) { // Folia - region threading - connection fixes
+             this.flushQueue();
+@@ -616,7 +689,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+                             break;
+                         }
+ 
+-                        if (!inEventLoop && (holder instanceof PacketSendAction || holder instanceof FlushAction)) {
++                        if (!inEventLoop && (holder instanceof PacketSendAction || holder instanceof FlushAction || holder instanceof SharedSendAction)) { // Sugarcane - encode packets for many players once
+                             if (batch == null) {
+                                 batch = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+                             }
+@@ -667,11 +740,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+         // on the event loop, sendPacket and flush run immediately, so we
+         // schedule here, and run them all in order
+ 
+-        this.channel.eventLoop().execute(() -> {
+-            for (final WrappedConsumer wrappedConsumer : batch) {
+-                wrappedConsumer.accept(this);
+-            }
+-        });
++        this.channel.eventLoop().execute(() -> this.runBatch(batch)); // Sugarcane - encode packets for many players once
+     }
+     // Canvas end - batch queued packet writes
+     // Paper end - Optimize network
+@@ -1115,6 +1184,13 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+     private static final class InnerUtil { // Attempt to hide these methods from ProtocolLib, so it doesn't accidently pick them up.
+ 
++        // Sugarcane start - encode packets for many players once
++        /** Sends one packet the usual way, from the event loop. */
++        private static Consumer<Packet<?>> single(final Connection connection) {
++            return packet -> connection.doSendPacket(packet, null, false);
++        }
++        // Sugarcane end - encode packets for many players once
++
+         private static java.util.@Nullable List<Packet<?>> buildExtraPackets(final Packet<?> packet) {
+             final java.util.List<Packet<?>> extra = packet.getExtraPackets();
+             if (extra == null || extra.isEmpty()) {
+diff --git a/net/minecraft/network/PacketEncoder.java b/net/minecraft/network/PacketEncoder.java
+index 27316db9eb78660c6f54e1d1ea4dc7d584c7bb55..73e819e4e5eae4492bd3b00a5ff571700ea60951 100644
+--- a/net/minecraft/network/PacketEncoder.java
++++ b/net/minecraft/network/PacketEncoder.java
+@@ -3,6 +3,7 @@ package net.minecraft.network;
+ import com.mojang.logging.LogUtils;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.channel.ChannelHandlerContext;
++import io.netty.handler.codec.EncoderException;
+ import io.netty.handler.codec.MessageToByteEncoder;
+ import net.minecraft.network.protocol.Packet;
+ import net.minecraft.network.protocol.PacketType;
+@@ -56,6 +57,48 @@ public class PacketEncoder<T extends PacketListener> extends MessageToByteEncode
+         }
+     }
+ 
++    // Sugarcane start - encode packets for many players once
++    /** Stands for the language of everybody. Text cannot be encoded for it, because plugins can translate it for each player. */
++    public static final java.util.Locale EVERYONE = java.util.Locale.of("", "", "everyone");
++    private static final EncoderException DEPENDS_ON_LANGUAGE = new EncoderException("This text may differ between players") {
++        @Override
++        public Throwable fillInStackTrace() {
++            return this;
++        }
++    };
++
++    public static java.util.@org.jspecify.annotations.Nullable Locale checkLocale(final java.util.@org.jspecify.annotations.Nullable Locale locale) {
++        if (locale == EVERYONE) {
++            throw DEPENDS_ON_LANGUAGE;
++        }
++        return locale;
++    }
++
++    /** Encodes a packet whose bytes will go to several players. Fails if they could differ between them. */
++    @SuppressWarnings("unchecked")
++    public void encodeForEveryone(final Packet<?> packet, final ByteBuf output) {
++        final java.util.Locale previous = ADVENTURE_LOCALE.get();
++        ADVENTURE_LOCALE.set(EVERYONE);
++        try {
++            this.protocolInfo.codec().encode(output, (Packet<T>) packet);
++        } finally {
++            ADVENTURE_LOCALE.set(previous);
++        }
++        if (output.readableBytes() > MAX_FINAL_PACKET_SIZE) {
++            throw new PacketTooLargeException(packet, output.readableBytes());
++        }
++    }
++
++    public ConnectionProtocol protocol() {
++        return this.protocolInfo.id();
++    }
++
++    /** Whether each packet is logged. */
++    public static boolean isWatched() {
++        return LOGGER.isDebugEnabled();
++    }
++    // Sugarcane end - encode packets for many players once
++
+     // Paper start
+     // packet size is encoded into 3-byte varint
+     private static final int MAX_FINAL_PACKET_SIZE = (1 << 21) - 1;
+diff --git a/net/minecraft/network/Varint21LengthFieldPrepender.java b/net/minecraft/network/Varint21LengthFieldPrepender.java
+index a3f3684a6f00cd0238c5f6122d449814700eab60..f2632e5e6702fa602a26cc7773fb40197cc747e6 100644
+--- a/net/minecraft/network/Varint21LengthFieldPrepender.java
++++ b/net/minecraft/network/Varint21LengthFieldPrepender.java
+@@ -10,6 +10,38 @@ import io.netty.handler.codec.MessageToByteEncoder;
+ public class Varint21LengthFieldPrepender extends MessageToByteEncoder<ByteBuf> {
+     public static final int MAX_VARINT21_BYTES = 3;
+ 
++    // Sugarcane start - one buffer less for each packet
++    /** The last buffer from the compression, with space for the length in front of what can be read. */
++    private @org.jspecify.annotations.Nullable ByteBuf withRoom;
++
++    void leaveRoom(final ByteBuf out) {
++        out.setIndex(MAX_VARINT21_BYTES, MAX_VARINT21_BYTES);
++        out.markReaderIndex();
++        this.withRoom = out;
++    }
++
++    @Override
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        final ByteBuf withRoom = this.withRoom;
++        this.withRoom = null;
++        // Something in between may have replaced it or may still use it
++        if (withRoom != null && msg == withRoom && withRoom.readerIndex() == MAX_VARINT21_BYTES && withRoom.refCnt() == 1) {
++            final int length = withRoom.readableBytes();
++            final int headerLength = VarInt.getByteSize(length);
++            if (length > 0 && headerLength <= MAX_VARINT21_BYTES) {
++                final int end = withRoom.writerIndex();
++                final int start = MAX_VARINT21_BYTES - headerLength;
++                withRoom.setIndex(start, start);
++                VarInt.write(withRoom, length);
++                withRoom.writerIndex(end);
++                ctx.write(withRoom, promise);
++                return;
++            }
++        }
++        super.write(ctx, msg, promise);
++    }
++    // Sugarcane end - one buffer less for each packet
++
+     @Override
+     protected void encode(final ChannelHandlerContext ctx, final ByteBuf msg, final ByteBuf out) {
+         int bodyLength = msg.readableBytes();
+diff --git a/net/minecraft/network/codec/ByteBufCodecs.java b/net/minecraft/network/codec/ByteBufCodecs.java
+index 1454aa9a866e6354c6c3be1b1e5c8fe96f697cf2..7820194e4dd109dc6a5b7ab914f3864edf5fbc0c 100644
+--- a/net/minecraft/network/codec/ByteBufCodecs.java
++++ b/net/minecraft/network/codec/ByteBufCodecs.java
+@@ -430,7 +430,7 @@ public interface ByteBufCodecs {
+ 
+             @Override
+             public void encode(final B output, final V value) {
+-                T payload = (T)codec.encodeStart(new io.papermc.paper.adventure.LocaleAwareOps.Delegating<>(ops, output instanceof FriendlyByteBuf friendlyByteBuf ? friendlyByteBuf.adventure$locale : null), value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value)); // Paper - adventure
++                T payload = (T)codec.encodeStart(new io.papermc.paper.adventure.LocaleAwareOps.Delegating<>(ops, output instanceof FriendlyByteBuf friendlyByteBuf ? net.minecraft.network.PacketEncoder.checkLocale(friendlyByteBuf.adventure$locale) : null), value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value)); // Paper - adventure // Sugarcane - encode packets for many players once
+                 original.encode(output, payload);
+             }
+         };
+@@ -460,7 +460,7 @@ public interface ByteBufCodecs {
+ 
+             @Override
+             public void encode(final RegistryFriendlyByteBuf output, final T value) {
+-                RegistryOps<Tag> ops = new io.papermc.paper.adventure.LocaleAwareOps.Registry<>(NbtOps.INSTANCE, output.registries(), output.adventure$locale); // Paper - adventure
++                RegistryOps<Tag> ops = new io.papermc.paper.adventure.LocaleAwareOps.Registry<>(NbtOps.INSTANCE, output.registries(), net.minecraft.network.PacketEncoder.checkLocale(output.adventure$locale)); // Paper - adventure // Sugarcane - encode packets for many players once
+                 Tag tag = codec.encodeStart(ops, value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value));
+                 tagCodec.encode(output, tag);
+             }
+diff --git a/net/minecraft/server/level/ChunkHolder.java b/net/minecraft/server/level/ChunkHolder.java
+index 08a958afee170691f24f0045ec8e8ee459078f54..fe5bd913b3705caf0b0f4a20cc5b86b7e985ddb6 100644
+--- a/net/minecraft/server/level/ChunkHolder.java
++++ b/net/minecraft/server/level/ChunkHolder.java
+@@ -335,6 +335,13 @@ public class ChunkHolder extends GenerationChunkHolder implements ca.spottedleaf
+     }
+ 
+     private void broadcast(final List<ServerPlayer> players, final Packet<?> packet) {
++        // Sugarcane start - encode packets for many players once
++        if (io.papermc.paper.sugarcane.SharedPackets.canShare(packet)) {
++            final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(packet);
++            players.forEach(player -> player.connection.sendShared(shared));
++            return;
++        }
++        // Sugarcane end - encode packets for many players once
+         players.forEach(player -> player.connection.send(packet));
+     }
+ 
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 149ac6035e970b0d981a27eec768fc869bac31c4..4fa0ba92649afd60515d1b6d183a41224d69f078 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1091,7 +1091,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+                 if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                     || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+-                    tracker.serverEntity.sendChanges();
++                    tracker.sugarcane$sendChanges(); // Sugarcane - encode packets for many players once
+                 }
+             }
+         } finally {
+@@ -1348,8 +1348,55 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return this.entity.getId();
+         }
+ 
++        // Sugarcane start - encode packets for many players once
++        /** What the entity did so far in this tick, while {@link #sugarcane$sendChanges} runs. */
++        private @Nullable List<Packet<?>> collected;
++        private boolean collecting;
++
++        /** Sends everything that changed to all viewers in one piece. */
++        public final void sugarcane$sendChanges() {
++            if (this.collecting || this.seenBy.isEmpty()) {
++                this.serverEntity.sendChanges();
++                return;
++            }
++
++            this.collecting = true;
++            try {
++                this.serverEntity.sendChanges();
++            } finally {
++                this.collecting = false;
++                this.sendCollected();
++            }
++        }
++
++        /** Has to run before a viewer gets anything else about this entity, or stops being one. */
++        private void sendCollected() {
++            final List<Packet<?>> collected = this.collected;
++            if (collected != null && !collected.isEmpty()) {
++                final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(collected);
++                collected.clear();
++                for (final ServerPlayerConnection connection : this.seenBy) {
++                    shared.sendTo(connection);
++                }
++            }
++        }
++        // Sugarcane end - encode packets for many players once
++
+         @Override
+         public void sendToTrackingPlayers(final Packet<? super ClientGamePacketListener> packet) {
++            // Sugarcane start - encode packets for many players once
++            if (io.papermc.paper.sugarcane.SharedPackets.canShare(packet)) {
++                if (this.collected == null) {
++                    this.collected = new ArrayList<>(4);
++                }
++                this.collected.add(packet);
++                if (!this.collecting) {
++                    this.sendCollected();
++                }
++                return;
++            }
++            this.sendCollected();
++            // Sugarcane end - encode packets for many players once
+             for (ServerPlayerConnection connection : this.seenBy) {
+                 connection.send(packet);
+             }
+@@ -1365,6 +1412,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+         @Override
+         public void sendToTrackingPlayersFiltered(final Packet<? super ClientGamePacketListener> packet, final Predicate<ServerPlayer> targetPredicate) {
++            this.sendCollected(); // Sugarcane - encode packets for many players once
+             for (ServerPlayerConnection connection : this.seenBy) {
+                 if (targetPredicate.test(connection.getPlayer())) {
+                     connection.send(packet);
+@@ -1380,6 +1428,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+         public void removePlayer(final ServerPlayer player) {
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
++            this.sendCollected(); // Sugarcane - encode packets for many players once
+             if (this.seenBy.remove(player.connection)) {
+                 this.serverEntity.removePairing(player);
+                 if (this.seenBy.isEmpty()) {
+@@ -1424,6 +1473,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+                 // CraftBukkit end
+                 if (visibleToPlayer) {
++                    if (this.collecting) this.sendCollected(); // Sugarcane - encode packets for many players once
+                     if (this.seenBy.add(player.connection)) {
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index a6953187946ff219894f2d3bfd418b80f2b24108..4c939b2aed178426a5ed377553569a4a2003400e 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -427,6 +427,21 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+         }
+     }
+ 
++    // Sugarcane start - encode packets for many players once
++    /** Same as {@link #send(Packet)} for each of these packets. */
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        // Plugins with fake players have their own versions of these and only know single packets
++        if (this.getClass() != ServerGamePacketListenerImpl.class || this.connection.getClass() != Connection.class) {
++            packets.forEach(this::send);
++            return;
++        }
++
++        final boolean flush = !this.suspendFlushingOnServerThread || this.canvas$flushSuspender != Thread.currentThread();
++        if (!flush) this.sentNonFlushPacketCount++;
++        this.connection.sendShared(packets, flush, !flush);
++    }
++    // Sugarcane end - encode packets for many players once
++
+     @Deprecated // Paper - kick event causes TODO check on update: ensure all call to this are from the configuration phase
+     public void disconnect(final Component reason) {
+         // Paper start - kick event causes
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index 788b3e94f7ef70594aea14f111467f3596c30e54..07329524c9c000688d54fdc6b2d63e4a4163f444 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -1128,6 +1128,7 @@ public abstract class PlayerList {
+         final ResourceKey<Level> dimension,
+         final Packet<?> packet
+     ) {
++        final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null; // Sugarcane - encode packets for many players once
+         for (ServerPlayer player : this.players) { // Folia - region threading
+             // Canvas - optimize - move down // TODO - change iteration to use level players instead of all server players
+             if (player != except && player.level().dimension() == dimension) {
+@@ -1142,6 +1143,12 @@ public abstract class PlayerList {
+                     }
+                     // CraftBukkit end
+                     // Canvas end - from above
++                    // Sugarcane start - encode packets for many players once
++                    if (shared != null) {
++                        player.connection.sendShared(shared);
++                        continue;
++                    }
++                    // Sugarcane end - encode packets for many players once
+                     player.connection.send(packet);
+                 }
+             }

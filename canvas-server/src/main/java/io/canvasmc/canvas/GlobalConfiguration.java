@@ -519,6 +519,15 @@ public class GlobalConfiguration extends Part {
                     "This option filters the unnecessary packets sent, while still maintaining Vanilla visual effects"
                 );
 
+            // Sugarcane start - encode packets for many players once
+            option("encodeSharedPacketsOnce")
+                .docs(
+                    "Packets about an entity, sounds and block changes go to everyone nearby. With this on, they are only",
+                    "encoded once, and each player gets a copy. It turns itself off for players whose packets a plugin",
+                    "such as ProtocolLib, PacketEvents or ViaVersion looks at"
+                );
+            // Sugarcane end - encode packets for many players once
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -547,6 +556,7 @@ public class GlobalConfiguration extends Part {
         }
 
         public boolean filterVelocityPacket = false;
+        public boolean encodeSharedPacketsOnce = true; // Sugarcane - encode packets for many players once
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;
