@@ -76,6 +76,10 @@ def cpu_seconds(pid=None):
     return ticks / os.sysconf("SC_CLK_TCK")
 
 
+def jcmd(server, *words):
+    subprocess.run(["jcmd", str(server.proc.pid), *words], stdout=subprocess.DEVNULL)
+
+
 def inside(plan):
     server = Child(["taskset", "-c", plan["server_cpus"], "java", f"-Xms{plan['heap']}", f"-Xmx{plan['heap']}", *plan["java"],
                     "-Dterminal.ansi=false", "-Dterminal.jline=false", "-Djava.awt.headless=true", "-jar", "server.jar", "nogui"], "server.log", "CROWD")
@@ -100,10 +104,13 @@ def inside(plan):
         def others():
             return cpu_seconds() - sum(cpu_seconds(proc.pid) for proc in (server.proc, swarm.proc, *loops))
 
-        for size in plan["sizes"]:
+        scenes = plan["scenes"]
+        for number, (size, scene) in enumerate((size, scene) for size in plan["sizes"] for scene in scenes):
             swarm.say("hold")
             swarm.say(f"join {size} {plan['rate']}")
             stats()
+            while not server.rows.empty():
+                server.rows.get()
             begun, joined = time.monotonic(), 0
             while time.monotonic() < begun + size / plan["rate"] + 60:
                 time.sleep(1)
@@ -113,17 +120,18 @@ def inside(plan):
                     break
             took = time.monotonic() - begun
             time.sleep(3)
-            if plan["travel"]:
-                swarm.say("travel")
-            else:
+            if scene == "fight":
                 server.say("crowdequip")
                 time.sleep(1)
-                swarm.say("fight")
+            swarm.say({"stand": "hold"}.get(scene, scene))
             time.sleep(plan["warm"])
+            if plan["profile"]:
+                jcmd(server, "JFR.start", f"name=step{number}", "settings=profile", "jdk.CPUTimeSample#enabled=true", "jdk.ExecutionSample#enabled=false")
             stats()
             start, before = time.monotonic(), others()
+            joining = []
             while not server.rows.empty():
-                server.rows.get()
+                joining.append(server.rows.get()[1])
             time.sleep(plan["measure"])
             bots, end = stats(), time.monotonic()
             other_cores = round((others() - before) / (end - start), 2) if server.proc.poll() is None else None
@@ -132,13 +140,23 @@ def inside(plan):
                 at, row = server.rows.get()
                 if at - row["seconds"] >= start - 1:
                     samples.append(row)
-            result["steps"].append(dict(size=size, joined=joined, join_seconds=round(took, 1), bots=bots, server=samples, other_cores=other_cores))
+            if plan["profile"]:
+                jcmd(server, "JFR.stop", f"name=step{number}", f"filename=/lab/{scene}-{size}.jfr")
+            result["steps"].append(dict(scene=scene, size=size, joining=joining, joined=joined, join_seconds=round(took, 1), bots=bots, server=samples, other_cores=other_cores))
             print(json.dumps(summary(result["steps"][-1], plan["protocol"])), flush=True)
             if server.proc.poll() is not None or bots["playing"] == 0:
                 break
-            if plan["profile"] and size == plan["sizes"][-1]:
-                subprocess.run(["jcmd", str(server.proc.pid), "JFR.dump", "name=crowd", "filename=/lab/crowd.jfr"], stdout=subprocess.DEVNULL)
         swarm.say("hold")
+        if "storm" in scenes:
+            # Nothing of all those players may be left
+            swarm.say("leave")
+            time.sleep(12)
+            while not server.rows.empty():
+                last = server.rows.get()[1]
+            result["after"] = {k: last[k] for k in ("online", "direct_now_mb", "in_work_kb")}
+            result["leaks"] = sum("LEAK:" in line for line in server.lines)
+            result["errors"] = [line.strip()[:200] for line in server.lines if "/ERROR]" in line][:10]
+            print(json.dumps({k: result[k] for k in ("after", "leaks", "errors")}), flush=True)
     finally:
         for loop in loops:
             loop.kill()
@@ -160,7 +178,7 @@ CHUNK = {777: "46", 778: "47", 779: "47"}
 def summary(step, protocol):
     """The numbers that matter from one step. Times are in milliseconds."""
     rows, bots = step["server"], step["bots"]
-    out = dict(size=step["size"], joined=step["joined"], playing=bots["playing"], join_seconds=step["join_seconds"])
+    out = dict(scene=step["scene"], size=step["size"], joined=step["joined"], playing=bots["playing"], join_seconds=step["join_seconds"])
     if rows:
         seconds = sum(r["seconds"] for r in rows)
         times = sorted(t / 1000 for r in rows for t in r["tick_us"])
@@ -172,6 +190,16 @@ def summary(step, protocol):
         out.update(hits_per_second=round(sum(r["hits"] for r in rows) / seconds, 1), server_cores=round(sum(r["cores"] * r["seconds"] for r in rows) / seconds, 2),
                    gc_ms_per_second=round(sum(r["gc_ms"] for r in rows) / seconds, 2), used_mb=max(r["used_mb"] for r in rows),
                    unsent_mb=round(max(r["unsent_kb"] for r in rows) / 1024, 1), most_unsent_mb=round(max(r["most_unsent_kb"] for r in rows) / 1024, 2))
+        region = lambda what: sum(sum(v for k, v in r[what].items() if "Region" in k) * r["seconds"] for r in rows)
+        done = sum(r["ticks"] for r in rows)
+        # What one tick costs, no matter how many there are or how many threads share them
+        out.update(region_cpu_ms=round(1000 * region("threads") / done, 2), region_mb=round(region("allocated_mb") / done, 2),
+                   all_mb_per_second=round(sum(sum(r["allocated_mb"].values()) * r["seconds"] for r in rows) / seconds),
+                   direct_mb=max(r["direct_mb"] for r in rows), join_direct_mb=max((r["direct_mb"] for r in step["joining"]), default=None),
+                   # How many players the lag shield held back at worst, and for how long something waited
+                   shielded=max(sum(n for pace, n in r["paces"].items() if pace != "1") for r in rows), longest_wait_ms=max(r["longest_wait_ms"] for r in rows),
+                   per_second={k: round(sum(r["counts"].get(k, 0) * r["seconds"] for r in rows) / seconds, 1) for k in sorted({k for r in rows for k in r["counts"]})},
+                   moves_sent=round(bots["moves"] / bots["seconds"]), rejoins=bots["rejoins"])
     looked = bots["chunks_in_time"] + bots["chunks_late"]
     if looked:
         chunks = bots["kinds"].get(CHUNK[protocol], [0, 0])
@@ -189,7 +217,7 @@ def summary(step, protocol):
                    slow_ping_p95=slow["ping_p95"], slow_kbit=round(slow["bytes"] * .008 / bots["seconds"] / max(1, slow["playing"])))
     out.update(yardstick_us=round(statistics.fmean(r["yardstick_us"] for r in rows), 1) if rows else None,
                updates_seen=updates(bots["kinds"], fast),
-               ping_p50=bots["ping_p50"], ping_p95=bots["ping_p95"],
+               ping_p50=bots["ping_p50"], ping_p95=bots["ping_p95"], region_p50=bots["answer_p50"], region_p95=bots["answer_p95"],
                network_cores=round(statistics.fmean(sum(v for k, v in r["threads"].items() if k.startswith("Netty")) for r in rows), 2) if rows else None)
     out.update(mbit_per_bot=round(bots["bytes"] * 8e-6 / bots["seconds"] / fast, 3),
                packets_per_bot=round(bots["packets"] / bots["seconds"] / fast),
@@ -214,9 +242,14 @@ def build(out, api):
     java("javac", "--release", "25", "-proc:none", "-cp", os.pathsep.join(map(str, sorted(api.rglob("*.jar")))), "-d", classes, HERE / "CrowdProbe.java")
     (classes / "plugin.yml").write_text("name: CrowdProbe\nversion: '1'\nmain: lab.CrowdProbe\napi-version: '26.3'\nfolia-supported: true\ncommands:\n  crowdequip: {}\n")
     java("jar", "--create", "--file", out / "CrowdProbe.jar", "-C", classes, ".")
+    for name, text in ("listeners", "folia-supported: true\n"), ("legacy-listeners", ""):
+        classes = out / name
+        java("javac", "--release", "25", "-proc:none", "-cp", os.pathsep.join(map(str, sorted(api.rglob("*.jar")))), "-d", classes, HERE / "MoveListeners.java")
+        (classes / "plugin.yml").write_text("name: MoveListeners\nversion: '1'\nmain: lab.MoveListeners\napi-version: '26.3'\n" + text)
+        java("jar", "--create", "--file", out / (name + ".jar"), "-C", classes, ".")
 
 
-def run(args, name, folder, locator_bar, network_threads, files, java, round_):
+def run(args, name, folder, locator_bar, network_threads, files, java, listeners, round_):
     folder = folder.resolve()
     (jar,) = folder.glob("versions/*/*.jar")
     with zipfile.ZipFile(folder / "server.jar") as clip:
@@ -228,6 +261,8 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
     shutil.copyfile(folder / "server.jar", lab / "server.jar")
     shutil.copyfile(args.eula, lab / "eula.txt")
     shutil.copyfile(args.out / "CrowdProbe.jar", lab / "plugins/CrowdProbe.jar")
+    if listeners:
+        shutil.copyfile(args.out / (listeners + ".jar"), lab / "plugins/MoveListeners.jar")
     properties = PROPERTIES
     if args.travel:
         properties = "".join(line for line in PROPERTIES.splitlines(True) if not line.startswith(("level-type", "generat"))) + "allow-flight=true\n"
@@ -243,8 +278,8 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
         shutil.copytree(files, lab, dirs_exist_ok=True)
     plan = dict(protocol=PROTOCOL[version], sizes=args.sizes, rate=args.rate, warm=args.warm, measure=args.measure, heap=args.heap,
                 locator_bar=locator_bar, server_cpus=args.server_cpus, bot_cpus=args.bot_cpus, profile=args.profile,
-                awake=cpus(args.server_cpus) if args.awake else [], travel=bool(args.travel), bots=[f"-Dswarm.slow={args.slow[0]}", f"-Dswarm.kbit={args.slow[-1]}"],
-                java=java + ["-Dcrowd.travel=true"] * bool(args.travel) + ["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s,jdk.CPUTimeSample#enabled=true"] * args.profile)
+                awake=cpus(args.server_cpus) if args.awake else [], travel=bool(args.travel), scenes=args.scenes, bots=[f"-Dswarm.slow={args.slow[0]}", f"-Dswarm.kbit={args.slow[-1]}"],
+                java=java + ["-Dcrowd.travel=true"] * bool(args.travel))
     box = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
            "--setenv", "PATH", "/usr/lib/jvm/java-25-openjdk/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "HOME", "/lab",
@@ -270,8 +305,11 @@ def main():
     parser.add_argument("servers", nargs="+", help="name=folder, a server folder prepared with -Dpaperclip.patchonly=true. "
                         "Options after a comma: no-locator-bar turns that game rule off, network-threads=8 changes that from Paper's "
                         "default of 4, files=folder copies more files into the server folder, and java=-Dflag adds a Java flag. "
+                        "listeners=30 adds a plugin with so many listeners for moves, legacy-listeners=30 one that does not know Folia. "
                         "Folia has no locator bar at all")
     parser.add_argument("--sizes", type=lambda s: [int(n) for n in s.split(",")], default=[100, 250])
+    parser.add_argument("--scenes", type=lambda s: s.split(","), help="what the bots do, one after the other with each size: stand, walk, fight (default). "
+                        "With --travel: travel (default), or storm, where they also lose their connection all the time and join again")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--rate", type=int, default=16, help="bots joining per second")
     parser.add_argument("--warm", type=int, default=10, help="seconds of fighting before measuring")
@@ -279,19 +317,22 @@ def main():
     parser.add_argument("--slow", type=lambda s: [int(n) for n in s.split(":")], default=[0, 500], metavar="BOTS:KBIT",
                         help="so many bots receive only this many kbit per second. Their results are listed on their own")
     parser.add_argument("--travel", type=lambda p: Path(p).resolve(), metavar="WORLD",
-                        help="fly across normal terrain instead of fighting. The world is made once and kept in this folder")
+                        help="bots fly across normal terrain. The world is made once and kept in this folder")
     parser.add_argument("--heap", default="8G")
     parser.add_argument("--server-cpus", default="0-11")
     parser.add_argument("--bot-cpus", default="12-19")
     parser.add_argument("--awake", action="store_true", help="keep the server's CPUs busy whenever they have nothing to do. Without it, "
                         "a CPU that saves power can make the server with less work look slower")
-    parser.add_argument("--profile", action="store_true", help="record a flight recording, which costs a little speed")
+    parser.add_argument("--profile", action="store_true", help="make a flight recording of each step, which costs a little speed")
     args = parser.parse_args()
+    args.scenes = args.scenes or ["travel" if args.travel else "fight"]
+    if set(args.scenes) - ({"travel", "storm"} if args.travel else {"stand", "walk", "fight"}):
+        parser.error("Unknown scene")
     servers = []
     for text in args.servers:
         name, _, rest = text.partition("=")
         folder, *options = rest.split(",")
-        locator_bar, network_threads, files, java = True, None, None, []
+        locator_bar, network_threads, files, java, listeners = True, None, None, [], None
         for option in options:
             key, _, value = option.partition("=")
             if option == "no-locator-bar":
@@ -302,9 +343,12 @@ def main():
                 files = Path(value).resolve()
             elif key == "java" and value.startswith("-"):
                 java.append(value)
+            elif key in ("listeners", "legacy-listeners") and value.isdigit():
+                listeners = key
+                java.append("-Dcrowd.listeners=" + value)
             else:
                 parser.error("Unknown option " + option)
-        servers.append((name, Path(folder), locator_bar, network_threads, files, java))
+        servers.append((name, Path(folder), locator_bar, network_threads, files, java, listeners))
     os.umask(0o077)
     args.out.mkdir(parents=True)
     build(args.out, servers[0][1] / "libraries")

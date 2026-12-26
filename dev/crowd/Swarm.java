@@ -24,7 +24,7 @@ import java.util.zip.Inflater;
 
 /**
  * A crowd of bots for the crowd benchmark, in one process that uses little CPU itself. Two armies join, stand in rows and
- * fight, or everyone flies across the world. Reads commands from standard input and answers with one line of JSON per {@code stats}.
+ * fight, stand or walk about in one crowd, or everyone flies across the world. Reads commands from standard input and answers with one line of JSON per {@code stats}.
  *
  * <p>Loopback and offline mode only. Packet numbers come from Mojang's own reports for protocols 777 to 779.
  */
@@ -42,7 +42,8 @@ public final class Swarm {
     /** How far from the middle travelling bots turn around, how fast they fly, and how many chunks ahead they look. */
     private static final int TURN = 600, AHEAD = 7;
     private static final double FLIGHT = 1.5;
-    private static volatile boolean fighting, travelling;
+    private static volatile boolean fighting, travelling, walking, storming;
+    private static volatile long rejoins;
     private static volatile long chunksInTime, chunksLate;
     private static final Reader[] READERS = new Reader[IO_THREADS];
     private static Reader slowReader;
@@ -74,7 +75,10 @@ public final class Swarm {
                 case "join" -> join(Integer.parseInt(word[1]), Integer.parseInt(word[2]));
                 case "fight" -> fighting = true;
                 case "travel" -> travelling = true;
-                case "hold" -> fighting = travelling = false;
+                case "walk" -> walking = true;
+                case "storm" -> travelling = storming = true;
+                case "hold" -> fighting = travelling = walking = storming = false;
+                case "leave" -> bots().forEach(bot -> bot.leave("told to"));
                 case "stats" -> {
                     long now = System.nanoTime();
                     Totals totals = new Totals();
@@ -105,6 +109,17 @@ public final class Swarm {
         });
     }
 
+    /** The connection just ends, often in the middle of the first chunks, and the player is back at once. */
+    private static void rejoin(Bot bot) {
+        bot.leave("storm");
+        Bot next = new Bot(bot.index);
+        synchronized (BOTS) {
+            BOTS.set(bot.index, next);
+        }
+        (next.slow() ? slowReader : READERS[next.index % IO_THREADS]).add(next);
+        rejoins++;
+    }
+
     private static List<Bot> bots() {
         synchronized (BOTS) {
             return new ArrayList<>(BOTS);
@@ -126,7 +141,9 @@ public final class Swarm {
                     bot.fight(tick, random);
                 }
                 if (travelling && bot.wait == 0) bot.travel();
+                if (walking && bot.wait == 0) bot.walk(random, all.size());
                 bot.tick(tick);
+                if (storming && random.nextInt(30) == 0) rejoin(bot);
             }
             brainTicks++;
             slowestTick = Math.max(slowestTick, System.nanoTime() - start);
@@ -166,6 +183,11 @@ public final class Swarm {
         /** Bytes that a slow bot may still receive. */
         double allowance;
         Bot target;
+        /** Where a walking bot goes. */
+        private double toX, toZ;
+        /** When the bot last used its item. The answer comes from the region, so it takes as long as the region does. */
+        private volatile long used;
+        private int uses;
         /** What the bot knows of the world, and what it had to wait for. */
         private final Set<Long> chunks = ConcurrentHashMap.newKeySet();
         private int swing, side, wait = 20;
@@ -214,6 +236,21 @@ public final class Swarm {
             }
         }
 
+        /** Walks about in the crowd, which always is equally dense: each bot has four square meters. */
+        void walk(Random random, int bots) {
+            double dx = this.toX - this.x, dz = this.toZ - this.z, distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance < 1 || random.nextInt(60) == 0) {
+                double radius = Math.sqrt(4 * bots / Math.PI * random.nextDouble()), angle = 2 * Math.PI * random.nextDouble();
+                this.toX = radius * Math.cos(angle);
+                this.toZ = radius * Math.sin(angle);
+                return;
+            }
+            this.x += dx / distance * SPEED;
+            this.z += dz / distance * SPEED;
+            this.yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            this.moved = true;
+        }
+
         /** Flies back and forth, and checks for each new chunk whether the world ahead is there. */
         void travel() {
             int before = (int) Math.floor(this.x / 16);
@@ -240,6 +277,14 @@ public final class Swarm {
                 moves++;
             }
             this.send(new byte[] {13});
+            if ((tick + this.index) % 20 == 13 && this.used == 0) {
+                ByteBuffer body = ByteBuffer.allocate(16);
+                body.put((byte) 0);
+                putVar(body, ++this.uses);
+                body.putFloat(this.yaw).putFloat(0);
+                this.used = System.nanoTime();
+                this.send(67, Arrays.copyOf(body.array(), body.position()));
+            }
             if ((tick + this.index) % 20 == 7) this.send(38, ByteBuffer.allocate(8).putLong(System.nanoTime()).array());
             this.flush();
         }
@@ -339,6 +384,10 @@ public final class Swarm {
                 }
             } else if (id >= 2) {
                 switch (id - shift) {
+                    case 4 -> {
+                        if (this.used != 0) reader.answers[(int) Math.min(9999, (System.nanoTime() - this.used) / 1_000_000)]++;
+                        this.used = 0;
+                    }
                     case 11 -> this.send(11, ByteBuffer.allocate(4).putFloat(25).array());
                     case 32 -> this.leave("play: " + text(body));
                     case 38 -> this.chunks.remove(body.getLong());
@@ -378,6 +427,8 @@ public final class Swarm {
         private final Inflater inflater = new Inflater();
         /** Round trips through the server's network threads, counted per millisecond. */
         final long[] pings = new long[10_000];
+        /** Round trips through the region. */
+        final long[] answers = new long[10_000];
         final long[] packets = new long[256], sizes = new long[256];
         volatile long reads, bytes, busy;
 
@@ -505,7 +556,7 @@ public final class Swarm {
     }
 
     private static final class Totals {
-        final long[] packets = new long[256], sizes = new long[256], pings = new long[10_000];
+        final long[] packets = new long[256], sizes = new long[256], pings = new long[10_000], answers = new long[10_000];
         long reads, bytes, busy;
         final long inTime = chunksInTime, late = chunksLate;
         final long moves = Swarm.moves, attacks = Swarm.attacks, lateTicks = Swarm.lateTicks, ticks = brainTicks;
@@ -525,6 +576,7 @@ public final class Swarm {
                     this.sizes[i] += reader.sizes[i];
                 }
                 for (int i = 0; i < this.pings.length; i++) this.pings[i] += reader.pings[i];
+                for (int i = 0; i < this.answers.length; i++) this.answers[i] += reader.answers[i];
                 this.reads += reader.reads;
                 this.bytes += reader.bytes;
                 this.busy = Math.max(this.busy, reader.busy);
@@ -532,10 +584,14 @@ public final class Swarm {
         }
 
         private int ping(Totals old, double share) {
+            return percentile(this.pings, old.pings, share);
+        }
+
+        private static int percentile(long[] now, long[] old, double share) {
             long all = 0, seen = 0;
-            for (int i = 0; i < this.pings.length; i++) all += this.pings[i] - old.pings[i];
-            for (int i = 0; i < this.pings.length; i++) {
-                seen += this.pings[i] - old.pings[i];
+            for (int i = 0; i < now.length; i++) all += now[i] - old[i];
+            for (int i = 0; i < now.length; i++) {
+                seen += now[i] - old[i];
                 if (seen > 0 && seen >= all * share) return i;
             }
             return -1; // Nothing came back
@@ -562,13 +618,14 @@ public final class Swarm {
                 packets += count;
                 if (count > 0) kinds.append(kinds.isEmpty() ? "" : ",").append("\"%d\":[%d,%d]".formatted(i, count, this.sizes[i] - old.sizes[i]));
             }
-            json.append(",\"bytes\":%d,\"packets\":%d,\"reads\":%d,\"moves\":%d,\"attacks\":%d".formatted(
-                this.bytes - old.bytes, packets, this.reads - old.reads, this.moves - old.moves, this.attacks - old.attacks));
+            json.append(",\"bytes\":%d,\"packets\":%d,\"reads\":%d,\"moves\":%d,\"attacks\":%d,\"rejoins\":%d".formatted(
+                this.bytes - old.bytes, packets, this.reads - old.reads, this.moves - old.moves, this.attacks - old.attacks, rejoins));
             json.append(",\"bot_ticks\":%d,\"late_ticks\":%d,\"slowest_tick_ms\":%.1f,\"busiest_reader\":%.3f,\"cores\":%.2f".formatted(
                 this.ticks - old.ticks, this.lateTicks - old.lateTicks, slowestTick / 1e6, (this.busy - old.busy) / 1e9 / seconds, (this.cpu - old.cpu) / 1e9 / seconds));
             slowestTick = 0;
             json.append(",\"chunks_in_time\":%d,\"chunks_late\":%d".formatted(this.inTime - old.inTime, this.late - old.late));
             json.append(",\"ping_p50\":%d,\"ping_p95\":%d".formatted(this.ping(old, 0.5), this.ping(old, 0.95)));
+            json.append(",\"answer_p50\":%d,\"answer_p95\":%d".formatted(percentile(this.answers, old.answers, 0.5), percentile(this.answers, old.answers, 0.95)));
             if (SLOW > 0) {
                 int left = 0;
                 for (Bot bot : all) if (bot.slow() && bot.playing) left++;

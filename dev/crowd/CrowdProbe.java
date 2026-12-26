@@ -3,10 +3,11 @@ package lab;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelOutboundBuffer;
+import io.netty.util.internal.PlatformDependent;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
-import java.lang.management.ThreadMXBean;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +18,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.atomic.AtomicLong;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -48,8 +51,8 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
     private World world;
     private Method currentTask, report;
     private long yardstick = 1, yardstickTime;
-    private long lastReport, ticks, lastCpu, lastGc, lastHits;
-    private Map<String, Long> lastThreads = new HashMap<>();
+    private long lastReport, ticks, lastCpu, lastGc, lastHits, mostDirect;
+    private Map<String, Long> lastThreads = new HashMap<>(), lastAllocated = new HashMap<>(), lastCounts = new HashMap<>();
     private Map<UUID, Location> lastSeen = new HashMap<>();
 
     @Override
@@ -66,6 +69,23 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getRegionScheduler().runAtFixedRate(this, this.world, 0, 0, task -> this.tick(), 1, 1);
         if (TRAVEL) this.load();
+        if (Boolean.getBoolean("crowd.busy")) {
+            try {
+                Class<?> util = Class.forName("net.minecraft.util.Util", true, Bukkit.getServer().getClass().getClassLoader());
+                Executor workers = (Executor) util.getMethod("backgroundExecutor").invoke(null);
+                for (int i = 0; i < 16; i++) occupy(workers);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** The server's worker threads always have something else to do first, as while a plugin draws a large map. */
+    private static void occupy(Executor workers) {
+        workers.execute(() -> {
+            LockSupport.parkNanos(30_000_000L);
+            occupy(workers);
+        });
     }
 
     /** Keeps the whole strip in memory, so that the bots measure how chunks are sent and not how they are made. */
@@ -153,6 +173,7 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         this.yardstick = value;
         long now = System.nanoTime();
         this.yardstickTime += now - before;
+        this.mostDirect = Math.max(this.mostDirect, PlatformDependent.usedDirectMemory());
         if (now - this.lastReport < 5_000_000_000L) return;
         try {
             this.print(now);
@@ -162,6 +183,7 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         this.lastReport = now;
         this.ticks = 0;
         this.yardstickTime = 0;
+        this.mostDirect = 0;
     }
 
     private void print(long now) throws ReflectiveOperationException {
@@ -186,12 +208,15 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) gc += bean.getCollectionTime();
         long hits = this.hits.get();
         double seconds = (now - this.lastReport) / 1e9;
-        Map<String, Long> threads = threads();
-        StringBuilder groups = new StringBuilder();
-        for (Map.Entry<String, Long> group : threads.entrySet()) {
-            double cores = (group.getValue() - this.lastThreads.getOrDefault(group.getKey(), 0L)) / 1e9 / seconds;
-            if (cores >= 0.01) groups.append(groups.isEmpty() ? "" : ",").append(String.format(Locale.ROOT, "\"%s\":%.2f", group.getKey(), cores));
+        Map<String, Long> allocated = new TreeMap<>(), threads = threads(allocated), counts = counts();
+        String groups = perSecond(threads, this.lastThreads, 1e9 * seconds, 0.01), allocations = perSecond(allocated, this.lastAllocated, 1e6 * seconds, 0.1);
+        long inWork = 0;
+        try {
+            inWork = (Long) Class.forName("io.papermc.paper.sugarcane.WorkerCompression", true, Bukkit.getServer().getClass().getClassLoader()).getMethod("waitingBytes").invoke(null);
+        } catch (ClassNotFoundException | NoSuchMethodException e) {
+            // a server without it
         }
+        String counted = perSecond(counts, this.lastCounts, seconds, 0.1);
         long unsent = 0, most = 0, longest = 0;
         Map<Integer, Integer> paces = new TreeMap<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -214,26 +239,60 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         for (long time : times) raw.append(raw.isEmpty() ? "" : ",").append(time / 1000);
         Runtime memory = Runtime.getRuntime();
         System.out.println(String.format(Locale.ROOT, "CROWD {\"seconds\":%.3f,\"yardstick_us\":%.1f,\"ticks\":%d,\"online\":%d,\"here\":%d,\"moved\":%d,\"radius\":%.1f,\"hits\":%d,\"cores\":%.2f,"
-            + "\"gc_ms\":%d,\"used_mb\":%d,\"unsent_kb\":%d,\"most_unsent_kb\":%d,\"longest_wait_ms\":%d,\"paces\":{%s},\"threads\":{%s},\"tick_us\":[%s]}", seconds, this.yardstickTime / 1e3 / this.ticks, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
-            hits - this.lastHits, (cpu - this.lastCpu) / 1e9 / seconds, gc - this.lastGc, (memory.totalMemory() - memory.freeMemory()) >> 20, unsent >> 10, most >> 10, longest, shielded, groups, raw));
+            + "\"gc_ms\":%d,\"used_mb\":%d,\"unsent_kb\":%d,\"most_unsent_kb\":%d,\"longest_wait_ms\":%d,\"paces\":{%s},\"threads\":{%s},\"allocated_mb\":{%s},\"counts\":{%s},\"direct_mb\":%d,\"direct_now_mb\":%d,\"in_work_kb\":%d,\"tick_us\":[%s]}", seconds, this.yardstickTime / 1e3 / this.ticks, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
+            hits - this.lastHits, (cpu - this.lastCpu) / 1e9 / seconds, gc - this.lastGc, (memory.totalMemory() - memory.freeMemory()) >> 20, unsent >> 10, most >> 10, longest, shielded, groups, allocations, counted, this.mostDirect >> 20, PlatformDependent.usedDirectMemory() >> 20, inWork >> 10, raw));
         this.lastCpu = cpu;
         this.lastGc = gc;
         this.lastHits = hits;
         this.lastThreads = threads;
+        this.lastAllocated = allocated;
+        this.lastCounts = counts;
+    }
+
+    /** What the server itself counted since it started. Servers without some of it leave that out. */
+    private Map<String, Long> counts() throws ReflectiveOperationException {
+        Map<String, Long> counts = new TreeMap<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            Object listener = listener(player);
+            Field moves = listener.getClass().getDeclaredField("receivedMovePacketCount");
+            moves.setAccessible(true);
+            counts.merge("moves", (long) moves.getInt(listener), Long::sum);
+        }
+        for (String name : List.of("LagShield", "WorkerCompression", "ParallelChunks")) {
+            try {
+                Object totals = Class.forName("io.papermc.paper.sugarcane." + name, true, Bukkit.getServer().getClass().getClassLoader()).getMethod("counts").invoke(null);
+                for (Map.Entry<?, ?> count : ((Map<?, ?>) totals).entrySet()) counts.put((String) count.getKey(), (Long) count.getValue());
+            } catch (ClassNotFoundException | NoSuchMethodException e) {
+                // a server without it
+            }
+        }
+        return counts;
+    }
+
+    /** As JSON, without what is next to nothing. */
+    private static String perSecond(Map<String, Long> now, Map<String, Long> before, double unit, double least) {
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, Long> entry : now.entrySet()) {
+            double rate = (entry.getValue() - before.getOrDefault(entry.getKey(), 0L)) / unit;
+            if (rate >= least) out.append(out.isEmpty() ? "" : ",").append(String.format(Locale.ROOT, "\"%s\":%.4f", entry.getKey(), rate));
+        }
+        return out.toString();
     }
 
     private static Object get(Object from, String method) throws ReflectiveOperationException {
         return from.getClass().getMethod(method).invoke(from);
     }
 
-    /** CPU time per kind of thread, such as region threads and network threads. */
-    private static Map<String, Long> threads() {
-        ThreadMXBean bean = ManagementFactory.getThreadMXBean();
+    /** CPU time per kind of thread, such as region threads and network threads, and how much memory each of them asked for. */
+    private static Map<String, Long> threads(Map<String, Long> allocated) {
+        com.sun.management.ThreadMXBean bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         Map<String, Long> groups = new TreeMap<>();
         for (ThreadInfo info : bean.getThreadInfo(bean.getAllThreadIds())) {
             if (info == null) continue;
-            long time = bean.getThreadCpuTime(info.getThreadId());
-            if (time > 0) groups.merge(info.getThreadName().replaceAll("[^A-Za-z ]+", " ").strip(), time, Long::sum);
+            String name = info.getThreadName().replaceAll("[^A-Za-z ]+", " ").strip();
+            long time = bean.getThreadCpuTime(info.getThreadId()), bytes = bean.getThreadAllocatedBytes(info.getThreadId());
+            if (time > 0) groups.merge(name, time, Long::sum);
+            if (bytes > 0) allocated.merge(name, bytes, Long::sum);
         }
         return groups;
     }
