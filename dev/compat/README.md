@@ -1257,6 +1257,21 @@ python3 -B dev/compat/check_locator.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" 
 
 A dot of a player nearby may be up to three blocks behind in the packets. The game client then draws it at the player itself, so nothing is late on the screen. A plugin that shows a player as another entity can break that link, and the dot is then up to two blocks off until the player stops.
 
+## Attributes on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_attributes.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/attributes"
+```
+
+Armor that loses durability takes its modifiers off and puts the same ones back on. Minecraft then sends all of them to everyone nearby after every hit. Sugarcane only sends viewers what differs from the last time.
+
+[This check](check_attributes.py) collects what each client was sent about a player and a villager, and compares it with the real values on the server. It covers:
+
+- Ten hits on worn armor. Viewers used to get ten packets and now get none. The player who is hit still gets them all.
+- Putting armor on, taking it off, breaking it, and a speed effect that starts and ends.
+- A value that changes and changes back before the next update, also when a player starts to see the entity in between. Without its own handling, that player would keep the wrong value.
+- A player who joins later.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh
