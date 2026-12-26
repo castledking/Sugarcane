@@ -14,6 +14,10 @@ Options go after a comma: `no-locator-bar`, `network-threads=8` (Paper's `misc.n
 
 `--slow 25:400` lets 25 of the bots receive only 400 kbit/s, like players with a bad connection. Their results are listed on their own, in the `slow_` fields.
 
+`--travel <folder>` lets the bots fly across normal terrain instead of fighting, 1.5 blocks per tick back and forth. That is about 36 new chunks per second for each of them. The terrain is made on the first run and kept in that folder, and the whole strip stays loaded, so this measures how chunks are sent and not how they are made.
+
+`--awake` runs loops with the lowest priority on the server's CPUs, so that they never slow down to save power. Use it when two servers do not need the same amount of CPU. Without it, the one with less work can look slower.
+
 Each result is one line of JSON, and the raw numbers are saved next to it. `--profile` also records a flight recording of the largest size.
 
 ## Conditions
@@ -36,8 +40,10 @@ The [bots](Swarm.java) act like game clients: they send 20 moves per second what
 | `ping_p50`, `ping_p95` | Milliseconds until the server's network threads answer a client |
 | `network_cores` | CPU cores that the network threads used. There are 4 by default, so close to 4 is full |
 | `mbit_per_bot` | Traffic to each player |
+| `chunks_per_second`, `chunks_late_percent` | With `--travel`: chunks that all bots got together, and how often a bot flew towards a chunk 7 ahead that had not arrived |
 | `unsent_mb`, `most_unsent_mb` | Data that waited in the server's memory, for all players and for the one with the most |
 | `other_cores` | CPU cores that everything else on the machine used meanwhile |
+| `yardstick_us` | How long the region thread took for a calculation that is always the same. When it differs between two servers, the CPU was not equally fast, and their tick times cannot be compared |
 
 Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow. Only compare results with a similar `other_cores`: a compiler or a game running next to the benchmark slows the servers down, and not all of them equally.
 
@@ -155,3 +161,43 @@ These rounds ran just before the last changes to how chunks and late answers are
 The world was new each time, and the one with the lag shield had 16% more data. So the chunks do not take longer because of it.
 
 Most networks with a proxy turn compression off on the server behind it, but there the proxy takes the chunks at once and the lag shield [notices later](../compat/README.md#slow-connections-on-canvas-2641).
+
+## Travelling players, 2026-12-26
+
+Bots fly across normal terrain with `--travel`, spread over a strip of 1,200 by 400 blocks that is one region. 100 of them get 3,550 chunks per second, 250 get 8,900. "Before" is `c8bdc84474` and "after" is `b372137a46`, which [compresses chunks on worker threads](../compat/README.md#chunks-compressed-by-workers-on-canvas-2641). Two rounds in opposite order, and two numbers are the first and the second round.
+
+On an otherwise idle machine:
+
+| Bots | Server | TPS | Tick, mean | Ping, p95 | Network cores used | CPU cores of the whole server |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | before | 20.0 | 19 and 21 ms | 4 and 14 ms | 1.0 | 1.6 and 1.7 |
+| 100 | **after** | 20.0 | 22 ms, see below | 0 ms | 0.2 | 1.1 |
+| 250 | before | 20.0 | 42 and 37 ms | 7 and 42 ms | 2.4 | 3.4 and 3.2 |
+| 250 | **after** | 20.0 | 42 and 41 ms | 3 and 1 ms | 0.5 | 2.1 |
+
+The server needs a third less CPU, because bots often fly over chunks that others have already seen, and those are not compressed again. Players who explore on their own save less.
+
+**The longer tick at 100 bots is the CPU saving power.** `yardstick_us`, a calculation that is always the same, took 49 and 61 µs before and 75 and 73 µs after. With less to do, this machine runs slower. So here is the same with `--awake`, which keeps all 12 CPUs of the server at full speed and busy, more like a rented server that others use as well:
+
+| Bots | Server | TPS | Tick, mean | Updates seen per second | Ping, median | Ping, p95 | Network cores used |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | before | 20.0 | 21 ms | 1.4 | 0 and 1 ms | 5 and 18 ms | 1.3 |
+| 100 | **after** | 20.0 | 21 ms | 1.4 | 0 ms | 0 ms | 0.2 |
+| 250 | before | 20.0 | 33 and 34 ms | 0.2 | 195 and 178 ms | 503 and 525 ms | 3.1 |
+| 250 | **after** | 17.4 and 17.1 | 57 and 58 ms | 1.0 | 0 ms | 6 ms | 0.5 |
+| 250 | before, 8 network threads | 16.3 | 60 ms | 1.1 | 3 ms | 27 ms | 3.4 |
+
+**At 250 the TPS goes down, and players still see more.** Before, the network threads were full, so the lag shield left out four of five moves to keep everyone connected, and the region had less to do. With the network free again, every move is sent, and that is more than one region can do on a busy CPU. The last row shows that this is not the cost of the workers: the old version does the same when it gets more network threads. Bots see fewer updates here than in a fight, because most of the others are far away.
+
+With every connection hooked, the results are the same (one round).
+
+**In a fight it changes little**, because nobody needs new chunks there. 500 bots, means of two rounds, and of four with plugins. The rounds were in different orders, and nobody lost the connection:
+
+| Plugins | Server | TPS | Updates seen per second | Ping, median | Network cores used |
+| --- | --- | --- | --- | --- | --- |
+| none | before | 15.1 | 10.7 | 0 ms | 0.6 |
+| none | **after** | 15.5 | 11.0 | 0 ms | 0.6 |
+| with plugins | before | 15.0 | 5.5 | 49 ms | 3.4 |
+| with plugins | **after** | 14.5 | 6.0 | 40 ms | 3.4 |
+
+With plugins the TPS was a little lower in all four rounds. Players also saw more moves, which fits, but that was not tested on its own.

@@ -1331,6 +1331,32 @@ What it does not solve:
 
 The [crowd fight](../crowd/README.md#slow-connections-2026-12-25) has numbers for 250 and 500 players.
 
+## Chunks compressed by workers on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_chunks.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/chunks"
+```
+
+A chunk takes about 0.14 ms to compress, about as long as everything else a player needs in a tick. A few network threads serve all players, so when some of them flew around or joined, everybody's moves and hits waited. Packets of 8 KB and more, which are nearly always chunks, are now compressed by the server's worker threads:
+
+- Whatever is sent to the same player after a chunk waits for it, so everything arrives in the same order as before.
+- A chunk that is sent again without a change is not compressed again. That is common at a spawn, or when many players join at once. Up to 16 MB of finished chunks are kept for 5 minutes.
+- When all workers are busy for 10 ms, the network thread does it itself.
+- This happens behind everything that plugins put into a connection, so ProtocolLib, PacketEvents and ViaVersion do not notice it.
+
+The setting is `networking.compress-on-workers` in `canvas-server.yml`, on by default. It can be changed while the server runs. **It does nothing where the server does not compress**, which is usual behind Velocity or BungeeCord (`network-compression-threshold=-1`). There the proxy compresses.
+
+[This check](check_chunks.py) has three players travel back and forth between two places, and one of them has a hooked connection. The 18 chunks there have sections with 2 to 500 kinds of blocks, so that every way to store and send a section is used, as well as chests and signs. For 15 seconds, 7 blocks change in each of them in every tick. Every change is sent only once: a player who gets it before the chunk, or gets a chunk that is older than the change, stays wrong. The check applies everything that a player is told, in the same order, and expects that:
+
+- No player hears about a block in a chunk that has not arrived yet.
+- In the end all three see exactly the blocks that the server has.
+- When nothing changes anymore, chunks are the same bytes as those that the game writes on its own, with the setting on and off.
+- After a restart with anti-xray, only diamonds may look like stone, and every diamond inside of stone must.
+
+It passes plain and together with ViaVersion 5.13.3-SNAPSHOT, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT (`--packet-plugins`). A server with a mistake put in on purpose, where small packets do not wait for chunks, fails in about 200 places.
+
+The [crowd fight](../crowd/README.md#travelling-players-2026-12-26) has numbers for 100 and 250 players who travel.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh

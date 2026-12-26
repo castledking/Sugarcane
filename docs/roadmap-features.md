@@ -61,10 +61,15 @@ particles, instead of an ever longer queue. Blocks, chat and inventories are nev
 threads are full because of packet plugins. See the [check](../dev/compat/README.md#slow-connections-on-canvas-2641) and
 the [measurements](../dev/crowd/README.md#slow-connections-2026-12-25).
 
+Chunks are compressed on worker threads. The first idea was to build their packets there as well, but a measurement showed
+that this is not where the time goes: building one takes the region 7 to 18 µs, and compressing it took a network thread
+140 µs. A chunk that is sent again without a change is not compressed again. See the
+[check](../dev/compat/README.md#chunks-compressed-by-workers-on-canvas-2641) and the
+[measurements](../dev/crowd/README.md#travelling-players-2026-12-26).
+
 | Next | Idea | Today | Plan |
 | --- | --- | --- | --- |
-| 1 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
-| 2 | Lag shield behind proxies | It only notices late answers, after 1.5 seconds | Let the game confirm chunks, as it does on a vanilla server |
+| 1 | Lag shield behind proxies | It only notices late answers, after 1.5 seconds | Let the game confirm chunks, as it does on a vanilla server |
 
 ### 3. One crowded region on several cores
 
