@@ -4,8 +4,13 @@ import io.canvasmc.canvas.GlobalConfiguration;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPipeline;
+import io.netty.channel.ChannelPromise;
 import io.papermc.paper.sugarcane.SharedPacketsTest.Player;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -16,6 +21,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.CompressionEncoder;
@@ -33,6 +39,7 @@ import org.junit.jupiter.api.Test;
 @Normal
 public class WorkerCompressionTest {
     private static final Executor WORKERS = WorkerCompression.workers;
+    private static final long MOST_WAITING = WorkerCompression.mostWaiting;
     /** Never does anything. */
     private static final Executor STUCK = task -> {
     };
@@ -40,7 +47,9 @@ public class WorkerCompressionTest {
     @AfterEach
     public void reset() {
         WorkerCompression.workers = WORKERS;
+        WorkerCompression.mostWaiting = MOST_WAITING;
         GlobalConfiguration.getInstance().networking.compressOnWorkers = true;
+        Assertions.assertEquals(0, WorkerCompression.waitingBytes(), "Something was forgotten");
     }
 
     /** About as large and as random as a chunk. */
@@ -195,6 +204,107 @@ public class WorkerCompressionTest {
         }).sync();
         for (final ByteBuf buffer : buffers) {
             Assertions.assertEquals(0, buffer.refCnt());
+        }
+    }
+
+    /** Memory stays limited when far more is sent than the workers can do, and the network thread does the rest. */
+    @Test
+    public void doesNotPileUp() throws Exception {
+        WorkerCompression.workers = STUCK;
+        WorkerCompression.mostWaiting = 100_000;
+        final byte[][] received = new byte[2][];
+        for (int run = 0; run < 2; run++) {
+            GlobalConfiguration.getInstance().networking.compressOnWorkers = run == 1;
+            final Random random = new Random(6);
+            final AtomicLong most = new AtomicLong();
+            try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+                for (int i = 0; i < 60; i++) {
+                    player.connection.send(large(random), null, false);
+                    player.connection.send(new ClientboundLevelEventPacket(1000, BlockPos.ZERO, i, true), null, false);
+                    player.connection.channel.eventLoop().submit(() -> most.accumulateAndGet(WorkerCompression.waitingBytes(), Math::max)).sync();
+                }
+                Thread.sleep(15);
+                received[run] = player.received();
+            }
+            Assertions.assertTrue(most.get() <= WorkerCompression.mostWaiting && most.get() > 0 == (run == 1), "Up to " + most + " bytes were waiting");
+        }
+        Assertions.assertArrayEquals(received[0], received[1]);
+    }
+
+    /** Each packet is sent the way that was right when it was its turn, also if it had to wait. */
+    @Test
+    public void thresholdChanges() throws Exception {
+        final byte[][] received = new byte[2][];
+        for (int run = 0; run < 2; run++) {
+            GlobalConfiguration.getInstance().networking.compressOnWorkers = run == 1;
+            WorkerCompression.workers = STUCK;
+            final Random random = new Random(7);
+            try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+                for (final int threshold : new int[]{20_000, 0, 15_000, 256}) {
+                    for (int i = 0; i < 4; i++) {
+                        player.connection.send(large(random));
+                        SharedPacketsTest.packets(i).forEach(player.connection::send);
+                    }
+                    player.connection.channel.eventLoop().submit(() -> player.connection.setupCompression(threshold, true)).sync();
+                }
+                player.connection.send(large(random));
+                Thread.sleep(15);
+                received[run] = player.received();
+            }
+        }
+        Assertions.assertArrayEquals(received[0], received[1]);
+    }
+
+    /** Plugins may turn the same packet into something else for each player, such as chunks without the ores they cannot see. */
+    @Test
+    public void pluginsChangePackets() throws Exception {
+        final List<Packet<?>> packets = new ArrayList<>();
+        final Random random = new Random(8);
+        for (int i = 0; i < 10; i++) {
+            packets.add(large(random));
+        }
+        final byte[][] expected = new byte[4][];
+        for (int run = 0; run < 2; run++) {
+            GlobalConfiguration.getInstance().networking.compressOnWorkers = run == 1;
+            final List<Player> players = new ArrayList<>();
+            try {
+                for (int i = 0; i < expected.length; i++) {
+                    final int number = i;
+                    final Player player = new Player(256, Locale.ENGLISH, false);
+                    players.add(player);
+                    final ChannelPipeline pipeline = player.connection.channel.pipeline();
+                    pipeline.addAfter(pipeline.context(CompressionEncoder.class).name(), "plugin", new ChannelOutboundHandlerAdapter() {
+                        @Override
+                        public void write(final ChannelHandlerContext ctx, final Object message, final ChannelPromise promise) {
+                            if (message instanceof final ByteBuf packet) {
+                                packet.setByte(packet.writerIndex() - 2, 'A' + number); // one letter in the text
+                            }
+                            ctx.write(message, promise);
+                        }
+                    });
+                }
+                for (int round = 0; round < 4; round++) {
+                    for (final Packet<?> packet : packets) {
+                        players.forEach(player -> player.connection.send(packet, null, false, true));
+                    }
+                }
+                for (int i = 0; i < expected.length; i++) {
+                    final CountDownLatch written = new CountDownLatch(1);
+                    players.get(i).connection.send(new ClientboundLevelEventPacket(1000, BlockPos.ZERO, 0, true), future -> written.countDown());
+                    Assertions.assertTrue(written.await(20, TimeUnit.SECONDS));
+                    final byte[] received = players.get(i).received();
+                    if (run == 0) {
+                        expected[i] = received;
+                        Assertions.assertFalse(i > 0 && Arrays.equals(expected[i], expected[0]), "The change did nothing");
+                    } else {
+                        Assertions.assertArrayEquals(expected[i], received, "player " + i);
+                    }
+                }
+            } finally {
+                for (final Player player : players) {
+                    player.close();
+                }
+            }
         }
     }
 

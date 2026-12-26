@@ -10,7 +10,9 @@ import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.epoll.EpollChannelOption;
 import io.netty.channel.epoll.EpollSocketChannel;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.LongAdder;
 import net.minecraft.network.CompressionEncoder;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -34,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>These give way, and the player still ends up with the right world:
  * <ul>
- * <li>Chunks stay in the server's list until the connection has room for them.
+ * <li>Chunks stay in the server's list until the connection has room for them. Everything that has not left yet counts,
+ * so this is also the most that one player can fill of the server's memory when the network threads are busy.
  * <li>Moves and equipment of entities are sent less often. What is skipped is replaced by the entity's position and the
  * latest equipment, see {@code ChunkMap.TrackedEntity}. Entities next to the player are the last to be slowed down.
  * <li>The locator bar is updated less often.
@@ -89,6 +92,9 @@ public final class LagShield {
     /** Chunks may fill the connection for this long. At least a tick, and well below {@link #LONG_WAIT} so moves stay as they are. */
     private static final double CHUNK_SECONDS = 0.1;
 
+    /** For all players since the server started. */
+    private static final LongAdder UPDATES = new LongAdder(), CATCH_UPS = new LongAdder(), EFFECTS = new LongAdder(), CHUNK_WAITS = new LongAdder();
+
     private final Connection connection;
     private @Nullable Probe probe;
     private int ticksSinceProbe;
@@ -96,7 +102,10 @@ public final class LagShield {
     private int pace = 1;
     private long paceChanged, lastBusy, patience = FASTER_AFTER;
     private int room = FIRST_ROOM;
-    private long chunksSent;
+    private long chunksSent, updatesLeftOut;
+    /** Bytes of all chunks so far, and of those that have left. The second one belongs to the network thread. */
+    private long allChunks;
+    private volatile long chunksLeft;
     private double chunkBytes = CHUNK_BYTES;
     private boolean roomUsed;
     private final boolean compressed;
@@ -174,7 +183,7 @@ public final class LagShield {
         this.tick(now, unsent, probe == null ? 0 : now - probe.sent, probe == null ? 0 : probe.ahead, unanswered);
         if (probe == null && (unsent > 0 || this.roomUsed || ++this.ticksSinceProbe >= PROBE_TICKS)) {
             this.ticksSinceProbe = 0;
-            this.probe = probe = new Probe(channel, now, this.takeRoomUsed());
+            this.probe = probe = new Probe(channel, now, this.takeRoomUsed(), this.allChunks);
             channel.eventLoop().execute(probe);
         }
     }
@@ -243,9 +252,39 @@ public final class LagShield {
         return this.pace > 1 && this.wait > TOO_LONG ? NO_MOVES_PACE : this.pace;
     }
 
-    /** Whether to leave out sounds and particles that are not {@link #isNear near}. Other regions may ask, and get an old answer. */
-    public boolean skipsEffects() {
-        return this.pace >= NO_EFFECTS_PACE;
+    /** Whether to leave out a sound or particle at this distance. Other regions may ask, and get an old answer. */
+    public boolean leavesOutEffect(final double distanceSquared) {
+        if (this.pace < NO_EFFECTS_PACE || isNear(distanceSquared)) {
+            return false;
+        }
+        EFFECTS.increment();
+        return true;
+    }
+
+    /** This player does not get some packets about an entity. */
+    public void leftOutUpdate() {
+        this.updatesLeftOut++;
+        UPDATES.increment();
+    }
+
+    /** This player gets an entity's position or equipment instead of everything that was left out before. */
+    public void caughtUp() {
+        CATCH_UPS.increment();
+    }
+
+    /** There are chunks for this player, but no {@link #chunkRoom}. */
+    public void chunksHaveToWait() {
+        CHUNK_WAITS.increment();
+    }
+
+    /** How often this player did not get something about an entity, see {@link #counts}. */
+    public long updatesLeftOut() {
+        return this.updatesLeftOut;
+    }
+
+    /** What the shield did for all players since the server started, for diagnostics and benchmarks. */
+    public static Map<String, Long> counts() {
+        return Map.of("updates left out", UPDATES.sum(), "catch-ups", CATCH_UPS.sum(), "effects left out", EFFECTS.sum(), "ticks chunks waited", CHUNK_WAITS.sum());
     }
 
     /** How long data waited lately before it left, in milliseconds. */
@@ -259,30 +298,47 @@ public final class LagShield {
             return Long.MAX_VALUE; // off, or not a real player
         }
         final long room = this.unanswered > VERY_LATE_ANSWER ? 0 : this.unanswered > LATE_ANSWER ? CHUNK_BYTES : this.room;
-        final long left = room - this.unsent - this.chunksSent;
+        // Most of it is counted twice, first as a chunk and then as bytes that wait for the connection
+        final long left = room - Math.max(this.unsent + this.chunksSent, this.allChunks - this.chunksLeft);
         return left <= 0 ? 0 : (long) Math.ceil(left / this.chunkBytes);
     }
 
-    /** @param bytes the size of the chunk before compression */
-    public void chunkSent(final int bytes) {
+    /**
+     * @param bytes the size of the chunk before compression
+     * @return has to be told when the chunk has left
+     */
+    public ChannelFutureListener chunkSent(final int bytes) {
         final int size = this.compressed ? bytes / COMPRESSION : bytes;
         this.chunksSent += size;
+        final long all = this.allChunks += size;
         this.chunkBytes = Math.max(1_024, this.chunkBytes * 0.75 + size * 0.25);
         this.roomUsed |= this.chunkRoom() == 0;
+        return future -> this.left(all);
+    }
+
+    /** @param chunks {@link #allChunks} after the last chunk that has left. On the network thread */
+    void left(final long chunks) {
+        this.chunksLeft = Math.max(this.chunksLeft, chunks);
+    }
+
+    long allChunks() {
+        return this.allChunks;
     }
 
     /** An empty message that measures how long it takes to get through. */
-    private static final class Probe implements Runnable, ChannelFutureListener {
+    private final class Probe implements Runnable, ChannelFutureListener {
         private final Channel channel;
         private final long sent;
         private final boolean roomWasUsed;
+        private final long chunks;
         private volatile long ahead;
         private volatile long took = -1;
 
-        private Probe(final Channel channel, final long sent, final boolean roomWasUsed) {
+        private Probe(final Channel channel, final long sent, final boolean roomWasUsed, final long chunks) {
             this.channel = channel;
             this.sent = sent;
             this.roomWasUsed = roomWasUsed;
+            this.chunks = chunks;
         }
 
         @Override
@@ -309,6 +365,7 @@ public final class LagShield {
 
         @Override
         public void operationComplete(final ChannelFuture future) {
+            LagShield.this.left(this.chunks); // also when a plugin took some of them, which nobody tells
             this.took = System.nanoTime() - this.sent;
         }
     }

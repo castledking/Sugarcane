@@ -35,7 +35,7 @@ public class LagShieldTest {
     /** A player who loads chunks and sees other players move. Data leaves in order at the speed of the connection. */
     private static final class Player {
         private final LagShield shield = new LagShield(null, false);
-        /** Sizes of what waits. A probe is a negative number, the time it was sent. */
+        /** Sizes of what waits. -1 is a probe, and anything else below zero tells that chunks up to this one have left. */
         private final ArrayDeque<Double> queue = new ArrayDeque<>();
         private double speed, unsent, probeAhead, chunksToSend;
         private long now = 1_000 * TICK, probeSent = -1;
@@ -64,7 +64,9 @@ public class LagShieldTest {
             double room = this.speed * TICK / 1e9;
             while (!this.queue.isEmpty()) {
                 final double first = this.queue.poll();
-                if (first < 0) {
+                if (first < -1) {
+                    this.shield.left((long) -first);
+                } else if (first < 0) {
                     this.shield.arrived((long) (this.now + (1 - room / (this.speed * TICK / 1e9)) * TICK) - this.probeSent, (long) this.probeAhead, this.roomWasUsed);
                     this.probeSent = -1;
                 } else if (first <= room) {
@@ -96,6 +98,7 @@ public class LagShieldTest {
                 this.chunksToSend--;
                 this.chunksSent++;
                 this.send(this.chunkBytes);
+                this.queue.add((double) -this.shield.allChunks());
             }
             if (this.movers > 0) {
                 this.send(this.shield.pace() == 1 ? 30 * this.movers : 66.0 * this.movers / this.shield.pace());
@@ -185,6 +188,27 @@ public class LagShieldTest {
             shield.arrived(400_000_000L, 0, false);
         }
         Assertions.assertTrue(shield.pace() > 1);
+    }
+
+    /** Chunks may wait for a worker or for a busy network thread, where the connection does not show them. */
+    @Test
+    public void chunksThatHaveNotLeftCount() {
+        final LagShield shield = new LagShield(null, false);
+        long now = 1_000 * TICK;
+        int sent = 0;
+        for (int i = 0; i < 100; i++) {
+            shield.tick(now += TICK, 0, 0, 0, 0);
+            for (; shield.chunkRoom() > 0; sent++) shield.chunkSent(20_000);
+        }
+        Assertions.assertTrue(sent * 20_000 >= LagShield.FIRST_ROOM && sent * 20_000 < LagShield.FIRST_ROOM + 20_000, sent + " chunks");
+        shield.left(shield.allChunks() - 40_000);
+        for (sent = 0; shield.chunkRoom() > 0; sent++) shield.chunkSent(20_000);
+        Assertions.assertTrue(sent > 3, sent + " chunks");
+        shield.left(1); // an old message changes nothing
+        Assertions.assertEquals(0, shield.chunkRoom());
+        shield.left(shield.allChunks());
+        shield.tick(now + TICK, 0, 0, 0, 0);
+        Assertions.assertTrue(shield.chunkRoom() > 3);
     }
 
     @Test

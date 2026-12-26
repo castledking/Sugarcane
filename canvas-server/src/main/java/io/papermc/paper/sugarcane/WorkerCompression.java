@@ -16,12 +16,16 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.LockSupport;
 import java.util.zip.CRC32C;
 import net.minecraft.network.CompressionEncoder;
 import net.minecraft.network.Varint21LengthFieldPrepender;
@@ -41,6 +45,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Many players get the same chunks when they join, or travel to a place such as the spawn. These are only compressed
  * once, see {@link #compress(ByteBuf, Tools, ChannelHandlerContext)}.
+ *
+ * <p>When there is more to do than the workers can take, the network threads do it themselves again, which slows down only
+ * the players they serve. See {@link #mostWaiting}.
  */
 public final class WorkerCompression {
     /** Smaller packets are done sooner than another thread wakes up. */
@@ -49,6 +56,14 @@ public final class WorkerCompression {
     private static final int TOO_LARGE = 8 << 20;
     /** When no worker has started after this long, the network thread does it. */
     private static final long PATIENCE = 10_000_000L;
+    /**
+     * This many bytes of packets may wait in the memory outside of Java's, for all players together. It is more than
+     * enough to keep all workers busy.
+     */
+    @VisibleForTesting
+    static long mostWaiting = 32 << 20;
+    private static final AtomicLong WAITING = new AtomicLong();
+    private static final LongAdder BY_WORKERS = new LongAdder(), BY_NETWORK = new LongAdder(), COPIED = new LongAdder();
     /** Each can only do one thing at a time, and they own memory outside of Java's. There are never more than threads. */
     private static final Queue<Tools> TOOLS = new ConcurrentLinkedQueue<>();
     /** Checksums of the last packets, each at its own place, to notice when one is sent again. Two threads may overwrite each other. */
@@ -88,6 +103,16 @@ public final class WorkerCompression {
         this.ctx = ctx;
     }
 
+    /** What happened to large packets since the server started, for diagnostics. */
+    public static Map<String, Long> counts() {
+        return Map.of("compressed by workers", BY_WORKERS.sum(), "compressed by network threads", BY_NETWORK.sum(), "compressed before", COPIED.sum());
+    }
+
+    /** The bytes of all packets that are still waiting for their turn. */
+    public static long waitingBytes() {
+        return WAITING.get();
+    }
+
     public static boolean canCompress(final Object message, final int threshold) {
         return message instanceof final ByteBuf packet && packet.readableBytes() >= Math.max(LARGE, threshold) && packet.readableBytes() <= TOO_LARGE
             && GlobalConfiguration.getInstance().networking.compressOnWorkers;
@@ -102,6 +127,10 @@ public final class WorkerCompression {
     public void compress(final ByteBuf packet, final ChannelPromise promise) {
         final Job job = new Job(packet, promise);
         this.held.add(job);
+        if (WAITING.addAndGet(job.bytes) > mostWaiting) {
+            this.finish(); // so this thread is only as fast as it can compress, and no more packets come in until then
+            return;
+        }
         try {
             workers.execute(job);
         } catch (final RejectedExecutionException e) {
@@ -159,6 +188,7 @@ public final class WorkerCompression {
 
     private final class Job implements Runnable {
         private final ByteBuf packet;
+        private final int bytes;
         private final ChannelPromise promise;
         private final long since = System.nanoTime();
         private final AtomicBoolean started = new AtomicBoolean();
@@ -168,6 +198,7 @@ public final class WorkerCompression {
 
         private Job(final ByteBuf packet, final ChannelPromise promise) {
             this.packet = packet;
+            this.bytes = packet.readableBytes();
             this.promise = promise;
         }
 
@@ -177,6 +208,7 @@ public final class WorkerCompression {
                 return;
             }
             this.work();
+            BY_WORKERS.increment();
             try {
                 WorkerCompression.this.ctx.executor().execute(() -> WorkerCompression.this.release(false));
             } catch (final RejectedExecutionException e) {
@@ -211,14 +243,20 @@ public final class WorkerCompression {
         private boolean isDone(final boolean wait) {
             if (!this.done && (wait || System.nanoTime() - this.since > PATIENCE) && this.started.compareAndSet(false, true)) {
                 this.work();
+                BY_NETWORK.increment();
             }
-            while (wait && !this.done) {
-                Thread.onSpinWait();
+            for (int spins = 0; wait && !this.done; spins++) {
+                if (spins < 1_000) {
+                    Thread.onSpinWait();
+                } else {
+                    LockSupport.parkNanos(20_000L); // the worker may have to wait for a processor
+                }
             }
             return this.done;
         }
 
         private void write() {
+            WAITING.addAndGet(-this.bytes);
             if (this.compressed != null) {
                 WorkerCompression.this.write(this.compressed, this.promise);
             } else {
@@ -246,6 +284,7 @@ public final class WorkerCompression {
         final Digest digest = Digest.of(tools.digest, content);
         final byte[] known = REPEATED.getIfPresent(digest);
         if (known != null) {
+            COPIED.increment();
             final ByteBuf out = ctx.alloc().ioBuffer(known.length + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES);
             Varint21LengthFieldPrepender.makeRoom(out);
             return out.writeBytes(known);

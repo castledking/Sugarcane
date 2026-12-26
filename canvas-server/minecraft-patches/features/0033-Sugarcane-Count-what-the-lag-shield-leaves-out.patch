@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 02:55:37 -0800
+Subject: [PATCH] Sugarcane - Count what the lag shield leaves out
+
+The shield is told when a chunk has left through the connection, so
+chunks that still wait for a worker thread or in a queue count as well.
+What it leaves out and catches up on is counted, so that it can be seen
+in /sugarcane network and in benchmarks.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index d82c2647637d198e0461b8ed1832780759655406..970fb0b884a2ecf29ee242690b1e26609e68ee3a 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -829,7 +829,13 @@ public final class RegionizedPlayerChunkLoader {
+             }
+ 
+             // try to pull sending chunks
+-            final long maxSends = Math.min(this.player.connection.lagShield.chunkRoom(), Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE)))); // note: no logic to track concurrent sends // Sugarcane - lag shield
++            // Sugarcane start - lag shield
++            long maxSends = Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE))); // note: no logic to track concurrent sends
++            if (maxSends > 0L) {
++                maxSends = Math.min(maxSends, this.player.connection.lagShield.chunkRoom());
++                if (maxSends == 0L) this.player.connection.lagShield.chunksHaveToWait();
++            }
++            // Sugarcane end - lag shield
+             final long maxSendsThisTick = this.chunkSendLimiter.takeAllocation(maxSends);
+             // we do not return sends that we took from the allocation back because we want to limit the max send rate, not target it
+             for (long i = 0; i < maxSendsThisTick; ++i) {
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 29a7557154d7fd15c0ae283c12c8136f525c274e..6e2b8fc158ff1ab679421cf41b406316f541fd18 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1418,6 +1418,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         }
+ 
+         private void skipped(final ServerPlayerConnection connection, int what) {
++            if (what != 0 && connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
++                listener.lagShield.leftOutUpdate();
++            }
+             what &= ~io.papermc.paper.sugarcane.LagShield.MISSED_SWING; // it is too late for that afterwards
+             if (what == 0) {
+                 return;
+@@ -1450,6 +1453,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+                 final int what = entry.getIntValue();
+                 iterator.remove();
++                if (connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
++                    listener.lagShield.caughtUp();
++                }
+                 final List<Packet<?>> update = updates.computeIfAbsent(what, this.serverEntity::sugarcane$missed);
+                 if (update.stream().allMatch(io.papermc.paper.sugarcane.SharedPackets::canShare)) {
+                     shared.computeIfAbsent(what, ignored -> io.papermc.paper.sugarcane.SharedPackets.of(update)).sendTo(connection);
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index a83eee414c571902d78b0af278b52347d21a5e7a..c4f457c259d83d02e80617bae2e5d564f6932204 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -2600,7 +2600,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         } else {
+             BlockPos pos = player.blockPosition();
+             if (pos.closerToCenterThan(new Vec3(x, y, z), overrideLimiter ? 512.0 : 32.0)) {
+-                if (!overrideLimiter && player.connection.lagShield.skipsEffects() && !io.papermc.paper.sugarcane.LagShield.isNear(player.distanceToSqr(x, y, z))) return false; // Sugarcane - lag shield
++                if (!overrideLimiter && player.connection.lagShield.leavesOutEffect(player.distanceToSqr(x, y, z))) return false; // Sugarcane - lag shield
+                 player.connection.send(packet);
+                 return true;
+             } else {
+diff --git a/net/minecraft/server/network/PlayerChunkSender.java b/net/minecraft/server/network/PlayerChunkSender.java
+index d00a481022c6d7c2e44ada81f759b58c980d0488..f4f1e90daa2f48ea0ab044672ac316bd4327156d 100644
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -83,8 +83,7 @@ public class PlayerChunkSender {
+         final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
+         // Sugarcane start - lag shield
+         final ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify);
+-        connection.lagShield.chunkSent(packet.chunkData().getReadBuffer().readableBytes());
+-        connection.send(packet);
++        connection.send(packet, connection.lagShield.chunkSent(packet.chunkData().getReadBuffer().readableBytes()));
+         // Sugarcane end - lag shield
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index ecfc163749a56d64a4db3c3953986977ff8bc638..b991ba5ed5ec4971272fb69ef1549876f1133f18 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -1137,7 +1137,7 @@ public abstract class PlayerList {
+                 double yd = y - player.getY();
+                 double zd = z - player.getZ();
+                 if (xd * xd + yd * yd + zd * zd < range * range) {
+-                    if (shortSound && player.connection.lagShield.skipsEffects() && !io.papermc.paper.sugarcane.LagShield.isNear(xd * xd + yd * yd + zd * zd)) continue; // Sugarcane - lag shield
++                    if (shortSound && player.connection.lagShield.leavesOutEffect(xd * xd + yd * yd + zd * zd)) continue; // Sugarcane - lag shield
+                     // Canvas start - from above
+                     // CraftBukkit start - Test if player receiving packet can see the source of the packet
+                     if (except != null && !player.getBukkitEntity().canSee(except.getBukkitEntity())) {

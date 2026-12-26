@@ -8,6 +8,8 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelOutboundBuffer;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.sugarcane.compat.CompatReport;
+import io.papermc.paper.sugarcane.LagShield;
+import io.papermc.paper.sugarcane.WorkerCompression;
 import io.papermc.paper.threadedregions.RegionizedServer;
 import io.papermc.paper.threadedregions.ThreadedRegionizer.ThreadedRegion;
 import io.papermc.paper.threadedregions.TickRegionScheduler;
@@ -89,7 +91,7 @@ final class ServerReport {
     }
 
     /** Data waiting to leave for one player, measured now. With {@code held}, the lag shield sends the player less. */
-    record Link(String player, int ping, long unsent, boolean full, boolean held, long waitMillis) {
+    record Link(String player, int ping, long unsent, boolean full, boolean held, long waitMillis, long leftOut) {
         boolean slow() {
             return this.held || this.unsent >= SLOW_BYTES;
         }
@@ -109,10 +111,23 @@ final class ServerReport {
             // The buffer is gone once a connection closes.
             if (waiting == null) continue;
             rows.add(new Link(player.getScoreboardName(), player.connection.latency(), waiting.totalPendingWriteBytes(), !channel.isWritable(),
-                player.connection.lagShield.pace() > 1, player.connection.lagShield.waitMillis()));
+                player.connection.lagShield.pace() > 1, player.connection.lagShield.waitMillis(), player.connection.lagShield.updatesLeftOut()));
         }
         rows.sort(Comparator.comparingLong(Link::unsent).reversed());
         return rows;
+    }
+
+    /** What the lag shield and the workers that compress chunks did since the server started. */
+    static List<String> network() {
+        Map<String, Long> shield = LagShield.counts(), chunks = WorkerCompression.counts();
+        List<String> lines = new ArrayList<>();
+        lines.add("Lag shield: " + (GlobalConfiguration.getInstance().networking.lagShield ? "on" : "off") + ", holding back "
+            + count(links().stream().filter(Link::held).count(), "player") + " now");
+        lines.add("Left out so far: " + count(shield.get("updates left out"), "entity update") + ", made up for by " + shield.get("catch-ups")
+            + ". Sounds and particles: " + shield.get("effects left out") + ". Ticks without room for more chunks: " + shield.get("ticks chunks waited"));
+        lines.add("Large packets: " + chunks.get("compressed by workers") + " compressed by workers, " + chunks.get("compressed by network threads")
+            + " by network threads, " + chunks.get("compressed before") + " times a copy was enough. " + bytes(WorkerCompression.waitingBytes()) + " waiting");
+        return lines;
     }
 
     static List<String> status(List<Region> regions) {
@@ -241,6 +256,8 @@ final class ServerReport {
                 region.world().dimension().identifier(), percent(region.busy()), region.tps(), region.mspt(), region.contents(),
                 region.width(), region.depth()));
         }
+        text.append("\nNetwork since the start\n");
+        for (String line : network()) text.append(line).append('\n');
         text.append("\nPlugins running through the compatibility layer\n");
         for (String plugin : helped()) text.append(plugin).append('\n');
         text.append("\nAll plugins\n");
