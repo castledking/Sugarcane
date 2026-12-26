@@ -1,6 +1,7 @@
 """One player watches another and a villager, and keeps the attributes its game would have for them."""
 import asyncio
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -11,6 +12,10 @@ from stock_players import Visitor
 
 
 class Watcher(Visitor):
+    protocol = int(os.environ["ATTRIBUTE_PROTOCOL"])
+    # 26.4 added one packet near the start of the list, so every later number moved up
+    play_ids = {n: n + (n > 1) for n in range(144)} if protocol == 777 else None
+
     def __init__(self, name):
         super().__init__(name)
         self.known, self.packets = {}, {}
