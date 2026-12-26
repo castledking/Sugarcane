@@ -1,0 +1,305 @@
+package io.papermc.paper.sugarcane;
+
+import io.canvasmc.canvas.GlobalConfiguration;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelException;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelOutboundBuffer;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.channel.epoll.EpollChannelOption;
+import io.netty.channel.epoll.EpollSocketChannel;
+import java.util.Set;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.EntityEvent;
+import net.minecraft.world.entity.EquipmentSlot;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Keeps data from piling up for a player whose connection cannot keep up. Without this, everything the server sends waits
+ * in its memory in order, so the player sees an ever older world and times out in the end.
+ *
+ * <p>These give way, and the player still ends up with the right world:
+ * <ul>
+ * <li>Chunks stay in the server's list until the connection has room for them.
+ * <li>Moves and equipment of entities are sent less often. What is skipped is replaced by the entity's position and the
+ * latest equipment, see {@code ChunkMap.TrackedEntity}. Entities next to the player are the last to be slowed down.
+ * <li>The locator bar is updated less often.
+ * <li>Arm swings, and with a very slow connection also sounds and particles from further away, are left out. They would
+ * come too late to mean anything.
+ * </ul>
+ * Everything else is sent as always.
+ *
+ * <p>To find out how long data waits, an empty message goes the same way as the packets, from the region's thread to the
+ * network. So this also notices when the network threads cannot keep up, although the player's connection could. Behind a
+ * proxy or a tunnel, which takes everything at once, only the player's answers to keep-alive packets tell. That is slower.
+ *
+ * <p>Except for {@link Probe}, everything belongs to the thread that ticks the player.
+ */
+public final class LagShield {
+    /** What an entity's viewer missed, see {@link #skippable}. Bits below these are equipment slots. */
+    public static final int MISSED_MOVE = 1 << 30, MISSED_SWING = 1 << 29;
+    /** Moves of entities. A position sync replaces all of them. */
+    private static final Set<Class<?>> MOVES = Set.of(
+        ClientboundMoveEntityPacket.Pos.class, ClientboundMoveEntityPacket.PosRot.class, ClientboundMoveEntityPacket.Rot.class,
+        ClientboundEntityPositionSyncPacket.class, ClientboundRotateHeadPacket.class, ClientboundSetEntityMotionPacket.class
+    );
+    private static final long MILLIS = 1_000_000L;
+    /** When data waits longer than this, moves get fewer. When it waits less than the second one for a while, they get more. */
+    static final long LONG_WAIT = 250 * MILLIS, SHORT_WAIT = 100 * MILLIS;
+    /** When data waits longer than this, new moves would come too late anyway, and there are none until it is less. */
+    private static final long TOO_LONG = 1_000 * MILLIS;
+    /** Players far away need some time to answer, and a game that is loading does not answer for a while either. */
+    private static final long LATE_ANSWER = 1_500 * MILLIS, VERY_LATE_ANSWER = 5_000 * MILLIS;
+    private static final long SLOWER_AFTER = 500 * MILLIS, FASTER_AFTER = 2_000 * MILLIS, MOST_PATIENCE = 32_000 * MILLIS;
+    private static final int PROBE_TICKS = 5;
+    /** The operating system gets this many bytes ahead of what it can send. */
+    private static final long AHEAD_BYTES = 16 << 10;
+    private static final Set<SoundSource> SHORT_SOUNDS = Set.of(
+        SoundSource.WEATHER, SoundSource.BLOCKS, SoundSource.HOSTILE, SoundSource.NEUTRAL, SoundSource.PLAYERS, SoundSource.AMBIENT
+    );
+    /** A position is much larger than a move, so sending one every other tick would save nothing. */
+    public static final int FIRST_PACE = 4;
+    static final int SLOWEST_PACE = 32;
+    /** From this pace on, sounds and particles are left out. */
+    private static final int NO_EFFECTS_PACE = 8;
+    /** Longer than any player stays that far behind. */
+    private static final int NO_MOVES_PACE = 1 << 20;
+    private static final double NEAR = 8.0;
+    /** About what a chunk needs on the way to the player, until the first ones were sent. */
+    static final int CHUNK_BYTES = 16 << 10;
+    /** Compression makes chunks smaller by about this much. */
+    private static final int COMPRESSION = 4;
+    /** Less than this says nothing about how fast the connection is. */
+    private static final int ENOUGH_BYTES = CHUNK_BYTES / 2;
+    static final int FIRST_ROOM = 8 * CHUNK_BYTES, MOST_ROOM = 64 * CHUNK_BYTES;
+    /** Chunks may fill the connection for this long. At least a tick, and well below {@link #LONG_WAIT} so moves stay as they are. */
+    private static final double CHUNK_SECONDS = 0.1;
+
+    private final Connection connection;
+    private @Nullable Probe probe;
+    private int ticksSinceProbe;
+    private long lastTick, wait, unsent, unanswered;
+    private int pace = 1;
+    private long paceChanged, lastBusy, patience = FASTER_AFTER;
+    private int room = FIRST_ROOM;
+    private long chunksSent;
+    private double chunkBytes = CHUNK_BYTES;
+    private boolean roomUsed;
+    private final boolean compressed;
+
+    public LagShield(final Connection connection, final boolean compressed) {
+        this.connection = connection;
+        this.compressed = compressed;
+    }
+
+    /**
+     * Linux takes up to 4 MB from the server before the connection has sent any of it, and nobody could tell that it is
+     * waiting there. This leaves it with the server. For new connections, before anything is sent.
+     */
+    public static void keepDataVisible(final Channel channel) {
+        if (channel instanceof EpollSocketChannel && GlobalConfiguration.getInstance().networking.lagShield) {
+            try {
+                channel.config().setOption(EpollChannelOption.TCP_NOTSENT_LOWAT, AHEAD_BYTES);
+            } catch (final ChannelException e) {
+                // Not every system has this. Late answers still tell
+            }
+        }
+    }
+
+    /** What a viewer of an entity misses without this packet, or 0 if every viewer has to get it. */
+    public static int skippable(final Packet<?> packet) {
+        if (MOVES.contains(packet.getClass())) {
+            return MISSED_MOVE;
+        } else if (packet instanceof final ClientboundSetEquipmentPacket equipment) {
+            int slots = 0;
+            for (final var slot : equipment.getSlots()) {
+                slots |= 1 << slot.getFirst().ordinal();
+            }
+            return slots;
+        } else if (packet instanceof final ClientboundEntityEventPacket event && event.getEventId() == EntityEvent.SWAP_HANDS) {
+            return 1 << EquipmentSlot.MAINHAND.ordinal() | 1 << EquipmentSlot.OFFHAND.ordinal(); // only right for viewers who know both items
+        }
+        return packet instanceof ClientboundSwingAnimationPacket ? MISSED_SWING : 0;
+    }
+
+    /** Whether this is a sound that means nothing when it comes late. */
+    public static boolean isShortSound(final Packet<?> packet) {
+        return packet instanceof final ClientboundSoundPacket sound ? SHORT_SOUNDS.contains(sound.getSource())
+            : packet instanceof final ClientboundSoundEntityPacket entitySound && SHORT_SOUNDS.contains(entitySound.getSource());
+    }
+
+    /** Whether something is so close that the player should get to know everything about it for as long as possible. */
+    public static boolean isNear(final double distanceSquared) {
+        return distanceSquared < NEAR * NEAR;
+    }
+
+    /**
+     * Has to run once per tick, before anything is sent.
+     *
+     * @param unanswered how long the player has not answered the oldest keep-alive packet
+     */
+    public void tick(final long unanswered) {
+        final Channel channel = this.connection.channel;
+        // Players that plugins make up have connections without a network
+        final Channel.Unsafe unsafe = channel == null || channel instanceof EmbeddedChannel ? null : channel.unsafe();
+        final ChannelOutboundBuffer buffer = unsafe == null ? null : unsafe.outboundBuffer();
+        if (buffer == null || !GlobalConfiguration.getInstance().networking.lagShield) {
+            this.lastTick = 0;
+            this.wait = this.unsent = this.unanswered = 0;
+            this.pace = 1;
+            return;
+        }
+
+        final long now = System.nanoTime();
+        final long unsent = buffer.totalPendingWriteBytes();
+        Probe probe = this.probe;
+        if (probe != null && probe.took >= 0) {
+            this.arrived(probe.took, probe.ahead, probe.roomWasUsed);
+            this.probe = probe = null;
+        }
+        this.tick(now, unsent, probe == null ? 0 : now - probe.sent, probe == null ? 0 : probe.ahead, unanswered);
+        if (probe == null && (unsent > 0 || this.roomUsed || ++this.ticksSinceProbe >= PROBE_TICKS)) {
+            this.ticksSinceProbe = 0;
+            this.probe = probe = new Probe(channel, now, this.takeRoomUsed());
+            channel.eventLoop().execute(probe);
+        }
+    }
+
+    /** Whether chunks used all the room since the last time. */
+    boolean takeRoomUsed() {
+        final boolean used = this.roomUsed;
+        this.roomUsed = false;
+        return used;
+    }
+
+    /**
+     * @param ahead the bytes that had to leave before the probe could
+     * @param roomWasUsed {@link #takeRoomUsed} when it was sent
+     */
+    void arrived(final long took, final long ahead, final boolean roomWasUsed) {
+        this.wait = took;
+        if (took <= SHORT_WAIT / 2) {
+            if (roomWasUsed) {
+                this.room = Math.min(MOST_ROOM, this.room * 2);
+            }
+        } else if (ahead >= ENOUGH_BYTES) {
+            this.room = roomFor(took, ahead);
+        }
+    }
+
+    private static int roomFor(final long took, final long ahead) {
+        return (int) Math.clamp((long) (ahead / (took / 1e9) * CHUNK_SECONDS), CHUNK_BYTES, MOST_ROOM);
+    }
+
+    /**
+     * @param age how long a probe has been on its way
+     * @param ahead the bytes that have to leave before it can
+     */
+    void tick(final long now, final long unsent, final long age, final long ahead, final long unanswered) {
+        if (age > SHORT_WAIT / 2 && ahead >= ENOUGH_BYTES) {
+            this.room = Math.min(this.room, roomFor(age, ahead)); // it is this slow at best
+        }
+        this.lastTick = now;
+        this.unsent = unsent;
+        this.chunksSent = 0;
+        this.wait = Math.max(this.wait, unanswered > LATE_ANSWER ? Math.max(age, unanswered) : age);
+        this.unanswered = unanswered;
+        if (this.wait > SHORT_WAIT) {
+            this.lastBusy = now;
+        }
+
+        if (this.wait > LONG_WAIT) {
+            if (this.pace < SLOWEST_PACE && now - this.paceChanged >= SLOWER_AFTER) {
+                if (this.pace == 1) {
+                    // It just went back to normal and that was too much. Try it again later each time
+                    final boolean tooEarly = this.paceChanged != 0 && now - this.paceChanged < 2 * FASTER_AFTER;
+                    this.patience = tooEarly ? Math.min(MOST_PATIENCE, 2 * this.patience) : FASTER_AFTER;
+                }
+                this.pace = this.pace == 1 ? FIRST_PACE : 2 * this.pace;
+                this.paceChanged = now;
+            }
+        } else if (this.pace > 1 && now - Math.max(this.lastBusy, this.paceChanged) >= (this.pace == FIRST_PACE ? this.patience : FASTER_AFTER)) {
+            this.pace = this.pace == FIRST_PACE ? 1 : this.pace / 2;
+            this.paceChanged = now;
+        }
+    }
+
+    /** Moves of an entity are sent every so many ticks. 1 is the normal way, without any position syncs. */
+    public int pace() {
+        return this.pace > 1 && this.wait > TOO_LONG ? NO_MOVES_PACE : this.pace;
+    }
+
+    /** Whether to leave out sounds and particles that are not {@link #isNear near}. Other regions may ask, and get an old answer. */
+    public boolean skipsEffects() {
+        return this.pace >= NO_EFFECTS_PACE;
+    }
+
+    /** How long data waited lately before it left, in milliseconds. */
+    public long waitMillis() {
+        return this.wait / MILLIS;
+    }
+
+    /** How many chunks may be sent now. */
+    public long chunkRoom() {
+        if (this.lastTick == 0) {
+            return Long.MAX_VALUE; // off, or not a real player
+        }
+        final long room = this.unanswered > VERY_LATE_ANSWER ? 0 : this.unanswered > LATE_ANSWER ? CHUNK_BYTES : this.room;
+        final long left = room - this.unsent - this.chunksSent;
+        return left <= 0 ? 0 : (long) Math.ceil(left / this.chunkBytes);
+    }
+
+    /** @param bytes the size of the chunk before compression */
+    public void chunkSent(final int bytes) {
+        final int size = this.compressed ? bytes / COMPRESSION : bytes;
+        this.chunksSent += size;
+        this.chunkBytes = Math.max(1_024, this.chunkBytes * 0.75 + size * 0.25);
+        this.roomUsed |= this.chunkRoom() == 0;
+    }
+
+    /** An empty message that measures how long it takes to get through. */
+    private static final class Probe implements Runnable, ChannelFutureListener {
+        private final Channel channel;
+        private final long sent;
+        private final boolean roomWasUsed;
+        private volatile long ahead;
+        private volatile long took = -1;
+
+        private Probe(final Channel channel, final long sent, final boolean roomWasUsed) {
+            this.channel = channel;
+            this.sent = sent;
+            this.roomWasUsed = roomWasUsed;
+        }
+
+        @Override
+        public void run() {
+            final ChannelOutboundBuffer buffer = this.channel.unsafe().outboundBuffer();
+            if (buffer == null) {
+                this.took = 0; // closed
+                return;
+            }
+            this.ahead = buffer.totalPendingWriteBytes();
+            // Goes past everything that changes packets, straight behind the bytes that are waiting
+            this.channel.unsafe().write(Unpooled.EMPTY_BUFFER, this.channel.newPromise().addListener(this));
+            this.channel.unsafe().flush();
+        }
+
+        @Override
+        public void operationComplete(final ChannelFuture future) {
+            this.took = System.nanoTime() - this.sent;
+        }
+    }
+}

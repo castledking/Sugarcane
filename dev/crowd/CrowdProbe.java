@@ -2,6 +2,7 @@ package lab;
 
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelOutboundBuffer;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
@@ -74,14 +75,22 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
     /** Looks at every packet of this player and changes nothing, as plugins like ProtocolLib and PacketEvents do. */
     private static void hook(Player player) {
         try {
-            Object handle = player.getClass().getMethod("getHandle").invoke(player);
-            Object listener = handle.getClass().getField("connection").get(handle);
-            Object connection = listener.getClass().getField("connection").get(listener);
-            Channel channel = (Channel) connection.getClass().getField("channel").get(connection);
+            Channel channel = channel(player);
             channel.eventLoop().execute(() -> channel.pipeline().addBefore("packet_handler", "crowd_hook", new ChannelDuplexHandler()));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static Object listener(Player player) throws ReflectiveOperationException {
+        Object handle = player.getClass().getMethod("getHandle").invoke(player);
+        return handle.getClass().getField("connection").get(handle);
+    }
+
+    private static Channel channel(Player player) throws ReflectiveOperationException {
+        Object listener = listener(player);
+        Object connection = listener.getClass().getField("connection").get(listener);
+        return (Channel) connection.getClass().getField("channel").get(connection);
     }
 
     private static void equip(Player player) {
@@ -144,12 +153,30 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
             double cores = (group.getValue() - this.lastThreads.getOrDefault(group.getKey(), 0L)) / 1e9 / seconds;
             if (cores >= 0.01) groups.append(groups.isEmpty() ? "" : ",").append(String.format(Locale.ROOT, "\"%s\":%.2f", group.getKey(), cores));
         }
+        long unsent = 0, most = 0, longest = 0;
+        Map<Integer, Integer> paces = new TreeMap<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            ChannelOutboundBuffer waiting = channel(player).unsafe().outboundBuffer();
+            if (waiting == null) continue;
+            unsent += waiting.totalPendingWriteBytes();
+            most = Math.max(most, waiting.totalPendingWriteBytes());
+            Object listener = listener(player);
+            try {
+                Object shield = listener.getClass().getField("lagShield").get(listener);
+                paces.merge((Integer) shield.getClass().getMethod("pace").invoke(shield), 1, Integer::sum);
+                longest = Math.max(longest, (Long) shield.getClass().getMethod("waitMillis").invoke(shield));
+            } catch (NoSuchFieldException e) {
+                // a server without it
+            }
+        }
+        StringBuilder shielded = new StringBuilder();
+        paces.forEach((pace, players) -> shielded.append(shielded.isEmpty() ? "" : ",").append('"').append(pace).append("\":").append(players));
         StringBuilder raw = new StringBuilder();
         for (long time : times) raw.append(raw.isEmpty() ? "" : ",").append(time / 1000);
         Runtime memory = Runtime.getRuntime();
         System.out.println(String.format(Locale.ROOT, "CROWD {\"seconds\":%.3f,\"ticks\":%d,\"online\":%d,\"here\":%d,\"moved\":%d,\"radius\":%.1f,\"hits\":%d,\"cores\":%.2f,"
-            + "\"gc_ms\":%d,\"used_mb\":%d,\"threads\":{%s},\"tick_us\":[%s]}", seconds, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
-            hits - this.lastHits, (cpu - this.lastCpu) / 1e9 / seconds, gc - this.lastGc, (memory.totalMemory() - memory.freeMemory()) >> 20, groups, raw));
+            + "\"gc_ms\":%d,\"used_mb\":%d,\"unsent_kb\":%d,\"most_unsent_kb\":%d,\"longest_wait_ms\":%d,\"paces\":{%s},\"threads\":{%s},\"tick_us\":[%s]}", seconds, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
+            hits - this.lastHits, (cpu - this.lastCpu) / 1e9 / seconds, gc - this.lastGc, (memory.totalMemory() - memory.freeMemory()) >> 20, unsent >> 10, most >> 10, longest, shielded, groups, raw));
         this.lastCpu = cpu;
         this.lastGc = gc;
         this.lastHits = hits;

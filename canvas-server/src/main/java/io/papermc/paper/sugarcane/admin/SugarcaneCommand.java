@@ -259,7 +259,7 @@ public final class SugarcaneCommand implements SubCommand {
         title(sender, ServerReport.bytes(total) + " waiting to be sent to " + ServerReport.count(links.size(), "player"));
         for (Link link : links.subList(0, Math.min(ROWS, links.size()))) {
             sender.sendMessage(Component.text(link.player(), NamedTextColor.AQUA).append(Component.text("  "
-                + ServerReport.bytes(link.unsent()) + " waiting, " + link.ping() + " ms ping" + (link.slow() ? ", falling behind" : ""),
+                + link.waiting() + " waiting, " + link.ping() + " ms ping" + (link.held() ? ", gets fewer updates" : link.slow() ? ", falling behind" : ""),
                 link.slow() ? NamedTextColor.RED : link.full() ? NamedTextColor.YELLOW : NamedTextColor.GRAY)));
         }
     }

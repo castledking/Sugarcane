@@ -30,6 +30,8 @@ public final class Swarm {
     private static final double SPEED = 0.2, REACH = 2.6;
     private static final int COOLDOWN = 13;
     private static final int IO_THREADS = Integer.getInteger("swarm.io", 4);
+    /** This many bots have a slow connection, and how much they can receive. */
+    private static final int SLOW = Integer.getInteger("swarm.slow", 0), SLOW_KBIT = Integer.getInteger("swarm.kbit", 500);
 
     private static int protocol, port;
     /** Every play packet from the server after the first two moved up by one in 26.4. */
@@ -37,6 +39,7 @@ public final class Swarm {
     private static final List<Bot> BOTS = new ArrayList<>();
     private static volatile boolean fighting;
     private static final Reader[] READERS = new Reader[IO_THREADS];
+    private static Reader slowReader;
     private static volatile long moves, attacks, slowestTick, lateTicks, brainTicks;
 
     public static void main(String[] args) throws Exception {
@@ -51,6 +54,8 @@ public final class Swarm {
             READERS[i] = new Reader(i);
             READERS[i].start();
         }
+        slowReader = new Reader(IO_THREADS);
+        if (SLOW > 0) slowReader.start();
         Thread brain = new Thread(Swarm::think, "brain");
         brain.setDaemon(true);
         brain.start();
@@ -85,7 +90,7 @@ public final class Swarm {
                     if (BOTS.size() >= total) return;
                     Bot bot = new Bot(BOTS.size());
                     BOTS.add(bot);
-                    READERS[bot.index % IO_THREADS].add(bot);
+                    (bot.slow() ? slowReader : READERS[bot.index % IO_THREADS]).add(bot);
                 }
                 next += 1_000_000_000L / perSecond;
                 LockSupport.parkNanos(next - System.nanoTime());
@@ -150,6 +155,8 @@ public final class Swarm {
         volatile int entity;
         volatile double x, y, z;
         float yaw;
+        /** Bytes that a slow bot may still receive. */
+        double allowance;
         Bot target;
         private int swing, side, wait = 20;
         private boolean moved;
@@ -159,6 +166,10 @@ public final class Swarm {
             this.name = "Bot%04d".formatted(index);
             this.swing = index % COOLDOWN;
             this.side = (index >> 1 & 1) * 2 - 1;
+        }
+
+        boolean slow() {
+            return this.index < SLOW;
         }
 
         void fight(int tick, Random random) {
@@ -213,9 +224,11 @@ public final class Swarm {
         void connect(Selector selector) throws IOException {
             this.channel = SocketChannel.open();
             this.channel.setOption(StandardSocketOptions.TCP_NODELAY, true);
+            // What the system takes in for the bot has already left the server, so keep that small
+            if (this.slow()) this.channel.setOption(StandardSocketOptions.SO_RCVBUF, 8192);
             this.channel.connect(new InetSocketAddress("127.0.0.1", port));
             this.channel.configureBlocking(false);
-            this.channel.register(selector, SelectionKey.OP_READ, this);
+            if (!this.slow()) this.channel.register(selector, SelectionKey.OP_READ, this);
             ByteBuffer hello = ByteBuffer.allocate(64);
             hello.put((byte) 0);
             putVar(hello, protocol);
@@ -353,8 +366,38 @@ public final class Swarm {
             this.selector.wakeup();
         }
 
+        /** Every slow bot takes only as many bytes as its connection could have delivered. */
+        private void runSlowly() {
+            List<Bot> bots = new ArrayList<>();
+            for (long last = System.nanoTime(), now; ; last = now) {
+                LockSupport.parkNanos(10_000_000L);
+                now = System.nanoTime();
+                for (Bot bot; (bot = this.joining.poll()) != null; ) {
+                    try {
+                        bot.connect(this.selector);
+                        bots.add(bot);
+                    } catch (IOException e) {
+                        bot.leave("connect: " + e.getMessage());
+                    }
+                }
+                double bytes = SLOW_KBIT * 125.0 * (now - last) / 1e9;
+                for (Bot bot : bots) {
+                    bot.allowance = Math.min(bot.allowance + bytes, 4 * bytes + 1);
+                    if (bot.gone || bot.allowance < 1) continue;
+                    try {
+                        bot.in.limit((int) Math.min(bot.in.capacity(), bot.in.position() + bot.allowance));
+                        this.read(bot);
+                    } catch (IOException | RuntimeException | DataFormatException e) {
+                        bot.leave("read: " + e);
+                    }
+                }
+                bots.removeIf(bot -> bot.gone);
+            }
+        }
+
         @Override
         public void run() {
+            if (this == slowReader) this.runSlowly();
             while (true) {
                 try {
                     this.selector.select();
@@ -395,6 +438,7 @@ public final class Swarm {
             }
             this.reads++;
             this.bytes += count;
+            bot.allowance -= count;
             ByteBuffer in = bot.in.flip();
             boolean answered = false;
             while (true) {
@@ -440,9 +484,15 @@ public final class Swarm {
         long reads, bytes, busy;
         final long moves = Swarm.moves, attacks = Swarm.attacks, late = lateTicks, ticks = brainTicks;
         final long cpu = ProcessHandle.current().info().totalCpuDuration().orElseThrow().toNanos();
+        final Totals slow;
 
         Totals() {
-            for (Reader reader : READERS) {
+            this(READERS, new Totals(new Reader[] {slowReader}, null));
+        }
+
+        private Totals(Reader[] readers, Totals slow) {
+            this.slow = slow;
+            for (Reader reader : readers) {
                 if (reader == null) continue;
                 for (int i = 0; i < 256; i++) {
                     this.packets[i] += reader.packets[i];
@@ -492,6 +542,20 @@ public final class Swarm {
                 this.ticks - old.ticks, this.late - old.late, slowestTick / 1e6, (this.busy - old.busy) / 1e9 / seconds, (this.cpu - old.cpu) / 1e9 / seconds));
             slowestTick = 0;
             json.append(",\"ping_p50\":%d,\"ping_p95\":%d".formatted(this.ping(old, 0.5), this.ping(old, 0.95)));
+            if (SLOW > 0) {
+                int left = 0;
+                for (Bot bot : all) if (bot.slow() && bot.playing) left++;
+                json.append(",\"slow\":{\"playing\":%d,\"bytes\":%d,\"ping_p50\":%d,\"ping_p95\":%d,\"kinds\":{".formatted(
+                    left, this.slow.bytes - old.slow.bytes, this.slow.ping(old.slow, 0.5), this.slow.ping(old.slow, 0.95)));
+                String next = "";
+                for (int i = 0; i < 256; i++) {
+                    long count = this.slow.packets[i] - old.slow.packets[i];
+                    if (count == 0) continue;
+                    json.append(next).append("\"%d\":[%d,%d]".formatted(i, count, this.slow.sizes[i] - old.slow.sizes[i]));
+                    next = ",";
+                }
+                json.append("}}");
+            }
             json.append(",\"kinds\":{").append(kinds).append("},\"left\":{");
             String comma = "";
             for (Map.Entry<String, Integer> row : reasons.entrySet()) {

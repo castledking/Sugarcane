@@ -528,6 +528,16 @@ public class GlobalConfiguration extends Part {
                 );
             // Sugarcane end - encode packets for many players once
 
+            // Sugarcane start - lag shield
+            option("lagShield")
+                .docs(
+                    "When a player's connection cannot keep up, chunks wait until there is room for them, and entities",
+                    "that are not next to the player are updated less often. With a very slow connection, sounds and",
+                    "particles from further away are left out. Without this, everything piles up in the server's memory",
+                    "until the player times out. Players with a good connection are not affected"
+                );
+            // Sugarcane end - lag shield
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -557,6 +567,7 @@ public class GlobalConfiguration extends Part {
 
         public boolean filterVelocityPacket = false;
         public boolean encodeSharedPacketsOnce = true; // Sugarcane - encode packets for many players once
+        public boolean lagShield = true; // Sugarcane - lag shield
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;

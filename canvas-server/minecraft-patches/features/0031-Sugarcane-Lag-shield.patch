@@ -1,0 +1,453 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Fri, 25 Dec 2026 21:40:47 -0800
+Subject: [PATCH] Sugarcane - Lag shield
+
+When a player's connection could not keep up, everything the server sent
+waited in its memory in order. The player saw an ever older world and timed
+out in the end.
+
+Now the server measures how long data waits for each player. Chunks are only
+sent as they fit. For players who are behind, moves and equipment of entities
+are skipped and later replaced by the exact position and the latest items,
+the locator bar is updated less often, and arm swings, sounds and particles
+from further away are left out. Everything else is sent as always.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index 813e72bb9d690b4cbf180849635bb84a07983eb8..d82c2647637d198e0461b8ed1832780759655406 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -829,7 +829,7 @@ public final class RegionizedPlayerChunkLoader {
+             }
+ 
+             // try to pull sending chunks
+-            final long maxSends = Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE))); // note: no logic to track concurrent sends
++            final long maxSends = Math.min(this.player.connection.lagShield.chunkRoom(), Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE)))); // note: no logic to track concurrent sends // Sugarcane - lag shield
+             final long maxSendsThisTick = this.chunkSendLimiter.takeAllocation(maxSends);
+             // we do not return sends that we took from the allocation back because we want to limit the max send rate, not target it
+             for (long i = 0; i < maxSendsThisTick; ++i) {
+diff --git a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+index 72e3b447eba39606e20053c29b95757a6e2a985b..59ce361b86e5daa823e1791752c9d0f796cbd324 100644
+--- a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
++++ b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+@@ -66,6 +66,8 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     private static final int SETTLE_TICKS = 10;
+     /** Ticks between two looks at every waypoint for a player who sent a position, moving or not. */
+     private static final int REFRESH_TICKS = 10;
++    /** The same for a player whose connection cannot keep up, times the pace of the lag shield. */
++    private static final int SLOW_REFRESH = 4;
+ 
+     /** What is still to do for one player. Everything but {@link #refresh} belongs to the region of that player. */
+     public static final class PlayerState {
+@@ -73,6 +75,8 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         private boolean unsettled;
+         private int ticksStill;
+         private volatile boolean refresh;
++        /** The player's connection cannot keep up, so the bar is only updated as a whole and rarely. See LagShield. */
++        private boolean slow;
+ 
+         public void moved() {
+             this.moved = true;
+@@ -88,8 +92,21 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         if (localPlayers.isEmpty() || isLocatorBarDisabled()) return;
+ 
+         final List<ServerPlayer> receivers = new ArrayList<>(localPlayers.size());
++        int local = 0;
+         for (final ServerPlayer player : localPlayers) {
+-            if (players.contains(player)) receivers.add(player);
++            if (!players.contains(player)) continue;
++            local++;
++            final PlayerState state = player.sugarcane$locatorBar;
++            final int pace = player.connection.lagShield.pace();
++            if (pace == 1 && !state.slow) {
++                receivers.add(player);
++            } else if ((tick + player.getId()) % (SLOW_REFRESH * pace) == 0) {
++                state.slow = pace > 1;
++                state.refresh = false;
++                updateConnections(player, true, !state.slow);
++            } else {
++                state.slow = true;
++            }
+         }
+ 
+         for (final ServerPlayer player : localPlayers) {
+@@ -99,22 +116,23 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+                 state.moved = false;
+                 state.unsettled = true;
+                 state.ticksStill = 0;
+-                updateLocalWaypoint(player, receivers, false);
++                updateLocalWaypoint(player, receivers, players.size() > local, false);
+             } else if (state.unsettled && ++state.ticksStill >= SETTLE_TICKS) {
+                 state.unsettled = false;
+-                updateLocalWaypoint(player, receivers, true);
++                updateLocalWaypoint(player, receivers, players.size() > local, true);
+             }
+ 
++            if (state.slow) continue;
+             final boolean refresh = state.refresh && (tick + player.getId()) % REFRESH_TICKS == 0;
+             if (refresh) state.refresh = false;
+             if ((moved || refresh) && players.contains(player)) {
+-                updateConnections(player, refresh);
++                updateConnections(player, refresh, false);
+             }
+         }
+     }
+ 
+     // note: "source" and "receivers" are in the current region
+-    private void updateLocalWaypoint(final ServerPlayer source, final List<ServerPlayer> receivers, final boolean settled) {
++    private void updateLocalWaypoint(final ServerPlayer source, final List<ServerPlayer> receivers, final boolean othersElsewhere, final boolean settled) {
+         if (!waypoints.contains(source)) return;
+ 
+         final ChunkMap.@Nullable TrackedEntity tracker = settled ? null : source.moonrise$getTrackedEntity();
+@@ -125,7 +143,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         }
+ 
+         // players in other regions always get the exact position
+-        if (players.size() > receivers.size()) {
++        if (othersElsewhere) {
+             updateWaypoint(source, true);
+         }
+     }
+@@ -137,7 +155,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+     }
+ 
+     // note: this should be called on the "player" param
+-    private void updateConnections(final ServerPlayer player, final boolean all) {
++    private void updateConnections(final ServerPlayer player, final boolean all, final boolean exactly) {
+         final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+         List<Runnable> callbacks = null;
+ 
+@@ -145,7 +163,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+             // the client works out the direction to a block by itself, so only the source moving matters.
+             // whether the player may still see the waypoint is checked with the others, every few ticks
+             if (entry.getValue() instanceof WaypointTransmitter.EntityBlockConnection
+-                && (!all || isCloseEnough((LivingEntity) entry.getKey(), player))) {
++                && (!all || !exactly && isCloseEnough((LivingEntity) entry.getKey(), player))) {
+                 continue;
+             }
+ 
+@@ -223,6 +241,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+             }
+ 
+             trackedPlayer.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer entityPlayer) -> {
++                if (entityPlayer.sugarcane$locatorBar.slow) return; // Sugarcane - lag shield - see tickPlayers
+                 updateWaypoint(waypoint, entityPlayer);
+             });
+         }
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 4fa0ba92649afd60515d1b6d183a41224d69f078..29a7557154d7fd15c0ae283c12c8136f525c274e 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1366,6 +1366,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             } finally {
+                 this.collecting = false;
+                 this.sendCollected();
++                this.sendMissed(); // Sugarcane - lag shield
+             }
+         }
+ 
+@@ -1376,11 +1377,91 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(collected);
+                 collected.clear();
+                 for (final ServerPlayerConnection connection : this.seenBy) {
++                    // Sugarcane start - lag shield
++                    if (this.isSlow(connection)) {
++                        this.skipped(connection, shared.skipped());
++                        shared.unskippable().sendTo(connection);
++                        continue;
++                    }
++                    // Sugarcane end - lag shield
+                     shared.sendTo(connection);
+                 }
+             }
+         }
+         // Sugarcane end - encode packets for many players once
++        // Sugarcane start - lag shield
++        /**
++         * What viewers missed because their connection is behind, see LagShield.skippable. Moves only say how far the
++         * entity went since the last one, so these viewers get no more of them until they were told where the entity is.
++         */
++        private it.unimi.dsi.fastutil.objects.@Nullable Reference2IntOpenHashMap<ServerPlayerConnection> missed;
++        private int turn;
++
++        /** Every how many ticks this viewer may be told what the entity does. */
++        private int paceFor(final ServerPlayerConnection connection) {
++            if (!(connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener)) {
++                return 1;
++            }
++            final int pace = listener.lagShield.pace();
++            return pace > 1 && this.isNear(listener.player) ? pace / io.papermc.paper.sugarcane.LagShield.FIRST_PACE : pace;
++        }
++
++        private boolean isNear(final ServerPlayer viewer) {
++            return io.papermc.paper.sugarcane.LagShield.isNear(viewer.distanceToSqr(this.entity));
++        }
++
++        /** Whether this viewer has to do without some packets for now. */
++        private boolean isSlow(final ServerPlayerConnection connection) {
++            return this.missed != null && this.missed.containsKey(connection)
++                // Minecarts have their own packets for moves, which cannot be skipped
++                || this.paceFor(connection) > 1 && !(this.entity instanceof net.minecraft.world.entity.vehicle.minecart.AbstractMinecart);
++        }
++
++        private void skipped(final ServerPlayerConnection connection, int what) {
++            what &= ~io.papermc.paper.sugarcane.LagShield.MISSED_SWING; // it is too late for that afterwards
++            if (what == 0) {
++                return;
++            }
++            if (this.missed == null) {
++                this.missed = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(4);
++            }
++            this.missed.put(connection, this.missed.getInt(connection) | what);
++        }
++
++        /** Tells viewers what they missed, when it is their turn. Has to run after everything else in the tick. */
++        private void sendMissed() {
++            this.turn++;
++            if (this.missed == null) {
++                return;
++            }
++
++            // Most viewers missed the same
++            final it.unimi.dsi.fastutil.ints.Int2ObjectMap<List<Packet<?>>> updates = new it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap<>(2);
++            final it.unimi.dsi.fastutil.ints.Int2ObjectMap<io.papermc.paper.sugarcane.SharedPackets> shared = new it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap<>(2);
++            for (final var iterator = this.missed.reference2IntEntrySet().fastIterator(); iterator.hasNext();) {
++                final var entry = iterator.next();
++                final ServerPlayerConnection connection = entry.getKey();
++                // When a connection recovers, that must not bring the positions of all entities at once
++                final int pace = this.isNear(connection.getPlayer()) ? this.paceFor(connection)
++                    : Math.max(io.papermc.paper.sugarcane.LagShield.FIRST_PACE, this.paceFor(connection));
++                if ((this.turn + this.entity.getId()) % pace != 0) {
++                    continue;
++                }
++
++                final int what = entry.getIntValue();
++                iterator.remove();
++                final List<Packet<?>> update = updates.computeIfAbsent(what, this.serverEntity::sugarcane$missed);
++                if (update.stream().allMatch(io.papermc.paper.sugarcane.SharedPackets::canShare)) {
++                    shared.computeIfAbsent(what, ignored -> io.papermc.paper.sugarcane.SharedPackets.of(update)).sendTo(connection);
++                } else {
++                    update.forEach(connection::send);
++                }
++            }
++            if (this.missed.isEmpty()) {
++                this.missed = null;
++            }
++        }
++        // Sugarcane end - lag shield
+ 
+         @Override
+         public void sendToTrackingPlayers(final Packet<? super ClientGamePacketListener> packet) {
+@@ -1397,7 +1478,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+             this.sendCollected();
+             // Sugarcane end - encode packets for many players once
++            final int skippable = io.papermc.paper.sugarcane.LagShield.skippable(packet); // Sugarcane - lag shield
+             for (ServerPlayerConnection connection : this.seenBy) {
++                // Sugarcane start - lag shield
++                if (skippable != 0 && this.isSlow(connection)) {
++                    this.skipped(connection, skippable);
++                    continue;
++                }
++                // Sugarcane end - lag shield
+                 connection.send(packet);
+             }
+         }
+@@ -1430,6 +1518,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
+             this.sendCollected(); // Sugarcane - encode packets for many players once
+             if (this.seenBy.remove(player.connection)) {
++                if (this.missed != null) this.missed.removeInt(player.connection); // Sugarcane - lag shield
+                 this.serverEntity.removePairing(player);
+                 if (this.seenBy.isEmpty()) {
+                     ChunkMap.this.level.debugSynchronizers().dropEntity(this.entity);
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index 6a687d82b6497f5dda213b5771eba57cf789e478..6a7a92e01f2dd93ab3fdc5cd866ee97bd0b6e730 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -97,7 +97,7 @@ public class ServerEntity {
+         this.trackDelta = trackDelta;
+         this.interpolationTracker = entity.getInterpolation().interpolationTracker();
+         this.positionCodec.setBase(entity.trackingPosition());
+-        this.lastSentMovement = entity.getDeltaMovement();
++        this.lastSentMovement = this.sugarcane$lastMotion = entity.getDeltaMovement(); // Sugarcane - lag shield
+         this.lastSentYRot = Mth.packDegrees(entity.getYRot());
+         this.lastSentXRot = Mth.packDegrees(entity.getXRot());
+         this.lastSentYHeadRot = Mth.packDegrees(entity.getYHeadRot());
+@@ -192,7 +192,7 @@ public class ServerEntity {
+                     Vec3 movement = this.entity.getDeltaMovement();
+                     double diff = movement.distanceToSqr(this.lastSentMovement);
+                     if (diff > 1.0E-7 || diff > 0.0 && movement.lengthSqr() == 0.0) {
+-                        this.lastSentMovement = movement;
++                        this.lastSentMovement = this.sugarcane$lastMotion = movement; // Sugarcane - lag shield
+                         if (this.entity instanceof AbstractHurtingProjectile projectile) {
+                             this.synchronizer
+                                 .sendToTrackingPlayers(
+@@ -297,6 +297,7 @@ public class ServerEntity {
+             }
+             // CraftBukkit end
+             this.entity.syncVelocity = false;
++            this.sugarcane$lastMotion = this.entity.getDeltaMovement(); // Sugarcane - lag shield
+             this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityMotionPacket(this.entity));
+         }
+     }
+@@ -546,6 +547,40 @@ public class ServerEntity {
+         return Mth.unpackDegrees(this.lastSentYHeadRot);
+     }
+ 
++    // Sugarcane start - lag shield
++    /** What viewers were told last. A push is not in {@link #lastSentMovement}. */
++    private Vec3 sugarcane$lastMotion;
++
++    /** Brings a viewer who missed something to the state of all others. See LagShield.skippable for what was missed. */
++    public List<Packet<?>> sugarcane$missed(final int what) {
++        final List<Packet<?>> packets = new ArrayList<>(3);
++        if ((what & io.papermc.paper.sugarcane.LagShield.MISSED_MOVE) != 0 && this.entity.isPassenger()) {
++            // It is where its vehicle is, and everyone gets its position when it leaves
++            packets.add(new ClientboundMoveEntityPacket.Rot(this.entity.getId(), this.lastSentYRot, this.lastSentXRot, this.entity.onGround()));
++            packets.add(new ClientboundRotateHeadPacket(this.entity, this.lastSentYHeadRot));
++        } else if ((what & io.papermc.paper.sugarcane.LagShield.MISSED_MOVE) != 0) {
++            packets.add(new ClientboundEntityPositionSyncPacket(
++                this.entity.getId(), PositionPath.of(this.getPositionBase()), this.getLastSentYRot(), this.getLastSentXRot(), this.getLastSentYHeadRot(), this.entity.onGround()
++            ));
++            if (this.trackDelta) { // the game moves these by itself between two updates
++                packets.add(new ClientboundSetEntityMotionPacket(this.entity.getId(), this.sugarcane$lastMotion));
++            }
++        }
++        if (this.entity instanceof LivingEntity livingEntity) {
++            final List<Pair<EquipmentSlot, ItemStack>> slots = new ArrayList<>();
++            for (final EquipmentSlot slot : EquipmentSlot.VALUES) {
++                if ((what & 1 << slot.ordinal()) != 0) {
++                    slots.add(Pair.of(slot, livingEntity.sugarcane$lastSentEquipment(slot)));
++                }
++            }
++            if (!slots.isEmpty()) {
++                packets.add(new ClientboundSetEquipmentPacket(this.entity.getId(), slots, true));
++            }
++        }
++        return packets;
++    }
++    // Sugarcane end - lag shield
++
+     private void sendDirtyEntityData() {
+         SynchedEntityData entityData = this.entity.getEntityData();
+         List<SynchedEntityData.DataValue<?>> packedValues = entityData.packDirty();
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 050c3611de66ea8c1e40a148f935bb6796c49ca9..a83eee414c571902d78b0af278b52347d21a5e7a 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -2600,6 +2600,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         } else {
+             BlockPos pos = player.blockPosition();
+             if (pos.closerToCenterThan(new Vec3(x, y, z), overrideLimiter ? 512.0 : 32.0)) {
++                if (!overrideLimiter && player.connection.lagShield.skipsEffects() && !io.papermc.paper.sugarcane.LagShield.isNear(player.distanceToSqr(x, y, z))) return false; // Sugarcane - lag shield
+                 player.connection.send(packet);
+                 return true;
+             } else {
+diff --git a/net/minecraft/server/network/PlayerChunkSender.java b/net/minecraft/server/network/PlayerChunkSender.java
+index ecb8dd1eee1d0f8fd205a7e04ae26f3fdae843b8..d00a481022c6d7c2e44ada81f759b58c980d0488 100644
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -81,7 +81,11 @@ public class PlayerChunkSender {
+     public static void sendChunk(final ServerGamePacketListenerImpl connection, final ServerLevel level, final LevelChunk chunk) { // Paper - rewrite chunk system - public
+         // Paper start - Anti-Xray
+         final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
+-        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify));
++        // Sugarcane start - lag shield
++        final ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify);
++        connection.lagShield.chunkSent(packet.chunkData().getReadBuffer().readableBytes());
++        connection.send(packet);
++        // Sugarcane end - lag shield
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent
+         if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 4c939b2aed178426a5ed377553569a4a2003400e..70603cb154ec2f99d20a6c7336db91070f3e5884 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -53,7 +53,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+     private boolean closed = false;
+     private it.unimi.dsi.fastutil.longs.LongList keepAlives = new it.unimi.dsi.fastutil.longs.LongArrayList(); // Purpur - Alternative Keepalive Handling
+     private volatile int latency; // Paper - improve keepalives - make volatile
+-    private final io.papermc.paper.util.KeepAlive keepAlive; // Paper - improve keepalives
++    protected final io.papermc.paper.util.KeepAlive keepAlive; // Paper - improve keepalives // Sugarcane - lag shield - protected
+     public volatile boolean suspendFlushingOnServerThread = false;
+     private final ClientDebugInfo debugInfo;
+     // CraftBukkit start
+diff --git a/net/minecraft/server/network/ServerConnectionListener.java b/net/minecraft/server/network/ServerConnectionListener.java
+index 49fc9d3e0168b483dcd45ba921ce8b1c91195636..b61336449d7aa7052ebb00c8421cd908f062e7cd 100644
+--- a/net/minecraft/server/network/ServerConnectionListener.java
++++ b/net/minecraft/server/network/ServerConnectionListener.java
+@@ -88,6 +88,7 @@ public class ServerConnectionListener {
+                                         channel.config().setOption(ChannelOption.TCP_NODELAY, true);
+                                     } catch (ChannelException var5) {
+                                     }
++                                    io.papermc.paper.sugarcane.LagShield.keepDataVisible(channel); // Sugarcane - lag shield
+ 
+                                     if (!disableFlushConsolidation) channel.pipeline().addFirst(new io.netty.handler.flush.FlushConsolidationHandler()); // Paper - Optimize network
+                                     ChannelPipeline pipeline = channel.pipeline().addLast(HandlerNames.TIMEOUT, new ReadTimeoutHandler(30));
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 8148da5a7cfd4babbfd0ea1645d038ef39c90437..343199c22f82d7328558215a527c0ed08abfc534 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -350,8 +350,11 @@ public class ServerGamePacketListenerImpl
+     public final Long disconnectTicketId = Long.valueOf(DISCONNECT_TICKET_ID_GENERATOR.getAndIncrement());
+ 
+     // Folia end - region threading
++    public final io.papermc.paper.sugarcane.LagShield lagShield; // Sugarcane - lag shield
++
+     public ServerGamePacketListenerImpl(final MinecraftServer server, final Connection connection, final ServerPlayer player, final CommonListenerCookie cookie) {
+         super(server, connection, cookie);
++        this.lagShield = new io.papermc.paper.sugarcane.LagShield(connection, server.getCompressionThreshold() >= 0); // Sugarcane - lag shield
+         this.commandSpamThrottler = new TickThrottler(20, 20 * server.getCommandSpamThresholdSeconds());
+         this.chatSpamThrottler = new TickThrottler(20, 20 * server.getChatSpamThresholdSeconds());
+         this.restartClientLoadTimerAfterRespawn();
+@@ -380,6 +383,10 @@ public class ServerGamePacketListenerImpl
+ 
+     @Override
+     public void tick() {
++        // Sugarcane start - lag shield
++        final io.papermc.paper.util.KeepAlive.PendingKeepAlive oldest = this.keepAlive.pendingKeepAlives.peek();
++        this.lagShield.tick(oldest == null ? 0 : System.nanoTime() - oldest.txTimeNS());
++        // Sugarcane end - lag shield
+         // Folia start - region threading
+         this.keepConnectionAlive();
+         if (this.player.wonGame) {
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index 07329524c9c000688d54fdc6b2d63e4a4163f444..ecfc163749a56d64a4db3c3953986977ff8bc638 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -1129,6 +1129,7 @@ public abstract class PlayerList {
+         final Packet<?> packet
+     ) {
+         final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null; // Sugarcane - encode packets for many players once
++        final boolean shortSound = io.papermc.paper.sugarcane.LagShield.isShortSound(packet); // Sugarcane - lag shield
+         for (ServerPlayer player : this.players) { // Folia - region threading
+             // Canvas - optimize - move down // TODO - change iteration to use level players instead of all server players
+             if (player != except && player.level().dimension() == dimension) {
+@@ -1136,6 +1137,7 @@ public abstract class PlayerList {
+                 double yd = y - player.getY();
+                 double zd = z - player.getZ();
+                 if (xd * xd + yd * yd + zd * zd < range * range) {
++                    if (shortSound && player.connection.lagShield.skipsEffects() && !io.papermc.paper.sugarcane.LagShield.isNear(xd * xd + yd * yd + zd * zd)) continue; // Sugarcane - lag shield
+                     // Canvas start - from above
+                     // CraftBukkit start - Test if player receiving packet can see the source of the packet
+                     if (except != null && !player.getBukkitEntity().canSee(except.getBukkitEntity())) {
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 070d12ef8583129d16125dfc2cb53be074d11a50..b1c883af4569296048fcfd8ad5482e4a9a65f6af 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3739,6 +3739,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         }
+     }
+ 
++    // Sugarcane start - lag shield
++    /** What viewers think this entity has there. Never changes, a new item replaces it. */
++    public ItemStack sugarcane$lastSentEquipment(final EquipmentSlot slot) {
++        return this.lastEquipmentItems.get(slot);
++    }
++    // Sugarcane end - lag shield
++
+     private void handleEquipmentChanges(final Map<EquipmentSlot, ItemStack> changedItems) {
+         List<Pair<EquipmentSlot, ItemStack>> itemsToSend = new ArrayList<>(changedItems.size());
+         changedItems.forEach((slot, newItem) -> {

@@ -88,10 +88,14 @@ final class ServerReport {
         return rows;
     }
 
-    /** Data waiting to leave for one player, measured now. */
-    record Link(String player, int ping, long unsent, boolean full) {
+    /** Data waiting to leave for one player, measured now. With {@code held}, the lag shield sends the player less. */
+    record Link(String player, int ping, long unsent, boolean full, boolean held, long waitMillis) {
         boolean slow() {
-            return this.unsent >= SLOW_BYTES;
+            return this.held || this.unsent >= SLOW_BYTES;
+        }
+
+        String waiting() {
+            return bytes(this.unsent) + (this.held ? " or " + this.waitMillis + " ms" : "");
         }
     }
 
@@ -104,7 +108,8 @@ final class ServerReport {
             ChannelOutboundBuffer waiting = channel == null ? null : channel.unsafe().outboundBuffer();
             // The buffer is gone once a connection closes.
             if (waiting == null) continue;
-            rows.add(new Link(player.getScoreboardName(), player.connection.latency(), waiting.totalPendingWriteBytes(), !channel.isWritable()));
+            rows.add(new Link(player.getScoreboardName(), player.connection.latency(), waiting.totalPendingWriteBytes(), !channel.isWritable(),
+                player.connection.lagShield.pace() > 1, player.connection.lagShield.waitMillis()));
         }
         rows.sort(Comparator.comparingLong(Link::unsent).reversed());
         return rows;
@@ -179,7 +184,7 @@ final class ServerReport {
         }
         if (!share) {
             for (Link link : links()) {
-                if (link.slow()) found.add(new Finding(Level.PROBLEM, link.player() + "'s connection is behind by " + bytes(link.unsent()) + "."));
+                if (link.slow()) found.add(new Finding(Level.PROBLEM, link.player() + "'s connection is behind by " + link.waiting() + "."));
             }
         }
         for (Map.Entry<String, String> plugin : CompatReport.notLoaded().entrySet()) {

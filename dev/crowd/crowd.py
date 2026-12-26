@@ -87,7 +87,7 @@ def inside(plan):
         server.say("gamerule minecraft:spawn_mobs false")
         if not plan["locator_bar"]:
             server.say("gamerule minecraft:locator_bar false")
-        swarm = Child(["taskset", "-c", plan["bot_cpus"], "java", "-Xmx1500M", "-cp", "/bots", "Swarm", str(plan["protocol"]), "25566"], "swarm.log", "SWARM")
+        swarm = Child(["taskset", "-c", plan["bot_cpus"], "java", "-Xmx1500M", *plan["bots"], "-cp", "/bots", "Swarm", str(plan["protocol"]), "25566"], "swarm.log", "SWARM")
 
         def stats():
             swarm.say("stats")
@@ -160,13 +160,23 @@ def summary(step, protocol):
             out.update(ms_mean=round(statistics.fmean(times), 2), ms_p50=round(times[len(times) // 2], 2), ms_p95=round(times[int(len(times) * .95)], 2),
                        ms_max=round(times[-1], 2))
         out.update(hits_per_second=round(sum(r["hits"] for r in rows) / seconds, 1), server_cores=round(sum(r["cores"] * r["seconds"] for r in rows) / seconds, 2),
-                   gc_ms_per_second=round(sum(r["gc_ms"] for r in rows) / seconds, 2), used_mb=max(r["used_mb"] for r in rows))
-    seen = sum(bots["kinds"].get(str(kind), [0])[0] for kind in MOVEMENT[protocol])
-    out.update(updates_seen=round(seen / bots["seconds"] / max(1, bots["playing"]) / max(1, bots["playing"] - 1), 2),
+                   gc_ms_per_second=round(sum(r["gc_ms"] for r in rows) / seconds, 2), used_mb=max(r["used_mb"] for r in rows),
+                   unsent_mb=round(max(r["unsent_kb"] for r in rows) / 1024, 1), most_unsent_mb=round(max(r["most_unsent_kb"] for r in rows) / 1024, 2))
+    slow = bots.get("slow", dict(playing=0, kinds={}))
+    fast = max(1, bots["playing"] - slow["playing"])
+
+    def updates(kinds, viewers):
+        """How often per second a viewer sees another player move."""
+        return round(sum(kinds.get(str(kind), [0])[0] for kind in MOVEMENT[protocol]) / bots["seconds"] / max(1, viewers) / max(1, bots["playing"] - 1), 2)
+
+    if slow["kinds"]:
+        out.update(slow_playing=slow["playing"], slow_updates_seen=updates(slow["kinds"], slow["playing"]), slow_ping_p50=slow["ping_p50"],
+                   slow_ping_p95=slow["ping_p95"], slow_kbit=round(slow["bytes"] * .008 / bots["seconds"] / max(1, slow["playing"])))
+    out.update(updates_seen=updates(bots["kinds"], fast),
                ping_p50=bots["ping_p50"], ping_p95=bots["ping_p95"],
                network_cores=round(statistics.fmean(sum(v for k, v in r["threads"].items() if k.startswith("Netty")) for r in rows), 2) if rows else None)
-    out.update(mbit_per_bot=round(bots["bytes"] * 8e-6 / bots["seconds"] / max(1, bots["playing"]), 3),
-               packets_per_bot=round(bots["packets"] / bots["seconds"] / max(1, bots["playing"])),
+    out.update(mbit_per_bot=round(bots["bytes"] * 8e-6 / bots["seconds"] / fast, 3),
+               packets_per_bot=round(bots["packets"] / bots["seconds"] / fast),
                bot_tps=round(bots["bot_ticks"] / bots["seconds"], 2), bot_cores=bots["cores"], busiest_reader=bots["busiest_reader"],
                other_cores=step["other_cores"], left=bots["left"])
     return out
@@ -206,6 +216,7 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
         shutil.copytree(files, lab, dirs_exist_ok=True)
     plan = dict(protocol=PROTOCOL[version], sizes=args.sizes, rate=args.rate, warm=args.warm, measure=args.measure, heap=args.heap,
                 locator_bar=locator_bar, server_cpus=args.server_cpus, bot_cpus=args.bot_cpus, profile=args.profile,
+                bots=[f"-Dswarm.slow={args.slow[0]}", f"-Dswarm.kbit={args.slow[-1]}"],
                 java=java + ["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s"] * args.profile)
     box = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
@@ -236,6 +247,8 @@ def main():
     parser.add_argument("--rate", type=int, default=16, help="bots joining per second")
     parser.add_argument("--warm", type=int, default=10, help="seconds of fighting before measuring")
     parser.add_argument("--measure", type=int, default=30, help="seconds to measure")
+    parser.add_argument("--slow", type=lambda s: [int(n) for n in s.split(":")], default=[0, 500], metavar="BOTS:KBIT",
+                        help="so many bots receive only this many kbit per second. Their results are listed on their own")
     parser.add_argument("--heap", default="8G")
     parser.add_argument("--server-cpus", default="0-11")
     parser.add_argument("--bot-cpus", default="12-19")

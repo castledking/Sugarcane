@@ -10,6 +10,7 @@ import io.netty.handler.flow.FlowControlHandler;
 import io.netty.handler.flush.FlushConsolidationHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +45,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -72,11 +74,13 @@ public final class SharedPackets {
         ClientboundDamageEventPacket.class, ClientboundEntityEventPacket.class, ClientboundTakeItemEntityPacket.class,
         ClientboundSoundPacket.class, ClientboundSoundEntityPacket.class, ClientboundLevelEventPacket.class,
         ClientboundBlockUpdatePacket.class, ClientboundSectionBlocksUpdatePacket.class, ClientboundBlockEventPacket.class,
-        ClientboundBlockDestructionPacket.class
+        ClientboundBlockDestructionPacket.class, ClientboundSwingAnimationPacket.class
     );
 
     private final Packet<?>[] packets;
     private volatile @Nullable Encoded encoded;
+    private @Nullable SharedPackets unskippable;
+    private int skippable;
     /** What {@link Connection} puts into its queue. It belongs to the thread that sends these packets. */
     public @Nullable Object sendAction;
 
@@ -102,6 +106,28 @@ public final class SharedPackets {
         return new SharedPackets(packet);
     }
 
+    /**
+     * The same without what a player with a slow connection can do without for now. This one if there is nothing like that.
+     * Only for the thread that sends these packets.
+     */
+    public SharedPackets unskippable() {
+        SharedPackets rest = this.unskippable;
+        if (rest == null) {
+            for (final Packet<?> packet : this.packets) {
+                this.skippable |= LagShield.skippable(packet);
+            }
+            this.unskippable = rest = this.skippable == 0 ? this
+                : new SharedPackets(Arrays.stream(this.packets).filter(packet -> LagShield.skippable(packet) == 0).toArray(Packet<?>[]::new));
+        }
+        return rest;
+    }
+
+    /** What is missing in {@link #unskippable}, see {@link LagShield#skippable}. */
+    public int skipped() {
+        this.unskippable();
+        return this.skippable;
+    }
+
     public int size() {
         return this.packets.length;
     }
@@ -113,6 +139,9 @@ public final class SharedPackets {
     }
 
     public void sendTo(final ServerPlayerConnection connection) {
+        if (this.packets.length == 0) {
+            return;
+        }
         if (connection instanceof final ServerGamePacketListenerImpl listener) {
             listener.sendShared(this);
         } else {

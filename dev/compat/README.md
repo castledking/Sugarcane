@@ -1295,6 +1295,42 @@ A server without the rules for text and order fails the last two.
 
 With `--packet-plugins` it runs together with real packet plugins. Nobody then gets a copy, and everything else has to stay the same. This passed with compression on, with ViaVersion 5.13.3-SNAPSHOT alone, and with it, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT together.
 
+## Slow connections on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_shield.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/shield"
+```
+
+When a player's connection cannot keep up, everything used to wait in the server's memory in order. The player saw an ever older world and timed out in the end. The server now measures how long data waits for each player and sends less to those who are behind:
+
+| Waits for | What changes for this player |
+| --- | --- |
+| About 0.1 seconds | Chunks wait until there is room for them |
+| 0.25 seconds | Entities more than 8 blocks away move every 4 ticks. After each further half second this doubles, up to every 32 ticks, and closer entities then slow down as well. Equipment and the locator bar follow the same rhythm, and arm swings are left out |
+| Still 0.25 seconds, half a second later | Sounds and particles from more than 8 blocks away are left out as well |
+| 1 second | No moves until it is less |
+
+What was skipped is replaced by the entity's exact position and its latest equipment. Inventories, chat, blocks, health, effects, names, music and everything a plugin sends to one player are never skipped. When the connection recovers, all of this goes back step by step, about 2 seconds each. The setting is `networking.lag-shield` in `canvas-server.yml`. It is on by default. `/sugarcane network` shows who gets fewer updates.
+
+[This check](check_shield.py) has three players watch 100 villagers, some items and a minecart for 17 seconds while they move, change clothes, swap hands, ride and make noise. For half of that time, two of the players can only receive a part of it. One of these two is behind a proxy that takes everything from the server at once. All three work out where everything is, like a game client does. It expects that:
+
+- Wherever a slow player sees something, it really was there at some time, with those items.
+- In the end all three know exactly the same, and it is what the server knows.
+- Blocks, inventories, names and records arrive complete and in order.
+- Data waits less than 3 seconds for the slow player, although the connection breaks down from one moment to the next. All chunks arrive after a long teleport.
+- The normal player gets everything at once.
+
+After a restart the same happens with the setting off, and then the data has to pile up. Two servers with a mistake put in on purpose fail: one that continues with ordinary moves before the position was sent, and one that forgets about swapped hands. With `--packet-plugins` it runs together with real packet plugins. This passed with ViaVersion 5.13.3-SNAPSHOT, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT together.
+
+What it does not solve:
+
+- **Behind a proxy or a tunnel, and on Windows, it reacts later.** There the server cannot see what is still waiting on the way. It only notices that the player takes more than 1.5 seconds to answer. By then a lot of chunks can already be on their way.
+- A connection that is too slow for blocks, chat and inventories alone still times out.
+- Changing the setting while the server runs only works fully for players who join afterwards.
+- Nobody has looked at this in a real game client yet.
+
+The [crowd fight](../crowd/README.md#slow-connections-2026-12-25) has numbers for 250 and 500 players.
+
 ## The `/sugarcane` command on Canvas 26.4.1
 
 ```sh
