@@ -53,8 +53,8 @@ public final class LocatorProbe extends JavaPlugin {
     }
 
     private void bounce(Player player, Location there, Location back, int times) {
-        if (times == 0) {
-            System.out.println("LOCATOR bounced " + player.getName());
+        if (times == 0) { // One step aside tells the client that it was the last time
+            player.teleportAsync(back.clone().add(0, 0, 1));
             return;
         }
         // Stay one to three ticks, so that updates from players in other regions are still on their way

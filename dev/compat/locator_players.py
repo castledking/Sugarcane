@@ -267,9 +267,9 @@ async def exercise(server, phase):
             laps = [asyncio.create_task(run(runner, runner.at[0])) for runner in runners]
             stale = rounds = 0
             for _ in range(8):
-                count = len(eye.positions)
+                x, y, z = eye.positions[-1]
                 await console("locatorprobe bounce FieldTest NETHER 8 128 8 5", 0)
-                if await until(lambda: len(eye.positions) >= count + 10, 30) is None:
+                if await until(lambda: eye.positions[-1] == (x, y, z + 1), 30) is None:
                     raise RuntimeError("Did not come back")
                 await asyncio.sleep(.6)
                 rounds += 1
