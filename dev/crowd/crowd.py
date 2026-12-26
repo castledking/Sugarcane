@@ -127,13 +127,15 @@ def inside(plan):
             time.sleep(plan["warm"])
             if plan["profile"]:
                 jcmd(server, "JFR.start", f"name=step{number}", "settings=profile", "jdk.CPUTimeSample#enabled=true", "jdk.ExecutionSample#enabled=false")
-            stats()
+            initial = stats()
             start, before = time.monotonic(), others()
             joining = []
             while not server.rows.empty():
                 joining.append(server.rows.get()[1])
             time.sleep(plan["measure"])
             bots, end = stats(), time.monotonic()
+            if scene == "complete":
+                bots["pending_start"] = initial["pending"]
             other_cores = round((others() - before) / (end - start), 2) if server.proc.poll() is None else None
             samples = []
             while not server.rows.empty():
@@ -179,6 +181,8 @@ def summary(step, protocol):
     """The numbers that matter from one step. Times are in milliseconds."""
     rows, bots = step["server"], step["bots"]
     out = dict(scene=step["scene"], size=step["size"], joined=step["joined"], playing=bots["playing"], join_seconds=step["join_seconds"])
+    if step["scene"] == "complete":
+        out.update({k: bots[k] for k in ("ready", "requests", "responses", "nonempty", "pending_start", "pending", "expired", "completion_p50", "completion_p95")})
     if rows:
         seconds = sum(r["seconds"] for r in rows)
         times = sorted(t / 1000 for r in rows for t in r["tick_us"])
@@ -254,6 +258,8 @@ def run(args, name, folder, locator_bar, network_threads, files, java, listeners
     (jar,) = folder.glob("versions/*/*.jar")
     with zipfile.ZipFile(folder / "server.jar") as clip:
         version = clip.read("META-INF/download-context").decode().split()[2].removeprefix("mojang_").removesuffix(".jar")
+    if "complete" in args.scenes and version != "26.4.1":
+        raise SystemExit("The completion scene requires 26.4.1")
     lab = args.out / f"{round_}-{name}"
     (lab / "plugins").mkdir(parents=True)
     for part in ("cache", "libraries", "versions"):
@@ -308,7 +314,7 @@ def main():
                         "listeners=30 adds a plugin with so many listeners for moves, legacy-listeners=30 one that does not know Folia. "
                         "Folia has no locator bar at all")
     parser.add_argument("--sizes", type=lambda s: [int(n) for n in s.split(",")], default=[100, 250])
-    parser.add_argument("--scenes", type=lambda s: s.split(","), help="what the bots do, one after the other with each size: stand, walk, fight (default). "
+    parser.add_argument("--scenes", type=lambda s: s.split(","), help="what the bots do, one after the other with each size: stand, walk, complete (SugarTab on 26.4.1), fight (default). "
                         "With --travel: travel (default), or storm, where they also lose their connection all the time and join again")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--rate", type=int, default=16, help="bots joining per second")
@@ -326,7 +332,7 @@ def main():
     parser.add_argument("--profile", action="store_true", help="make a flight recording of each step, which costs a little speed")
     args = parser.parse_args()
     args.scenes = args.scenes or ["travel" if args.travel else "fight"]
-    if set(args.scenes) - ({"travel", "storm"} if args.travel else {"stand", "walk", "fight"}):
+    if set(args.scenes) - ({"travel", "storm"} if args.travel else {"stand", "walk", "fight", "complete"}):
         parser.error("Unknown scene")
     servers = []
     for text in args.servers:

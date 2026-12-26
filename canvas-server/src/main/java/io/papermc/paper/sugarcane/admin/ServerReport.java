@@ -11,6 +11,7 @@ import io.papermc.paper.sugarcane.compat.CompatReport;
 import io.papermc.paper.sugarcane.LagShield;
 import io.papermc.paper.sugarcane.ParallelChunks;
 import io.papermc.paper.sugarcane.WorkerCompression;
+import io.papermc.paper.sugarcane.sugartab.SugarTab;
 import io.papermc.paper.threadedregions.RegionizedServer;
 import io.papermc.paper.threadedregions.ThreadedRegionizer.ThreadedRegion;
 import io.papermc.paper.threadedregions.TickRegionScheduler;
@@ -128,7 +129,10 @@ final class ServerReport {
             + ". Sounds and particles: " + shield.get("effects left out") + ". Ticks without room for more chunks: " + shield.get("ticks chunks waited"));
         lines.add("Large packets: " + chunks.get("compressed by workers") + " compressed by workers, " + chunks.get("compressed by network threads")
             + " by network threads, " + chunks.get("compressed before") + " times a copy was enough. " + bytes(WorkerCompression.waitingBytes()) + " waiting");
+        long sugarTab = MinecraftServer.getServer().getPlayerList().getPlayers().stream()
+            .filter(player -> player.connection != null && player.connection.sugarcane$sugarTab != null && player.connection.sugarcane$sugarTab.isOn()).count();
         lines.add("Chunks filled with blocks and light: " + filled.get("filled by regions") + " by regions, " + filled.get("filled by workers") + " by workers");
+        lines.add("SugarTab: " + count(sugarTab, "player") + ". Requests: " + String.join(", ", SugarTab.counts().entrySet().stream().map(row -> row.getValue() + " " + row.getKey()).toList()));
         return lines;
     }
 

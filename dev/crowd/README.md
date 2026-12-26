@@ -201,3 +201,21 @@ With every connection hooked, the results are the same (one round).
 | with plugins | **after** | 14.5 | 6.0 | 40 ms | 3.4 |
 
 With plugins the TPS was a little lower in all four rounds. Players also saw more moves, which fits, but that was not tested on its own.
+
+### SugarTab completion load
+
+Use the crowd command above with `--scenes complete --sizes 1,50,100,250 --warm 5 --measure 15 --heap 4G`.
+Enable `networking.sugar-tab-completion` in Canvas. Each loopback client negotiates the extension
+and sends five requests per second. This measures the server path on the current protocol.
+Translation and real client rendering are separate tests in SugarTab's lab.
+
+| Clients ready | Requests in 15 s | Median | p95 | Expired | TPS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 75 | 42 ms | 44 ms | 0 | 20 |
+| 50 | 3750 | 43 ms | 55 ms | 0 | 20 |
+| 100 | 7500 | 42 ms | 44 ms | 0 | 20 |
+| 250 | 18750 | 44 ms | 58 ms | 0 | 20 |
+
+One 26.4.1 run on a shared host. Responses can cross the sample boundaries, so compare
+latency and expired requests independently of the raw response count. Plugin providers
+and network latency can change these measurements.

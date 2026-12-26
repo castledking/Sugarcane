@@ -557,6 +557,15 @@ public class GlobalConfiguration extends Part {
                 );
             // Sugarcane end - fill chunk packets on several threads
 
+            // Sugarcane start - SugarTab
+            option("sugarTabCompletion")
+                .docs(
+                    "Players on versions before 1.13 only get names from Tab. With the SugarTab mod they can get what newer",
+                    "versions have: all commands they may use, with arguments, tooltips and errors. The server only sends",
+                    "this to a player whose mod asks for it. Turning it off counts for players who join afterwards"
+                );
+            // Sugarcane end - SugarTab
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -589,6 +598,7 @@ public class GlobalConfiguration extends Part {
         public boolean lagShield = true; // Sugarcane - lag shield
         public boolean compressOnWorkers = true; // Sugarcane - compress chunks on worker threads
         public boolean fillChunksOnWorkers = true; // Sugarcane - fill chunk packets on several threads
+        public boolean sugarTabCompletion = true; // Sugarcane - SugarTab
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;

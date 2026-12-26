@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 05:06:53 -0800
+Subject: [PATCH] Sugarcane - Negotiate SugarTab command completion
+
+Use the player command revision, Paper completion events and the existing region-owned suggestion budget for clients that send a SugarTab greeting.
+
+diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
+index 44b1a53cf22c7b5bd95de7d25f2630041a119331..6c1a12b489878b4f8e7d6b81fb8b4794373b09bf 100644
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -466,6 +466,7 @@ public class Commands {
+         // Paper start - Send empty commands if tab completion is disabled
+         if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.tabCompletion) {
+             player.connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(new com.mojang.brigadier.tree.RootCommandNode<>(), SuggestionBox.COMMAND_NODE_INSPECTOR));
++            if (connection.sugarcane$sugarTab != null) connection.sugarcane$sugarTab.commandsChanged(revision, new com.mojang.brigadier.tree.RootCommandNode<>()); // Sugarcane - SugarTab
+             return;
+         }
+         // Paper end - Send empty commands if tab completion is disabled
+@@ -507,6 +508,7 @@ public class Commands {
+                     }
+                     connection.send(packet);
+                     // Sugarcane end - A plugin argument the client cannot read must not fail the region and stop the server
++                    if (connection.sugarcane$sugarTab != null) connection.sugarcane$sugarTab.commandsChanged(revision, usableCommandRoot); // Sugarcane - SugarTab
+                 }
+             }, null, 1L);
+             // Canvas end - region threading
+diff --git a/net/minecraft/commands/arguments/BrigadierWrapperArgument.java b/net/minecraft/commands/arguments/BrigadierWrapperArgument.java
+index 3fd2cdae1b290db820226a2ff62e9806aa62354d..282635114f9ec3d7ee9c97e728fbf0b75187a933 100644
+--- a/net/minecraft/commands/arguments/BrigadierWrapperArgument.java
++++ b/net/minecraft/commands/arguments/BrigadierWrapperArgument.java
+@@ -21,7 +21,7 @@ public abstract class BrigadierWrapperArgument<T, A extends ArgumentType<T>> imp
+     @Override
+     public abstract SerializableArgument.Type<? extends BrigadierWrapperArgument<T, A>> type();
+ 
+-    protected A original() {
++    public A original() { // Sugarcane - SugarTab - public
+         return this.original;
+     }
+ 
+diff --git a/net/minecraft/server/network/ServerCommandSuggestionsProvider.java b/net/minecraft/server/network/ServerCommandSuggestionsProvider.java
+index 6a694ef274369e033bcec244d3b60d0b8dbde681..afbd773ed62df8006dd9696f4034101d95eb145b 100644
+--- a/net/minecraft/server/network/ServerCommandSuggestionsProvider.java
++++ b/net/minecraft/server/network/ServerCommandSuggestionsProvider.java
+@@ -58,7 +58,7 @@ public class ServerCommandSuggestionsProvider {
+                     }
+ 
+                     // Paper start - Option to disable sending of namespaced commands
+-                    result.computeSuggestions().thenAccept(suggestions -> {
++                    (request.compute == null ? result.computeSuggestions() : request.compute.apply(result)).thenAccept(suggestions -> { // Sugarcane - SugarTab
+                         if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.sendNamespacedCommands && suggestions.getRange().getStart() <= 1) {
+                             suggestions.getList().removeIf(suggestion -> suggestion.getText().contains(":"));
+                         }
+@@ -83,7 +83,16 @@ public class ServerCommandSuggestionsProvider {
+     }
+ 
+     public CompletableFuture<Suggestions> request(final String command) {
+-        ServerCommandSuggestionsProvider.Request request = new ServerCommandSuggestionsProvider.Request(command);
++        // Sugarcane start - SugarTab
++        return this.request(command, null);
++    }
++
++    /** @param compute selects visible suggestion providers on the player's region after parsing */
++    public CompletableFuture<Suggestions> request(
++        final String command, final java.util.function.@Nullable Function<SuggestionBox.Result, CompletableFuture<Suggestions>> compute
++    ) {
++        ServerCommandSuggestionsProvider.Request request = new ServerCommandSuggestionsProvider.Request(command, compute);
++        // Sugarcane end - SugarTab
+         ServerCommandSuggestionsProvider.Request oldRequest = this.lastRequest.getAndSet(request);
+         if (oldRequest == null) {
+             this.trySchedule();
+@@ -94,10 +103,14 @@ public class ServerCommandSuggestionsProvider {
+ 
+     private static class Request {
+         private final String command;
++        // Sugarcane start - SugarTab
++        private final java.util.function.@Nullable Function<SuggestionBox.Result, CompletableFuture<Suggestions>> compute;
+         private final CompletableFuture<Suggestions> future = new CompletableFuture<>();
+ 
+-        private Request(final String command) {
++        private Request(final String command, final java.util.function.@Nullable Function<SuggestionBox.Result, CompletableFuture<Suggestions>> compute) {
+             this.command = command;
++            this.compute = compute;
++            // Sugarcane end - SugarTab
+         }
+     }
+ }
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 343199c22f82d7328558215a527c0ed08abfc534..c09e40a6fa4dcadc2770ccdafb36273c1992361f 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -2,6 +2,7 @@ package net.minecraft.server.network;
+ 
+ import com.google.common.primitives.Floats;
+ import com.mojang.authlib.GameProfile;
++import com.mojang.brigadier.suggestion.Suggestions;
+ import com.mojang.logging.LogUtils;
+ import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+ import it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry;
+@@ -275,6 +276,7 @@ public class ServerGamePacketListenerImpl
+     private static final Component INVALID_COMMAND_SIGNATURE = Component.translatable("chat.disabled.invalid_command_signature").withStyle(ChatFormatting.RED);
+     public ServerPlayer player;
+     public final java.util.concurrent.atomic.AtomicLong sugarcaneCommandRevision = new java.util.concurrent.atomic.AtomicLong();
++    public volatile io.papermc.paper.sugarcane.sugartab.@Nullable SugarTab sugarcane$sugarTab; // Sugarcane - SugarTab - null for everybody without the mod
+     public final PlayerChunkSender chunkSender;
+     private int tickCount;
+     private int ackBlockChangesUpTo = -1;
+@@ -404,6 +406,7 @@ public class ServerGamePacketListenerImpl
+             this.commandSpamThrottler.tick();
+             this.dropSpamThrottler.tick();
+             this.commandSuggestionsProvider.tick();
++            if (this.sugarcane$sugarTab != null) this.sugarcane$sugarTab.tick(); // Sugarcane - SugarTab
+             this.tabSpamThrottler.tick(); // Paper - configurable tab spam limits
+             this.recipeSpamPackets.tick(); // Paper - auto recipe limit
+             if (this.player.getLastActionTime() > 0L
+@@ -976,6 +979,44 @@ public class ServerGamePacketListenerImpl
+         // Paper start - AsyncTabCompleteEvent
+         TAB_COMPLETE_EXECUTOR.execute(() -> callAndHandleAsyncTabCompleteEvent(packet));
+     }
++
++    // Sugarcane start - SugarTab
++    /** Use Paper's async event executor and the same per-player scheduling budget as native completion. */
++    public void sugarcane$complete(
++        final String command,
++        final java.util.function.BiFunction<net.minecraft.commands.SuggestionBox.Result, @Nullable Suggestions, java.util.concurrent.CompletableFuture<Suggestions>> compute,
++        final java.util.function.Consumer<Suggestions> answer
++    ) {
++        final var sender = this.getCraftPlayer();
++        TAB_COMPLETE_EXECUTOR.execute(() -> {
++            if (!this.isAcceptingMessages()) return;
++            final var event = new com.destroystokyo.paper.event.server.AsyncTabCompleteEvent(sender, command, true, null);
++            if (!event.callEvent() || (event.isHandled() && event.completions().isEmpty())) {
++                answer.accept(Suggestions.empty().join());
++                return;
++            }
++            // Even a plugin-supplied list must be checked against the current parse and the player's command tree.
++            final Suggestions override;
++            if (event.isHandled()) {
++                final var builder = new com.mojang.brigadier.suggestion.SuggestionsBuilder(command, command.lastIndexOf(' ') + 1);
++                for (final var completion : event.completions()) {
++                    final Integer number = com.google.common.primitives.Ints.tryParse(completion.suggestion());
++                    if (number != null) builder.suggest(number, PaperAdventure.asVanilla(completion.tooltip()));
++                    else builder.suggest(completion.suggestion(), PaperAdventure.asVanilla(completion.tooltip()));
++                }
++                override = builder.build();
++            } else {
++                override = null;
++            }
++            this.commandSuggestionsProvider.request(command, result -> compute.apply(result, override)).thenAccept(suggestions -> {
++                if (!this.isAcceptingMessages()) return;
++                final var send = new com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent(sender, suggestions, command);
++                answer.accept(send.callEvent() ? ServerCommandSuggestionsProvider.limitSuggestionCount(send.getSuggestions()) : Suggestions.empty().join());
++            });
++        });
++    }
++    // Sugarcane end - SugarTab
++
+     public void callAndHandleAsyncTabCompleteEvent(final ServerboundCommandSuggestionPacket packet) {
+         final com.destroystokyo.paper.event.server.AsyncTabCompleteEvent event = new com.destroystokyo.paper.event.server.AsyncTabCompleteEvent(
+             this.getCraftPlayer(), packet.command(), true, null
+@@ -4012,6 +4053,7 @@ public class ServerGamePacketListenerImpl
+     @Override
+     public void handleCustomPayload(final ServerboundCustomPayloadPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
++        if (io.papermc.paper.sugarcane.sugartab.SugarTab.receive(this, packet.payload())) return; // Sugarcane - SugarTab
+         super.handleCustomPayload(packet);
+     }
+ 

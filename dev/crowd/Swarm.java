@@ -43,6 +43,8 @@ public final class Swarm {
     private static final int TURN = 600, AHEAD = 7;
     private static final double FLIGHT = 1.5;
     private static volatile boolean fighting, travelling, walking, storming;
+    private static volatile boolean completing;
+    private static volatile long requests, expired;
     private static volatile long rejoins;
     private static volatile long chunksInTime, chunksLate;
     private static final Reader[] READERS = new Reader[IO_THREADS];
@@ -77,7 +79,8 @@ public final class Swarm {
                 case "travel" -> travelling = true;
                 case "walk" -> walking = true;
                 case "storm" -> travelling = storming = true;
-                case "hold" -> fighting = travelling = walking = storming = false;
+                case "complete" -> completing = true;
+                case "hold" -> completing = fighting = travelling = walking = storming = false;
                 case "leave" -> bots().forEach(bot -> bot.leave("told to"));
                 case "stats" -> {
                     long now = System.nanoTime();
@@ -193,6 +196,54 @@ public final class Swarm {
         private int swing, side, wait = 20;
         private boolean moved;
 
+        private volatile boolean greeted, tree;
+        private volatile long askedAt;
+        private volatile int request;
+
+        // Protocol 779, serverbound custom payload 22 and clientbound 25.
+        private void complete() {
+            ByteBuffer payload = ByteBuffer.allocate(64);
+            putString(payload, "sugartab:v1");
+            if (!this.greeted) {
+                payload.put(new byte[] {1, 1, 1});
+                putString(payload, "crowd");
+                payload.putLong(0);
+                this.greeted = true;
+            } else if (this.tree) {
+                if (this.askedAt != 0 && System.nanoTime() - this.askedAt < 2_000_000_000L) return;
+                if (this.askedAt != 0) expired++;
+                payload.put((byte) 2);
+                putVar(payload, ++this.request);
+                putString(payload, switch ((this.request + this.index) % 4) {
+                    case 0 -> "/he";
+                    case 1 -> "/msg Bot0";
+                    case 2 -> "/li";
+                    default -> "/tell Bot0";
+                });
+                this.askedAt = System.nanoTime();
+                requests++;
+            } else return;
+            this.send(22, Arrays.copyOf(payload.array(), payload.position()));
+        }
+
+        private void completion(ByteBuffer body, Reader reader) {
+            if (!this.greeted || body.remaining() < 13 || getVar(body) != 11) return;
+            byte[] channel = new byte[11];
+            body.get(channel);
+            if (!"sugartab:v1".equals(new String(channel, StandardCharsets.UTF_8))) return;
+            int type = getVar(body);
+            if (type == 2) {
+                body.getLong();
+                this.tree = getVar(body) + 1 == getVar(body);
+            } else if (type == 3 && getVar(body) == this.request && this.askedAt != 0) {
+                getVar(body);
+                getVar(body);
+                if (getVar(body) > 0) reader.nonempty++;
+                reader.completions[(int) Math.min(9999, (System.nanoTime() - this.askedAt) / 1_000_000)]++;
+                this.askedAt = 0;
+            }
+        }
+
         Bot(int index) {
             this.index = index;
             this.name = "Bot%04d".formatted(index);
@@ -276,6 +327,7 @@ public final class Swarm {
                 this.moved = false;
                 moves++;
             }
+            if (completing && (tick + this.index) % 4 == 0) this.complete();
             this.send(new byte[] {13});
             if ((tick + this.index) % 20 == 13 && this.used == 0) {
                 ByteBuffer body = ByteBuffer.allocate(16);
@@ -389,6 +441,7 @@ public final class Swarm {
                         this.used = 0;
                     }
                     case 11 -> this.send(11, ByteBuffer.allocate(4).putFloat(25).array());
+                    case 24 -> this.completion(body, reader);
                     case 32 -> this.leave("play: " + text(body));
                     case 38 -> this.chunks.remove(body.getLong());
                     case 45 -> this.send(28, bytes(body));
@@ -426,6 +479,8 @@ public final class Swarm {
         private final ConcurrentLinkedQueue<Bot> joining = new ConcurrentLinkedQueue<>();
         private final Inflater inflater = new Inflater();
         /** Round trips through the server's network threads, counted per millisecond. */
+        final long[] completions = new long[10_000];
+        long nonempty;
         final long[] pings = new long[10_000];
         /** Round trips through the region. */
         final long[] answers = new long[10_000];
@@ -533,7 +588,7 @@ public final class Swarm {
                 ByteBuffer body = in;
                 if (bot.compressed && getVar(in) != 0) {
                     // The first bytes are enough: only the login packet and chunks can be both large and interesting.
-                    byte[] head = new byte[16];
+                    byte[] head = new byte[bot.greeted ? 48 : 16];
                     this.inflater.reset();
                     this.inflater.setInput(in.array(), in.position(), end - in.position());
                     body = ByteBuffer.wrap(head, 0, this.inflater.inflate(head));
@@ -557,6 +612,9 @@ public final class Swarm {
 
     private static final class Totals {
         final long[] packets = new long[256], sizes = new long[256], pings = new long[10_000], answers = new long[10_000];
+        final long[] completions = new long[10_000];
+        final long requested = requests, timedOut = expired;
+        long nonempty;
         long reads, bytes, busy;
         final long inTime = chunksInTime, late = chunksLate;
         final long moves = Swarm.moves, attacks = Swarm.attacks, lateTicks = Swarm.lateTicks, ticks = brainTicks;
@@ -577,6 +635,8 @@ public final class Swarm {
                 }
                 for (int i = 0; i < this.pings.length; i++) this.pings[i] += reader.pings[i];
                 for (int i = 0; i < this.answers.length; i++) this.answers[i] += reader.answers[i];
+                for (int i = 0; i < this.completions.length; i++) this.completions[i] += reader.completions[i];
+                this.nonempty += reader.nonempty;
                 this.reads += reader.reads;
                 this.bytes += reader.bytes;
                 this.busy = Math.max(this.busy, reader.busy);
@@ -626,6 +686,13 @@ public final class Swarm {
             json.append(",\"chunks_in_time\":%d,\"chunks_late\":%d".formatted(this.inTime - old.inTime, this.late - old.late));
             json.append(",\"ping_p50\":%d,\"ping_p95\":%d".formatted(this.ping(old, 0.5), this.ping(old, 0.95)));
             json.append(",\"answer_p50\":%d,\"answer_p95\":%d".formatted(percentile(this.answers, old.answers, 0.5), percentile(this.answers, old.answers, 0.95)));
+            if (completing) {
+                json.append(",\"pending\":%d,\"expired\":%d".formatted(all.stream().filter(bot -> bot.askedAt != 0).count(), this.timedOut - old.timedOut));
+                json.append(",\"ready\":%d,\"requests\":%d,\"responses\":%d,\"nonempty\":%d,\"completion_p50\":%d,\"completion_p95\":%d".formatted(
+                    all.stream().filter(bot -> bot.playing && bot.tree).count(), this.requested - old.requested,
+                    Arrays.stream(this.completions).sum() - Arrays.stream(old.completions).sum(), this.nonempty - old.nonempty,
+                    percentile(this.completions, old.completions, .5), percentile(this.completions, old.completions, .95)));
+            }
             if (SLOW > 0) {
                 int left = 0;
                 for (Bot bot : all) if (bot.slow() && bot.playing) left++;
