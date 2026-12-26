@@ -1,0 +1,279 @@
+package io.papermc.paper.sugarcane;
+
+import com.google.common.annotations.VisibleForTesting;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.velocitypowered.natives.compression.VelocityCompressor;
+import com.velocitypowered.natives.util.MoreByteBufUtils;
+import com.velocitypowered.natives.util.Natives;
+import io.canvasmc.canvas.GlobalConfiguration;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
+import io.netty.handler.codec.EncoderException;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.CRC32C;
+import net.minecraft.network.CompressionEncoder;
+import net.minecraft.network.Varint21LengthFieldPrepender;
+import net.minecraft.network.VarInt;
+import net.minecraft.util.Util;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Compresses large packets of one player on worker threads. Nearly all of them are chunks.
+ *
+ * <p>There are only a few network threads, and each one serves many players. Compressing a chunk takes about as long as
+ * everything else a player needs in a tick, so while some players travel or join, everybody's moves and hits had to wait.
+ *
+ * <p>Whatever is sent after such a packet stays here until it is ready, so that everything arrives in the same order. This
+ * is behind everything that plugins put into a connection, so they do not notice any of it. Except for {@link Job#run},
+ * everything belongs to the network thread of the player.
+ *
+ * <p>Many players get the same chunks when they join, or travel to a place such as the spawn. These are only compressed
+ * once, see {@link #compress(ByteBuf, Tools, ChannelHandlerContext)}.
+ */
+public final class WorkerCompression {
+    /** Smaller packets are done sooner than another thread wakes up. */
+    private static final int LARGE = 8 << 10;
+    /** What {@link CompressionEncoder} refuses. */
+    private static final int TOO_LARGE = 8 << 20;
+    /** When no worker has started after this long, the network thread does it. */
+    private static final long PATIENCE = 10_000_000L;
+    /** Each can only do one thing at a time, and they own memory outside of Java's. There are never more than threads. */
+    private static final Queue<Tools> TOOLS = new ConcurrentLinkedQueue<>();
+    /** Checksums of the last packets, each at its own place, to notice when one is sent again. Two threads may overwrite each other. */
+    private static final int[] SEEN = new int[1 << 14];
+    /** What was sent at least twice, already compressed. */
+    private static final Cache<Digest, byte[]> REPEATED = CacheBuilder.newBuilder().maximumWeight(16 << 20)
+        .weigher((final Digest digest, final byte[] bytes) -> bytes.length + 128).expireAfterAccess(5, TimeUnit.MINUTES).build();
+    @VisibleForTesting
+    static Executor workers = Util.backgroundExecutor();
+
+    private record Tools(VelocityCompressor compressor, CRC32C checksum, MessageDigest digest) {
+        private static Tools create() {
+            try {
+                return new Tools(CompressionEncoder.createCompressor(), new CRC32C(), MessageDigest.getInstance("SHA-256"));
+            } catch (final NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e); // every Java has this one
+            }
+        }
+    }
+
+    /** Stands for the content of a packet. Nobody can make two packets with the same one. */
+    private record Digest(long a, long b, long c, long d) {
+        private static Digest of(final MessageDigest digest, final ByteBuffer packet) {
+            digest.update(packet);
+            final ByteBuffer bytes = ByteBuffer.wrap(digest.digest());
+            return new Digest(bytes.getLong(), bytes.getLong(), bytes.getLong(), bytes.getLong());
+        }
+    }
+
+    private final ChannelHandlerContext ctx;
+    /** What has to wait for its turn. */
+    private final ArrayDeque<Runnable> held = new ArrayDeque<>();
+    private boolean flush;
+
+    /** @param ctx where {@link CompressionEncoder} is */
+    public WorkerCompression(final ChannelHandlerContext ctx) {
+        this.ctx = ctx;
+    }
+
+    public static boolean canCompress(final Object message, final int threshold) {
+        return message instanceof final ByteBuf packet && packet.readableBytes() >= Math.max(LARGE, threshold) && packet.readableBytes() <= TOO_LARGE
+            && GlobalConfiguration.getInstance().networking.compressOnWorkers;
+    }
+
+    /** Whether something is waiting, and everything after it has to wait here as well. */
+    public boolean isWaiting() {
+        return !this.held.isEmpty();
+    }
+
+    /** @param packet belongs to this from now on */
+    public void compress(final ByteBuf packet, final ChannelPromise promise) {
+        final Job job = new Job(packet, promise);
+        this.held.add(job);
+        try {
+            workers.execute(job);
+        } catch (final RejectedExecutionException e) {
+            job.run(); // the server is stopping
+        }
+    }
+
+    /** Runs something when everything up to now was written. Only while {@link #isWaiting}. */
+    public void whenWritten(final Runnable action) {
+        this.held.add(action);
+    }
+
+    /** @param compressed has {@link Varint21LengthFieldPrepender#makeRoom room} for the length */
+    public void write(final ByteBuf compressed, final ChannelPromise promise) {
+        final Varint21LengthFieldPrepender prepender = this.ctx.pipeline().get(Varint21LengthFieldPrepender.class);
+        if (prepender != null) {
+            prepender.hasRoom(compressed);
+        }
+        this.ctx.write(compressed, promise);
+    }
+
+    /** Has to be called for every flush. What is still waiting is flushed as soon as it can be. */
+    public void flush() {
+        if (this.isWaiting()) {
+            this.flush = true;
+            this.release(false);
+        }
+    }
+
+    /** Writes everything that is ready. */
+    private void release(final boolean all) {
+        boolean wrote = false;
+        for (Runnable next; (next = this.held.peek()) != null; ) {
+            if (next instanceof final Job job && !job.isDone(all)) {
+                break;
+            }
+            this.held.poll();
+            if (next instanceof final Job job) {
+                job.write();
+            } else {
+                next.run();
+            }
+            wrote = true;
+        }
+        if (wrote && this.flush) {
+            this.flush = this.isWaiting();
+            this.ctx.flush();
+        }
+    }
+
+    /** Writes everything now. For when the player's packets are no longer compressed, or when the connection is gone. */
+    public void finish() {
+        this.release(true);
+    }
+
+    private final class Job implements Runnable {
+        private final ByteBuf packet;
+        private final ChannelPromise promise;
+        private final long since = System.nanoTime();
+        private final AtomicBoolean started = new AtomicBoolean();
+        private @Nullable ByteBuf compressed;
+        private @Nullable Throwable failure;
+        private volatile boolean done;
+
+        private Job(final ByteBuf packet, final ChannelPromise promise) {
+            this.packet = packet;
+            this.promise = promise;
+        }
+
+        @Override
+        public void run() {
+            if (!this.started.compareAndSet(false, true)) {
+                return;
+            }
+            this.work();
+            try {
+                WorkerCompression.this.ctx.executor().execute(() -> WorkerCompression.this.release(false));
+            } catch (final RejectedExecutionException e) {
+                // The server has stopped
+            }
+        }
+
+        private void work() {
+            Tools tools = null;
+            try {
+                if (!WorkerCompression.this.ctx.channel().isActive()) {
+                    this.compressed = Unpooled.EMPTY_BUFFER; // the player left. Writing it reports that
+                    return;
+                }
+                tools = TOOLS.poll();
+                if (tools == null) {
+                    tools = Tools.create();
+                }
+                this.compressed = compress(this.packet, tools, WorkerCompression.this.ctx);
+            } catch (final Throwable t) {
+                this.failure = t;
+            } finally {
+                this.packet.release();
+                if (tools != null) {
+                    TOOLS.add(tools);
+                }
+                this.done = true;
+            }
+        }
+
+        /** @param wait for a worker that is still busy with it */
+        private boolean isDone(final boolean wait) {
+            if (!this.done && (wait || System.nanoTime() - this.since > PATIENCE) && this.started.compareAndSet(false, true)) {
+                this.work();
+            }
+            while (wait && !this.done) {
+                Thread.onSpinWait();
+            }
+            return this.done;
+        }
+
+        private void write() {
+            if (this.compressed != null) {
+                WorkerCompression.this.write(this.compressed, this.promise);
+            } else {
+                this.promise.tryFailure(new EncoderException(this.failure));
+            }
+        }
+    }
+
+    /**
+     * The same bytes as {@link CompressionEncoder#compress}, with room for the length in front of them.
+     *
+     * <p>Most chunks are only sent once, when somebody explores. So the first time only costs a quick checksum, the second
+     * time keeps the result, and from then on it is copied. Finding it takes about a fifth of the time to compress it.
+     */
+    private static ByteBuf compress(final ByteBuf packet, final Tools tools, final ChannelHandlerContext ctx) throws Exception {
+        final ByteBuffer content = packet.nioBuffer();
+        tools.checksum.reset();
+        tools.checksum.update(content.duplicate());
+        final int checksum = (int) tools.checksum.getValue(), place = checksum & SEEN.length - 1;
+        if (SEEN[place] != checksum) {
+            SEEN[place] = checksum;
+            return compress(packet, tools.compressor, ctx);
+        }
+
+        final Digest digest = Digest.of(tools.digest, content);
+        final byte[] known = REPEATED.getIfPresent(digest);
+        if (known != null) {
+            final ByteBuf out = ctx.alloc().ioBuffer(known.length + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES);
+            Varint21LengthFieldPrepender.makeRoom(out);
+            return out.writeBytes(known);
+        }
+        final ByteBuf out = compress(packet, tools.compressor, ctx);
+        final byte[] bytes = new byte[out.readableBytes()];
+        out.getBytes(out.readerIndex(), bytes);
+        REPEATED.put(digest, bytes);
+        return out;
+    }
+
+    private static ByteBuf compress(final ByteBuf packet, final VelocityCompressor compressor, final ChannelHandlerContext ctx) throws Exception {
+        final int length = packet.readableBytes();
+        final ByteBuf out = MoreByteBufUtils.preferredBuffer(ctx.alloc(), compressor, length + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES);
+        ByteBuf in = null;
+        try {
+            Varint21LengthFieldPrepender.makeRoom(out);
+            VarInt.write(out, length);
+            in = MoreByteBufUtils.ensureCompatible(ctx.alloc(), compressor, packet);
+            compressor.deflate(in, out);
+            return out;
+        } catch (final Throwable t) {
+            out.release();
+            throw t;
+        } finally {
+            if (in != null) {
+                in.release();
+            }
+        }
+    }
+}

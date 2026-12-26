@@ -79,6 +79,8 @@ def cpu_seconds(pid=None):
 def inside(plan):
     server = Child(["taskset", "-c", plan["server_cpus"], "java", f"-Xms{plan['heap']}", f"-Xmx{plan['heap']}", *plan["java"],
                     "-Dterminal.ansi=false", "-Dterminal.jline=false", "-Djava.awt.headless=true", "-jar", "server.jar", "nogui"], "server.log", "CROWD")
+    # The kernel only runs these when a CPU has nothing else to do
+    loops = [subprocess.Popen(["chrt", "-i", "0", "taskset", "-c", str(cpu), "sh", "-c", "while :; do :; done"]) for cpu in plan["awake"]]
     swarm = None
     result = dict(started=False, steps=[])
     try:
@@ -87,6 +89,8 @@ def inside(plan):
         server.say("gamerule minecraft:spawn_mobs false")
         if not plan["locator_bar"]:
             server.say("gamerule minecraft:locator_bar false")
+        if plan["travel"]:
+            server.wait_for("Loaded the strip", 300)
         swarm = Child(["taskset", "-c", plan["bot_cpus"], "java", "-Xmx1500M", *plan["bots"], "-cp", "/bots", "Swarm", str(plan["protocol"]), "25566"], "swarm.log", "SWARM")
 
         def stats():
@@ -94,7 +98,7 @@ def inside(plan):
             return swarm.rows.get(timeout=60)[1]
 
         def others():
-            return cpu_seconds() - cpu_seconds(server.proc.pid) - cpu_seconds(swarm.proc.pid)
+            return cpu_seconds() - sum(cpu_seconds(proc.pid) for proc in (server.proc, swarm.proc, *loops))
 
         for size in plan["sizes"]:
             swarm.say("hold")
@@ -109,9 +113,12 @@ def inside(plan):
                     break
             took = time.monotonic() - begun
             time.sleep(3)
-            server.say("crowdequip")
-            time.sleep(1)
-            swarm.say("fight")
+            if plan["travel"]:
+                swarm.say("travel")
+            else:
+                server.say("crowdequip")
+                time.sleep(1)
+                swarm.say("fight")
             time.sleep(plan["warm"])
             stats()
             start, before = time.monotonic(), others()
@@ -133,6 +140,8 @@ def inside(plan):
                 subprocess.run(["jcmd", str(server.proc.pid), "JFR.dump", "name=crowd", "filename=/lab/crowd.jfr"], stdout=subprocess.DEVNULL)
         swarm.say("hold")
     finally:
+        for loop in loops:
+            loop.kill()
         Path("result.json").write_text(json.dumps(result) + "\n")
         for child, word in ((swarm, "quit"), (server, "stop")):
             if child and child.proc.poll() is None:
@@ -145,6 +154,7 @@ def inside(plan):
 
 # Packets that show another player at a new place, by the numbers of 26.3. 26.4 added one packet before them.
 MOVEMENT = {777: (35, 54, 55, 128), 778: (36, 55, 56, 129), 779: (36, 55, 56, 129)}
+CHUNK = {777: "46", 778: "47", 779: "47"}
 
 
 def summary(step, protocol):
@@ -162,6 +172,11 @@ def summary(step, protocol):
         out.update(hits_per_second=round(sum(r["hits"] for r in rows) / seconds, 1), server_cores=round(sum(r["cores"] * r["seconds"] for r in rows) / seconds, 2),
                    gc_ms_per_second=round(sum(r["gc_ms"] for r in rows) / seconds, 2), used_mb=max(r["used_mb"] for r in rows),
                    unsent_mb=round(max(r["unsent_kb"] for r in rows) / 1024, 1), most_unsent_mb=round(max(r["most_unsent_kb"] for r in rows) / 1024, 2))
+    looked = bots["chunks_in_time"] + bots["chunks_late"]
+    if looked:
+        chunks = bots["kinds"].get(CHUNK[protocol], [0, 0])
+        out.update(chunks_per_second=round(chunks[0] / bots["seconds"]), kb_per_chunk=round(chunks[1] / max(1, chunks[0]) / 1000, 1),
+                   chunks_late_percent=round(100 * bots["chunks_late"] / looked, 2))
     slow = bots.get("slow", dict(playing=0, kinds={}))
     fast = max(1, bots["playing"] - slow["playing"])
 
@@ -172,7 +187,8 @@ def summary(step, protocol):
     if slow["kinds"]:
         out.update(slow_playing=slow["playing"], slow_updates_seen=updates(slow["kinds"], slow["playing"]), slow_ping_p50=slow["ping_p50"],
                    slow_ping_p95=slow["ping_p95"], slow_kbit=round(slow["bytes"] * .008 / bots["seconds"] / max(1, slow["playing"])))
-    out.update(updates_seen=updates(bots["kinds"], fast),
+    out.update(yardstick_us=round(statistics.fmean(r["yardstick_us"] for r in rows), 1) if rows else None,
+               updates_seen=updates(bots["kinds"], fast),
                ping_p50=bots["ping_p50"], ping_p95=bots["ping_p95"],
                network_cores=round(statistics.fmean(sum(v for k, v in r["threads"].items() if k.startswith("Netty")) for r in rows), 2) if rows else None)
     out.update(mbit_per_bot=round(bots["bytes"] * 8e-6 / bots["seconds"] / fast, 3),
@@ -183,6 +199,12 @@ def summary(step, protocol):
 
 
 # Outside the sandbox -----------------------------------------------------------------------------------------------------
+
+def cpus(text):
+    """The numbers in a list like 0-3,8, as taskset takes it."""
+    ranges = [list(map(int, part.split("-"))) for part in text.split(",")]
+    return [cpu for part in ranges for cpu in range(part[0], part[-1] + 1)]
+
 
 def build(out, api):
     java = lambda *cmd: subprocess.run(list(map(str, cmd)), check=True, env={k: v for k, v in os.environ.items() if k != "JAVA_TOOL_OPTIONS"})
@@ -206,7 +228,12 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
     shutil.copyfile(folder / "server.jar", lab / "server.jar")
     shutil.copyfile(args.eula, lab / "eula.txt")
     shutil.copyfile(args.out / "CrowdProbe.jar", lab / "plugins/CrowdProbe.jar")
-    (lab / "server.properties").write_text(PROPERTIES)
+    properties = PROPERTIES
+    if args.travel:
+        properties = "".join(line for line in PROPERTIES.splitlines(True) if not line.startswith(("level-type", "generat"))) + "allow-flight=true\n"
+        if args.travel.exists():
+            shutil.copytree(args.travel, lab / "world")
+    (lab / "server.properties").write_text(properties)
     # The bots all share one address, which the server would otherwise slow down.
     (lab / "bukkit.yml").write_text("settings:\n  connection-throttle: -1\n")
     if network_threads:
@@ -216,8 +243,8 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
         shutil.copytree(files, lab, dirs_exist_ok=True)
     plan = dict(protocol=PROTOCOL[version], sizes=args.sizes, rate=args.rate, warm=args.warm, measure=args.measure, heap=args.heap,
                 locator_bar=locator_bar, server_cpus=args.server_cpus, bot_cpus=args.bot_cpus, profile=args.profile,
-                bots=[f"-Dswarm.slow={args.slow[0]}", f"-Dswarm.kbit={args.slow[-1]}"],
-                java=java + ["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s"] * args.profile)
+                awake=cpus(args.server_cpus) if args.awake else [], travel=bool(args.travel), bots=[f"-Dswarm.slow={args.slow[0]}", f"-Dswarm.kbit={args.slow[-1]}"],
+                java=java + ["-Dcrowd.travel=true"] * bool(args.travel) + ["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s,jdk.CPUTimeSample#enabled=true"] * args.profile)
     box = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
            "--setenv", "PATH", "/usr/lib/jvm/java-25-openjdk/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "HOME", "/lab",
@@ -228,6 +255,8 @@ def run(args, name, folder, locator_bar, network_threads, files, java, round_):
     result = json.loads((lab / "result.json").read_text())
     result.update(server=name, minecraft=version, round=round_, plan=plan)
     (args.out / f"{round_}-{name}.json").write_text(json.dumps(result) + "\n")
+    if args.travel and not args.travel.exists():
+        shutil.copytree(lab / "world", args.travel)
     for part in ("cache", "libraries", "versions", "world"):
         shutil.rmtree(lab / part, ignore_errors=True)
 
@@ -249,9 +278,13 @@ def main():
     parser.add_argument("--measure", type=int, default=30, help="seconds to measure")
     parser.add_argument("--slow", type=lambda s: [int(n) for n in s.split(":")], default=[0, 500], metavar="BOTS:KBIT",
                         help="so many bots receive only this many kbit per second. Their results are listed on their own")
+    parser.add_argument("--travel", type=lambda p: Path(p).resolve(), metavar="WORLD",
+                        help="fly across normal terrain instead of fighting. The world is made once and kept in this folder")
     parser.add_argument("--heap", default="8G")
     parser.add_argument("--server-cpus", default="0-11")
     parser.add_argument("--bot-cpus", default="12-19")
+    parser.add_argument("--awake", action="store_true", help="keep the server's CPUs busy whenever they have nothing to do. Without it, "
+                        "a CPU that saves power can make the server with less work look slower")
     parser.add_argument("--profile", action="store_true", help="record a flight recording, which costs a little speed")
     args = parser.parse_args()
     servers = []

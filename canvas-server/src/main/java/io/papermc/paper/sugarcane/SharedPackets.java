@@ -276,7 +276,11 @@ public final class SharedPackets {
             if (buffer != null) {
                 this.buffer = null;
                 // This starts behind the prepender, which leaves only encryption
-                this.prepender.write(buffer, this.prepender.voidPromise());
+                if (this.compression != null) {
+                    this.compression.writeCompressed(this.prepender, buffer);
+                } else {
+                    this.prepender.write(buffer, this.prepender.voidPromise());
+                }
             }
         }
 

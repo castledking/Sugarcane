@@ -11,6 +11,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.epoll.EpollChannelOption;
 import io.netty.channel.epoll.EpollSocketChannel;
 import java.util.Set;
+import net.minecraft.network.CompressionEncoder;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
@@ -286,6 +287,15 @@ public final class LagShield {
 
         @Override
         public void run() {
+            final CompressionEncoder compression = this.channel.pipeline().get(CompressionEncoder.class);
+            if (compression != null) {
+                compression.whenWritten(this::send); // chunks may still be on a worker thread
+            } else {
+                this.send();
+            }
+        }
+
+        private void send() {
             final ChannelOutboundBuffer buffer = this.channel.unsafe().outboundBuffer();
             if (buffer == null) {
                 this.took = 0; // closed

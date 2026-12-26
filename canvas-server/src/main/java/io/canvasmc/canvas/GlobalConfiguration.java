@@ -538,6 +538,16 @@ public class GlobalConfiguration extends Part {
                 );
             // Sugarcane end - lag shield
 
+            // Sugarcane start - compress chunks on worker threads
+            option("compressOnWorkers")
+                .docs(
+                    "Compresses large packets, which are mostly chunks, on the worker threads. There are only a few network",
+                    "threads, and without this everybody's packets wait while they compress chunks for players who travel or",
+                    "join. Also helps players whose packets a plugin looks at. Makes no difference when compression is off,",
+                    "which is usual behind a proxy"
+                );
+            // Sugarcane end - compress chunks on worker threads
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -568,6 +578,7 @@ public class GlobalConfiguration extends Part {
         public boolean filterVelocityPacket = false;
         public boolean encodeSharedPacketsOnce = true; // Sugarcane - encode packets for many players once
         public boolean lagShield = true; // Sugarcane - lag shield
+        public boolean compressOnWorkers = true; // Sugarcane - compress chunks on worker threads
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;

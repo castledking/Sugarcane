@@ -16,6 +16,7 @@ import io.netty.channel.local.LocalChannel;
 import io.netty.channel.local.LocalIoHandler;
 import io.netty.channel.local.LocalServerChannel;
 import io.netty.handler.codec.EncoderException;
+import io.netty.util.concurrent.DefaultThreadFactory;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -24,7 +25,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import net.minecraft.core.BlockPos;
@@ -45,33 +45,21 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.support.environment.Normal;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** Players have to receive exactly the same bytes from shared packets as from single ones. */
 @Normal
 public class SharedPacketsTest {
-    private static MultiThreadIoEventLoopGroup group;
-
-    @BeforeAll
-    public static void start() {
-        group = new MultiThreadIoEventLoopGroup(3, LocalIoHandler.newFactory());
-    }
-
-    @AfterAll
-    public static void stop() {
-        group.shutdownGracefully(0, 1, TimeUnit.SECONDS);
-    }
+    private static final MultiThreadIoEventLoopGroup group = new MultiThreadIoEventLoopGroup(3, new DefaultThreadFactory("players", true), LocalIoHandler.newFactory());
 
     /** A player: the server's connection, and everything that arrived on the other side. */
-    private static final class Player {
-        private final Connection connection = new Connection(PacketFlow.SERVERBOUND);
+    static final class Player implements AutoCloseable {
+        final Connection connection = new Connection(PacketFlow.SERVERBOUND);
         private final ByteArrayOutputStream received = new ByteArrayOutputStream();
         private final Channel client;
 
-        private Player(final int threshold, final Locale locale, final boolean encrypted) throws Exception {
+        Player(final int threshold, final Locale locale, final boolean encrypted) throws Exception {
             final LocalAddress address = new LocalAddress(SharedPacketsTest.class);
             final Channel server = new ServerBootstrap().group(group).channel(LocalServerChannel.class).childHandler(new ChannelInitializer<Channel>() {
                 @Override
@@ -104,7 +92,13 @@ public class SharedPacketsTest {
             }
         }
 
-        private byte[] received() throws Exception {
+        @Override
+        public void close() throws Exception {
+            this.client.close().sync();
+            this.connection.channel.closeFuture().sync();
+        }
+
+        byte[] received() throws Exception {
             this.connection.flushChannel();
             for (int i = 0; i < 3; i++) { // The queue, the channel and the other side are different tasks
                 this.connection.channel.eventLoop().submit(() -> {
@@ -120,7 +114,7 @@ public class SharedPacketsTest {
         }
     }
 
-    private static List<Packet<?>> packets(final int entity) {
+    static List<Packet<?>> packets(final int entity) {
         final List<Packet<?>> packets = new ArrayList<>();
         packets.add(new ClientboundSetEntityMotionPacket(entity, new Vec3(.25, -.5, 1)));
         packets.add(new ClientboundMoveEntityPacket.Rot(entity, (byte) 3, (byte) 4, true));

@@ -13,8 +13,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.LockSupport;
 import java.util.zip.DataFormatException;
@@ -22,7 +24,7 @@ import java.util.zip.Inflater;
 
 /**
  * A crowd of bots for the crowd benchmark, in one process that uses little CPU itself. Two armies join, stand in rows and
- * fight. Reads commands from standard input and answers with one line of JSON per {@code stats}.
+ * fight, or everyone flies across the world. Reads commands from standard input and answers with one line of JSON per {@code stats}.
  *
  * <p>Loopback and offline mode only. Packet numbers come from Mojang's own reports for protocols 777 to 779.
  */
@@ -37,7 +39,11 @@ public final class Swarm {
     /** Every play packet from the server after the first two moved up by one in 26.4. */
     private static int shift;
     private static final List<Bot> BOTS = new ArrayList<>();
-    private static volatile boolean fighting;
+    /** How far from the middle travelling bots turn around, how fast they fly, and how many chunks ahead they look. */
+    private static final int TURN = 600, AHEAD = 7;
+    private static final double FLIGHT = 1.5;
+    private static volatile boolean fighting, travelling;
+    private static volatile long chunksInTime, chunksLate;
     private static final Reader[] READERS = new Reader[IO_THREADS];
     private static Reader slowReader;
     private static volatile long moves, attacks, slowestTick, lateTicks, brainTicks;
@@ -67,7 +73,8 @@ public final class Swarm {
             switch (word[0]) {
                 case "join" -> join(Integer.parseInt(word[1]), Integer.parseInt(word[2]));
                 case "fight" -> fighting = true;
-                case "hold" -> fighting = false;
+                case "travel" -> travelling = true;
+                case "hold" -> fighting = travelling = false;
                 case "stats" -> {
                     long now = System.nanoTime();
                     Totals totals = new Totals();
@@ -118,6 +125,7 @@ public final class Swarm {
                     if (bot.target == null || bot.target.gone || (tick + bot.index) % 10 == 0) bot.target = nearestEnemy(bot, all);
                     bot.fight(tick, random);
                 }
+                if (travelling && bot.wait == 0) bot.travel();
                 bot.tick(tick);
             }
             brainTicks++;
@@ -158,6 +166,8 @@ public final class Swarm {
         /** Bytes that a slow bot may still receive. */
         double allowance;
         Bot target;
+        /** What the bot knows of the world, and what it had to wait for. */
+        private final Set<Long> chunks = ConcurrentHashMap.newKeySet();
         private int swing, side, wait = 20;
         private boolean moved;
 
@@ -202,6 +212,19 @@ public final class Swarm {
                 this.send(new byte[] {46});
                 attacks++;
             }
+        }
+
+        /** Flies back and forth, and checks for each new chunk whether the world ahead is there. */
+        void travel() {
+            int before = (int) Math.floor(this.x / 16);
+            if (Math.abs(this.x) > TURN) this.side = this.x < 0 ? 1 : -1;
+            this.x += this.side * FLIGHT;
+            this.yaw = this.side * -90;
+            this.moved = true;
+            int now = (int) Math.floor(this.x / 16);
+            if (now == before) return;
+            if (this.chunks.contains(key(now + this.side * AHEAD, (int) Math.floor(this.z / 16)))) chunksInTime++;
+            else chunksLate++;
         }
 
         void tick(int tick) {
@@ -318,7 +341,9 @@ public final class Swarm {
                 switch (id - shift) {
                     case 11 -> this.send(11, ByteBuffer.allocate(4).putFloat(25).array());
                     case 32 -> this.leave("play: " + text(body));
+                    case 38 -> this.chunks.remove(body.getLong());
                     case 45 -> this.send(28, bytes(body));
+                    case 46 -> this.chunks.add(key(body.getInt(), body.getInt()));
                     case 50 -> this.entity = body.getInt();
                     case 62 -> this.send(45, bytes(body));
                     case 63 -> reader.pings[(int) Math.min(9999, (System.nanoTime() - body.getLong()) / 1_000_000)]++;
@@ -456,8 +481,8 @@ public final class Swarm {
                 int end = in.position() + length;
                 ByteBuffer body = in;
                 if (bot.compressed && getVar(in) != 0) {
-                    // The first bytes are enough: only the login packet can be both large and interesting.
-                    byte[] head = new byte[8];
+                    // The first bytes are enough: only the login packet and chunks can be both large and interesting.
+                    byte[] head = new byte[16];
                     this.inflater.reset();
                     this.inflater.setInput(in.array(), in.position(), end - in.position());
                     body = ByteBuffer.wrap(head, 0, this.inflater.inflate(head));
@@ -482,7 +507,8 @@ public final class Swarm {
     private static final class Totals {
         final long[] packets = new long[256], sizes = new long[256], pings = new long[10_000];
         long reads, bytes, busy;
-        final long moves = Swarm.moves, attacks = Swarm.attacks, late = lateTicks, ticks = brainTicks;
+        final long inTime = chunksInTime, late = chunksLate;
+        final long moves = Swarm.moves, attacks = Swarm.attacks, lateTicks = Swarm.lateTicks, ticks = brainTicks;
         final long cpu = ProcessHandle.current().info().totalCpuDuration().orElseThrow().toNanos();
         final Totals slow;
 
@@ -539,8 +565,9 @@ public final class Swarm {
             json.append(",\"bytes\":%d,\"packets\":%d,\"reads\":%d,\"moves\":%d,\"attacks\":%d".formatted(
                 this.bytes - old.bytes, packets, this.reads - old.reads, this.moves - old.moves, this.attacks - old.attacks));
             json.append(",\"bot_ticks\":%d,\"late_ticks\":%d,\"slowest_tick_ms\":%.1f,\"busiest_reader\":%.3f,\"cores\":%.2f".formatted(
-                this.ticks - old.ticks, this.late - old.late, slowestTick / 1e6, (this.busy - old.busy) / 1e9 / seconds, (this.cpu - old.cpu) / 1e9 / seconds));
+                this.ticks - old.ticks, this.lateTicks - old.lateTicks, slowestTick / 1e6, (this.busy - old.busy) / 1e9 / seconds, (this.cpu - old.cpu) / 1e9 / seconds));
             slowestTick = 0;
+            json.append(",\"chunks_in_time\":%d,\"chunks_late\":%d".formatted(this.inTime - old.inTime, this.late - old.late));
             json.append(",\"ping_p50\":%d,\"ping_p95\":%d".formatted(this.ping(old, 0.5), this.ping(old, 0.95)));
             if (SLOW > 0) {
                 int left = 0;
@@ -564,6 +591,11 @@ public final class Swarm {
             }
             return json.append("}}").toString();
         }
+    }
+
+    /** The way the game packs the position of a chunk. */
+    private static long key(int x, int z) {
+        return x & 0xFFFFFFFFL | (long) z << 32;
     }
 
     private static byte[] bytes(ByteBuffer body) {

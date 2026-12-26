@@ -8,14 +8,18 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -37,9 +41,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class CrowdProbe extends JavaPlugin implements Listener {
     private static final int ROW = 50;
     private static final double SPACING = 1.5;
+    private static final boolean TRAVEL = Boolean.getBoolean("crowd.travel");
+    /** Half the size of the strip that travelling bots use, and how many chunks around it are loaded. */
+    private static final int LENGTH = 600, WIDTH = 200, AROUND = 11;
     private final AtomicLong hits = new AtomicLong();
     private World world;
     private Method currentTask, report;
+    private long yardstick = 1, yardstickTime;
     private long lastReport, ticks, lastCpu, lastGc, lastHits;
     private Map<String, Long> lastThreads = new HashMap<>();
     private Map<UUID, Location> lastSeen = new HashMap<>();
@@ -57,6 +65,19 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         this.world = Bukkit.getWorlds().getFirst();
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getRegionScheduler().runAtFixedRate(this, this.world, 0, 0, task -> this.tick(), 1, 1);
+        if (TRAVEL) this.load();
+    }
+
+    /** Keeps the whole strip in memory, so that the bots measure how chunks are sent and not how they are made. */
+    private void load() {
+        List<CompletableFuture<?>> chunks = new ArrayList<>();
+        int length = LENGTH / 16 + AROUND, width = WIDTH / 16 + AROUND;
+        for (int x = -length; x <= length; x++) {
+            for (int z = -width; z <= width; z++) {
+                chunks.add(this.world.getChunkAtAsync(x, z, true).thenAccept(chunk -> chunk.addPluginChunkTicket(this)));
+            }
+        }
+        CompletableFuture.allOf(chunks.toArray(new CompletableFuture<?>[0])).thenRun(() -> System.out.println("Loaded the strip, " + chunks.size() + " chunks"));
     }
 
     @EventHandler
@@ -65,9 +86,16 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         int index = Integer.parseInt(player.getName().substring(3)), place = index / 2;
         double x = (6 + place / ROW * SPACING) * ((index & 1) * 2 - 1), z = (place % ROW - ROW / 2) * SPACING;
+        if (TRAVEL) {
+            player.setGameMode(GameMode.CREATIVE);
+            player.setFlying(true);
+            // The same places every time, spread over the strip
+            x = index * 377 % (2 * LENGTH) - LENGTH;
+            z = index * 149 % (2 * WIDTH) - WIDTH;
+        }
         equip(player);
         if (Boolean.getBoolean("crowd.hook")) hook(player);
-        Location spot = new Location(this.world, x + 0.5, -60, z + 0.5, x < 0 ? -90 : 90, 0);
+        Location spot = new Location(this.world, x + 0.5, TRAVEL ? 220 : -60, z + 0.5, x < 0 ? -90 : 90, 0);
         // Canvas does not allow a teleport while the player is still joining.
         player.getScheduler().run(this, task -> player.teleportAsync(spot), null);
     }
@@ -114,7 +142,17 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
 
     private void tick() {
         this.ticks++;
+        // Always the same work without any memory, so its time tells how fast the CPU itself was
+        long before = System.nanoTime();
+        long value = this.yardstick;
+        for (int i = 0; i < 20_000; i++) {
+            value ^= value << 13;
+            value ^= value >>> 7;
+            value ^= value << 17;
+        }
+        this.yardstick = value;
         long now = System.nanoTime();
+        this.yardstickTime += now - before;
         if (now - this.lastReport < 5_000_000_000L) return;
         try {
             this.print(now);
@@ -123,6 +161,7 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         }
         this.lastReport = now;
         this.ticks = 0;
+        this.yardstickTime = 0;
     }
 
     private void print(long now) throws ReflectiveOperationException {
@@ -174,8 +213,8 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         StringBuilder raw = new StringBuilder();
         for (long time : times) raw.append(raw.isEmpty() ? "" : ",").append(time / 1000);
         Runtime memory = Runtime.getRuntime();
-        System.out.println(String.format(Locale.ROOT, "CROWD {\"seconds\":%.3f,\"ticks\":%d,\"online\":%d,\"here\":%d,\"moved\":%d,\"radius\":%.1f,\"hits\":%d,\"cores\":%.2f,"
-            + "\"gc_ms\":%d,\"used_mb\":%d,\"unsent_kb\":%d,\"most_unsent_kb\":%d,\"longest_wait_ms\":%d,\"paces\":{%s},\"threads\":{%s},\"tick_us\":[%s]}", seconds, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
+        System.out.println(String.format(Locale.ROOT, "CROWD {\"seconds\":%.3f,\"yardstick_us\":%.1f,\"ticks\":%d,\"online\":%d,\"here\":%d,\"moved\":%d,\"radius\":%.1f,\"hits\":%d,\"cores\":%.2f,"
+            + "\"gc_ms\":%d,\"used_mb\":%d,\"unsent_kb\":%d,\"most_unsent_kb\":%d,\"longest_wait_ms\":%d,\"paces\":{%s},\"threads\":{%s},\"tick_us\":[%s]}", seconds, this.yardstickTime / 1e3 / this.ticks, this.ticks, Bukkit.getOnlinePlayers().size(), here, moved, radius / Math.max(1, here),
             hits - this.lastHits, (cpu - this.lastCpu) / 1e9 / seconds, gc - this.lastGc, (memory.totalMemory() - memory.freeMemory()) >> 20, unsent >> 10, most >> 10, longest, shielded, groups, raw));
         this.lastCpu = cpu;
         this.lastGc = gc;

@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 00:49:46 -0800
+Subject: [PATCH] Sugarcane - Compress chunks on worker threads
+
+A chunk takes about 0.14 ms to compress. The few network threads serve
+all players, so while some of them travel or join, everybody's moves and
+hits had to wait. Everything that is sent after a chunk waits for it, so
+the order stays the same.
+
+diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
+index 21f3d22ac3f964281cb16d3d961f7684fc401d23..f78203a904449ae8c0e9b4a4152b9e4d2540257b 100644
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -28,6 +28,72 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+         // Paper end - Use Velocity cipher
+     }
+ 
++    // Sugarcane start - compress chunks on worker threads
++    private io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable WorkerCompression later;
++
++    public static com.velocitypowered.natives.compression.VelocityCompressor createCompressor() {
++        return com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++    }
++
++    @Override
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.compressor != null && io.papermc.paper.sugarcane.WorkerCompression.canCompress(msg, this.threshold)) {
++            if (this.later == null) {
++                this.later = new io.papermc.paper.sugarcane.WorkerCompression(ctx);
++            }
++            this.later.compress((ByteBuf) msg, promise);
++        } else if (!this.isWaiting()) {
++            super.write(ctx, msg, promise);
++        } else if (!(msg instanceof ByteBuf uncompressed)) {
++            this.later.whenWritten(() -> ctx.write(msg, promise));
++        } else {
++            // Not later, because the compressor may be gone by then
++            final ByteBuf out = this.allocateBuffer(ctx, uncompressed, true);
++            try {
++                Varint21LengthFieldPrepender.makeRoom(out);
++                this.compress(ctx, uncompressed, out);
++            } catch (final Throwable t) {
++                out.release();
++                throw new io.netty.handler.codec.EncoderException(t);
++            } finally {
++                uncompressed.release();
++            }
++            this.later.whenWritten(() -> this.later.write(out, promise));
++        }
++    }
++
++    @Override
++    public void flush(final ChannelHandlerContext ctx) throws Exception {
++        if (this.later != null) {
++            this.later.flush();
++        }
++        super.flush(ctx);
++    }
++
++    /** Whether everything else has to wait for a large packet, see {@link #later}. */
++    private boolean isWaiting() {
++        return this.later != null && this.later.isWaiting();
++    }
++
++    /** Writes a message that is already compressed and has its length, after everything that was sent before it. */
++    public void writeCompressed(final ChannelHandlerContext prepender, final ByteBuf message) {
++        if (this.isWaiting()) {
++            this.later.whenWritten(() -> prepender.write(message, prepender.voidPromise()));
++        } else {
++            prepender.write(message, prepender.voidPromise());
++        }
++    }
++
++    /** Runs something when everything that was sent before is written. */
++    public void whenWritten(final Runnable action) {
++        if (this.isWaiting()) {
++            this.later.whenWritten(action);
++        } else {
++            action.run();
++        }
++    }
++    // Sugarcane end - compress chunks on worker threads
++
+     // Sugarcane start - one buffer less for each packet - leave room for the length, which the next handler adds
+     @Override
+     protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception {
+@@ -106,6 +172,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     @Override
+     public void handlerRemoved(final ChannelHandlerContext ctx) {
++        if (this.later != null) this.later.finish(); // Sugarcane - compress chunks on worker threads
+         if (this.compressor != null) {
+             this.compressor.close();
+         }
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 6e1817d9f813c575f937a1570fafd629385b7152..215ed5e0f2893b3fe6ab6354375586f70101f75f 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -1033,7 +1033,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     public void setupCompression(final int threshold, final boolean validateDecompressed) {
+         if (threshold >= 0) {
+             // Paper start - Use Velocity compression
+-            final com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++            final com.velocitypowered.natives.compression.VelocityCompressor compressor = CompressionEncoder.createCompressor(); // Sugarcane - compress chunks on worker threads
+             this.setupInboundCompression(compressor, threshold, validateDecompressed);
+             this.setupOutboundCompression(compressor, threshold);
+             // Paper end - Use Velocity compression
+diff --git a/net/minecraft/network/Varint21LengthFieldPrepender.java b/net/minecraft/network/Varint21LengthFieldPrepender.java
+index f2632e5e6702fa602a26cc7773fb40197cc747e6..50d62a8f90ee2e1ca304b5d22d61ace86f6be070 100644
+--- a/net/minecraft/network/Varint21LengthFieldPrepender.java
++++ b/net/minecraft/network/Varint21LengthFieldPrepender.java
+@@ -15,8 +15,17 @@ public class Varint21LengthFieldPrepender extends MessageToByteEncoder<ByteBuf>
+     private @org.jspecify.annotations.Nullable ByteBuf withRoom;
+ 
+     void leaveRoom(final ByteBuf out) {
++        makeRoom(out);
++        this.hasRoom(out);
++    }
++
++    public static void makeRoom(final ByteBuf out) {
+         out.setIndex(MAX_VARINT21_BYTES, MAX_VARINT21_BYTES);
+         out.markReaderIndex();
++    }
++
++    /** Has to be called right before the buffer is written. */
++    public void hasRoom(final ByteBuf out) {
+         this.withRoom = out;
+     }
+ 
