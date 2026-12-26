@@ -165,6 +165,53 @@ public class SharedPacketsTest {
         }
     }
 
+    /** The entity tracker keeps packets back until it is done, unless the same thread sends something else first. */
+    @Test
+    public void heldPacketsStayInOrder() throws Exception {
+        final Player single = new Player(256, Locale.ENGLISH, false), holding = new Player(256, Locale.ENGLISH, false), elsewhere = new Player(256, Locale.ENGLISH, false);
+        for (int tick = 0; tick < 30; tick++) {
+            boolean first = true;
+            for (int entity = 0; entity < 40; entity++) {
+                final List<Packet<?>> packets = packets(entity);
+                final SharedPackets once = SharedPackets.of(packets);
+                sendSingle(single, packets);
+                Assertions.assertEquals(first, holding.connection.hold(once));
+                first = false;
+                // Other threads do not have to wait, and do not touch what this one keeps back
+                if (entity == 20) {
+                    final Thread thread = new Thread(() -> elsewhere.connection.send(packets.getFirst(), null, true));
+                    thread.start();
+                    thread.join();
+                }
+                if (entity % 11 == 3) {
+                    final Packet<?> other = new ClientboundLevelEventPacket(1000 + entity, BlockPos.ZERO, tick, true);
+                    sendToAll(other, single);
+                    switch (entity % 3) {
+                        case 0 -> holding.connection.send(other, null, false, true);
+                        case 1 -> holding.connection.send(other);
+                        default -> holding.connection.sendShared(SharedPackets.of(other), false, true);
+                    }
+                    first = true;
+                }
+            }
+            if (tick % 2 == 0) {
+                holding.connection.releaseHeld();
+                holding.connection.releaseHeld(); // there is nothing left
+            } // otherwise received() flushes
+            final byte[] expected = single.received();
+            Assertions.assertTrue(expected.length > 2000);
+            Assertions.assertArrayEquals(expected, holding.received(), "tick " + tick);
+        }
+        Assertions.assertTrue(elsewhere.received().length > 0);
+
+        // Nothing is kept for a player who left
+        holding.close();
+        Assertions.assertTrue(holding.connection.hold(SharedPackets.of(packets(1))));
+        holding.connection.releaseHeld();
+        Assertions.assertTrue(holding.connection.hold(SharedPackets.of(packets(1))));
+        holding.connection.releaseHeld();
+    }
+
     /** Plugins can translate text for each player, so it is never shared. The packets around it are. */
     @Test
     public void textIsNotShared() throws Exception {

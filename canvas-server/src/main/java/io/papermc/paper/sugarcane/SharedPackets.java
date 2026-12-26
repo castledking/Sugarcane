@@ -47,6 +47,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.network.ServerPlayerConnection;
@@ -74,7 +75,7 @@ public final class SharedPackets {
         ClientboundDamageEventPacket.class, ClientboundEntityEventPacket.class, ClientboundTakeItemEntityPacket.class,
         ClientboundSoundPacket.class, ClientboundSoundEntityPacket.class, ClientboundLevelEventPacket.class,
         ClientboundBlockUpdatePacket.class, ClientboundSectionBlocksUpdatePacket.class, ClientboundBlockEventPacket.class,
-        ClientboundBlockDestructionPacket.class, ClientboundSwingAnimationPacket.class
+        ClientboundBlockDestructionPacket.class, ClientboundSwingAnimationPacket.class, ClientboundTrackedWaypointPacket.class
     );
 
     private final Packet<?>[] packets;
@@ -139,11 +140,16 @@ public final class SharedPackets {
     }
 
     public void sendTo(final ServerPlayerConnection connection) {
+        this.sendTo(connection, null);
+    }
+
+    /** @param held see {@link ServerGamePacketListenerImpl#sendShared} */
+    public void sendTo(final ServerPlayerConnection connection, final @Nullable HeldPackets held) {
         if (this.packets.length == 0) {
             return;
         }
         if (connection instanceof final ServerGamePacketListenerImpl listener) {
-            listener.sendShared(this);
+            listener.sendShared(this, held);
         } else {
             this.forEach(connection::send);
         }

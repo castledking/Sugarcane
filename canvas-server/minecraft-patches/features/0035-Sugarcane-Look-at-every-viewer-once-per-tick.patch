@@ -1,0 +1,613 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 04:23:50 -0800
+Subject: [PATCH] Sugarcane - Look at every viewer once per tick
+
+The entity tracker asked for the same facts about a player for every entity
+around it: position, view distance, sent chunks, spectator, hidden entities.
+With 500 players in one place these are 250,000 pairs per tick, and for
+nearly all of them nothing changes.
+
+Now the facts are looked up once per tick, for a chunk together. Only pairs
+where something seems to change are looked at in the usual way, and only that
+decides. Packets that a player gets from the tracker go into the queue of its
+connection together, before anything else that the player is sent.
+
+Also for crowds: entities are not activated again for every player around
+them, and sounds only look for players nearby.
+
+diff --git a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+index cecb1d710fb8c735960ffedbf5f5d148eb67477d..20e0b65f5be9f3fc017830e7aec9d467280bb675 100644
+--- a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
++++ b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+@@ -165,6 +165,16 @@ public final class NearbyPlayers {
+         private final ReferenceList<ServerPlayer>[] players = new ReferenceList[TOTAL_MAP_TYPES];
+         private int nonEmptyLists;
+         private long updateCount;
++        // Sugarcane start - look at every viewer once per tick
++        /** What the entity tracker knows about the players in the list for the view distance. */
++        public final io.papermc.paper.sugarcane.ChunkViewers sugarcane$viewers = new io.papermc.paper.sugarcane.ChunkViewers();
++        private long viewDistanceUpdates;
++
++        /** Like {@link #getUpdateCount()}, but only for the list for the view distance. */
++        public long sugarcane$getViewDistanceUpdates() {
++            return this.viewDistanceUpdates;
++        }
++        // Sugarcane end - look at every viewer once per tick
+ 
+         public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
+             this.chunkKey = chunkKey;
+@@ -185,6 +195,7 @@ public final class NearbyPlayers {
+ 
+         public void addPlayer(final ServerPlayer player, final NearbyMapType type) {
+             ++this.updateCount;
++            if (type == NearbyMapType.VIEW_DISTANCE) ++this.viewDistanceUpdates; // Sugarcane - look at every viewer once per tick
+ 
+             final int idx = type.ordinal();
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+@@ -204,6 +215,7 @@ public final class NearbyPlayers {
+ 
+         public void removePlayer(final ServerPlayer player, final NearbyMapType type) {
+             ++this.updateCount;
++            if (type == NearbyMapType.VIEW_DISTANCE) ++this.viewDistanceUpdates; // Sugarcane - look at every viewer once per tick
+ 
+             final int idx = type.ordinal();
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 93ff1144ac0a10e37c9de30fa20b1adb916b390a..30e9bc2b4b60322c8cd373f0f15717837df04a74 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -333,6 +333,12 @@ public final class ChunkEntitySlices {
+         this.allEntities.getEntities(except, box, into, predicate);
+     }
+ 
++    // Sugarcane start - do not activate the same entities again for every player in a crowd
++    public int sugarcane$getEntityCount() {
++        return this.allEntities.count;
++    }
++    // Sugarcane end - do not activate the same entities again for every player in a crowd
++
+ 
+     public boolean getEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate,
+                                final int maxCount) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 6888731b20a83d8cc385a20665226ca6bdad8f1e..e9c3c4217ea0c6fec94c53bc5badf8d421788269 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -620,6 +620,30 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         }
+     }
+ 
++    // Sugarcane start - do not activate the same entities again for every player in a crowd
++    @FunctionalInterface
++    public interface ChunkConsumer {
++        void accept(long chunkKey, ChunkEntitySlices chunk);
++    }
++
++    /** The chunks in which {@link #getEntities(Entity, AABB, List, Predicate)} looks for entities. */
++    public void sugarcane$forEachChunk(final AABB box, final ChunkConsumer action) {
++        final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
++        final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
++        final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
++        final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++
++        for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; ++chunkZ) {
++            for (int chunkX = minChunkX; chunkX <= maxChunkX; ++chunkX) {
++                final ChunkEntitySlices chunk = this.getChunk(chunkX, chunkZ);
++                if (chunk != null && chunk.status.isOrAfter(FullChunkStatus.FULL)) {
++                    action.accept(CoordinateUtils.getChunkKey(chunkX, chunkZ), chunk);
++                }
++            }
++        }
++    }
++    // Sugarcane end - do not activate the same entities again for every player in a crowd
++
+     public void getHardCollidingEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index ad6cced23f83d2fc85237dd05f544571a09393cd..758b5c1f67148c1146fa123d26e057a3dadec22b 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -146,6 +146,11 @@ public final class ActivationRange {
+         maxRange = Math.max(maxRange, villagerActivationRange);
+         maxRange = Math.min((world.paperConfig().chunks.simulationDistance.or(world.getServer().getPlayerList().getSimulationDistance()) << 4) - 8, maxRange);
+ 
++        // Sugarcane start - do not activate the same entities again for every player in a crowd
++        final it.unimi.dsi.fastutil.longs.LongOpenHashSet activeChunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
++        final java.util.List<Entity> entities = new java.util.ArrayList<>();
++        final boolean tickMarkers = world.paperConfig().entities.markers.tick;
++        // Sugarcane end - do not activate the same entities again for every player in a crowd
+         for (final Player player : worldData.getLocalPlayers()) { // Folia & Canvas - region threading
+             player.activatedTick = currentTick; // Folia & Canvas - region threading
+             if (world.paperConfig().entities.activationRange.ignoreSpectators && player.isSpectator()) {
+@@ -165,21 +170,37 @@ public final class ActivationRange {
+             bbByType[ActivationType.VILLAGER.ordinal()] = player.getBoundingBox().inflate(villagerActivationRange, worldHeight, villagerActivationRange);
+             // Folia end - region threading
+ 
+-            final java.util.List<Entity> entities = new java.util.ArrayList<>();  // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+-            ((net.minecraft.server.level.ServerLevel)world).moonrise$getEntityLookup().getEntities((Entity)null, maxBB, entities, null); // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+-            final boolean tickMarkers = world.paperConfig().entities.markers.tick;
+-            for (final Entity entity : entities) {
+-                // Folia start - region threading
+-                if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(entity)) {
+-                    continue;
+-                }
+-                // Folia end - region threading
+-                if (!tickMarkers && entity instanceof Marker) {
+-                    continue;
++            // Sugarcane start - do not activate the same entities again for every player in a crowd
++            // Bypasses the thread check of getEntities like Folia does. The entities are checked below
++            ((net.minecraft.server.level.ServerLevel)world).moonrise$getEntityLookup().sugarcane$forEachChunk(maxBB, (chunkKey, chunk) -> {
++                if (activeChunks.contains(chunkKey)) {
++                    return;
+                 }
++                entities.clear();
++                chunk.getEntities((Entity)null, maxBB, entities, null);
++                boolean allActive = entities.size() == chunk.sugarcane$getEntityCount();
++                for (int i = 0; i < entities.size(); i++) {
++                    final Entity entity = entities.get(i);
++                    if (entity.activatedTick >= currentTick) {
++                        continue;
++                    }
++                    // Folia start - region threading
++                    if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(entity)) {
++                        allActive = false;
++                        continue;
++                    }
++                    // Folia end - region threading
++                    if (!tickMarkers && entity instanceof Marker) {
++                        continue;
++                    }
+ 
+-                ActivationRange.activateEntity(entity, bbByType, currentTick); // Folia & Canvas - region threading
+-            }
++                    ActivationRange.activateEntity(entity, bbByType, currentTick); // Folia & Canvas - region threading
++                    allActive &= entity.activatedTick >= currentTick;
++                }
++                // Other players cannot change anything here anymore
++                if (allActive) activeChunks.add(chunkKey);
++            });
++            // Sugarcane end - do not activate the same entities again for every player in a crowd
+         }
+     }
+ 
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 215ed5e0f2893b3fe6ab6354375586f70101f75f..7dffe044c5afb1da51f1a012bf884b5a74406be6 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -462,6 +462,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             return;
+         }
+ 
++        if (this.holder == Thread.currentThread()) this.releaseHeld(); // Sugarcane - hand packets of a tick on together
+         packet.onPacketDispatch(this.getPlayer());
+         if (false && connected && (InnerUtil.canSendImmediate(this, packet) // Folia - region threading - connection fixes
+             || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
+@@ -498,15 +499,53 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             return;
+         }
+ 
++        if (this.holder == Thread.currentThread()) this.releaseHeld(); // Sugarcane - hand packets of a tick on together
+         SharedSendAction action = (SharedSendAction) packets.sendAction;
+         if (action == null) {
+-            packets.sendAction = action = new SharedSendAction(packets);
++            packets.sendAction = action = new SharedSendAction(java.util.List.of(packets));
+         }
+         this.pendingActions.add(action);
+         if (flush) this.pendingActions.add(new FlushAction());
+         if (!deferProcessing) this.flushQueue();
+     }
+ 
++    // Sugarcane start - hand packets of a tick on together
++    /**
++     * In a crowd, a player gets hundreds of these from the entity tracker in a row. They wait here and go into the queue
++     * as one. The region that owns the player does that and nothing else in the meantime, and it releases them before it
++     * sends this player anything else. Only for the thread in {@link #holder}.
++     */
++    private java.util.@Nullable List<io.papermc.paper.sugarcane.SharedPackets> held;
++    private int heldLastTime;
++    /** Other threads may read this too, but only see themselves here if they really are the holder. */
++    private @Nullable Thread holder;
++
++    /** @return whether this is the first since {@link #releaseHeld}, which this thread has to call afterwards */
++    public boolean hold(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        if (this.held != null) {
++            this.held.add(packets);
++            return false;
++        }
++        this.held = new java.util.ArrayList<>(this.heldLastTime + (this.heldLastTime >> 3) + 4);
++        this.held.add(packets);
++        this.holder = Thread.currentThread();
++        return true;
++    }
++
++    public void releaseHeld() {
++        final java.util.List<io.papermc.paper.sugarcane.SharedPackets> held = this.held;
++        if (held == null) {
++            return;
++        }
++        this.held = null;
++        this.holder = null;
++        this.heldLastTime = held.size();
++        if (this.isConnected() || this.preparing) {
++            this.pendingActions.add(new SharedSendAction(held));
++        }
++    }
++    // Sugarcane end - hand packets of a tick on together
++
+     /** Writes a batch in order, and shared packets that follow each other in one piece. On the event loop. */
+     private void runBatch(final java.util.List<WrappedConsumer> batch) {
+         io.papermc.paper.sugarcane.SharedPackets.Writer writer = null;
+@@ -518,11 +557,13 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+                         searched = true;
+                         writer = io.papermc.paper.sugarcane.SharedPackets.Writer.open(this.channel, InnerUtil.single(this));
+                     }
+-                    this.sentPackets += shared.packets.size();
+-                    if (writer == null) {
+-                        shared.packets.forEach(InnerUtil.single(this));
+-                    } else if (this.isConnected()) {
+-                        writer.write(shared.packets);
++                    for (final io.papermc.paper.sugarcane.SharedPackets packets : shared.packets) {
++                        this.sentPackets += packets.size();
++                        if (writer == null) {
++                            packets.forEach(InnerUtil.single(this));
++                        } else if (this.isConnected()) {
++                            writer.write(packets);
++                        }
+                     }
+                     continue;
+                 }
+@@ -545,9 +586,9 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+     /** One of these goes into the queue of every player who gets the packets. */
+     private static final class SharedSendAction extends WrappedConsumer {
+-        private final io.papermc.paper.sugarcane.SharedPackets packets;
++        private final java.util.List<io.papermc.paper.sugarcane.SharedPackets> packets;
+ 
+-        private SharedSendAction(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        private SharedSendAction(final java.util.List<io.papermc.paper.sugarcane.SharedPackets> packets) {
+             super(connection -> {
+             });
+             this.packets = packets;
+@@ -569,6 +610,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             this.flushQueue();
+             action.accept(this);
+         } else {
++            if (this.holder == Thread.currentThread()) this.releaseHeld(); // Sugarcane - hand packets of a tick on together
+             this.pendingActions.add(new WrappedConsumer(action)); // Paper - Optimize network
+             this.flushQueue(); // Folia - region threading - connection fixes
+         }
+@@ -619,6 +661,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+         if (false && this.isConnected()) { // Folia - region threading - connection fixes
+             this.flush();
+         } else {
++            if (this.holder == Thread.currentThread()) this.releaseHeld(); // Sugarcane - hand packets of a tick on together
+             this.pendingActions.add(new FlushAction()); // Paper - Optimize network // Canvas - batch connection packet writes
+             this.flushQueue(); // Folia - region threading - connection fixes
+         }
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 6e2b8fc158ff1ab679421cf41b406316f541fd18..d66f39ed7d3b25baa04b57966dc7c5f078a5d54d 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1062,12 +1062,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         try {
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = worldData.trackerEntities; // Folia - region threading
+             final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
++            final long tick = io.papermc.paper.sugarcane.Viewer.look(worldData.getLocalPlayers()); // Sugarcane - look at every viewer once per tick
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+                 final Entity entity = trackerEntitiesRaw[i];
+                 final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+                 if (tracker == null) {
+                     continue;
+                 }
++                tracker.viewersFrom = tick; // Sugarcane - look at every viewer once per tick
+                 ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(nearbyPlayers.getChunk(entity.chunkPosition())); // Canvas - region threading
+             }
+         } finally {
+@@ -1083,6 +1085,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         try {
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = worldData.trackerEntities; // Canvas - region threading
+             final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
++            try (final io.papermc.paper.sugarcane.HeldPackets held = new io.papermc.paper.sugarcane.HeldPackets(worldData.getLocalPlayers())) { // Sugarcane - hand packets of a tick on together
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+                 final Entity entity = trackerEntitiesRaw[i];
+                 final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+@@ -1091,9 +1094,10 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+                 if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                     || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+-                    tracker.sugarcane$sendChanges(); // Sugarcane - encode packets for many players once
++                    tracker.sugarcane$sendChanges(held); // Sugarcane - encode packets for many players once
+                 }
+             }
++            } // Sugarcane - hand packets of a tick on together
+         } finally {
+             worldData.iteratingTrackerEntities = false; // Canvas - region threading
+         }
+@@ -1250,17 +1254,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+ 
+             final long lastChunkUpdate = this.lastChunkUpdate;
+-            final long currChunkUpdate = chunk.getUpdateCount();
++            final long currChunkUpdate = chunk.sugarcane$getViewDistanceUpdates(); // Sugarcane - look at every viewer once per tick - no other list matters here
+             final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk = this.lastTrackedChunk;
+             this.lastChunkUpdate = currChunkUpdate;
+             this.lastTrackedChunk = chunk;
+ 
+-            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
+-
+-            for (int i = 0, len = players.size(); i < len; ++i) {
+-                final ServerPlayer player = playersRaw[i];
+-                this.updatePlayer(player);
+-            }
++            this.updateViewers(chunk, players, lastChunkUpdate == currChunkUpdate && lastTrackedChunk == chunk); // Sugarcane - look at every viewer once per tick
+ 
+             if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
+                 // need to purge any players possible not in the chunk list
+@@ -1290,6 +1289,87 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+         }
+ 
++        // Sugarcane start - look at every viewer once per tick
++        /** The tick of this region in which the viewers were looked at, see Viewer. */
++        private long viewersFrom;
++
++        /** {@link #seenBy} as bits in the order of the players around the chunk, unless something changed since then. */
++        private long[] seen = {};
++        private boolean seenIsRight;
++        private int looks;
++
++        /** Calls {@link #updatePlayer} for everybody for whom it may change something. This itself only reads. */
++        private void updateViewers(
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk, final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players,
++            final boolean samePlayers
++        ) {
++            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++            final int len = players.size();
++            final long tick = this.viewersFrom;
++            this.viewersFrom = 0L;
++            // Plugins with their own entities may have their own rules, and also use the call to notice players
++            if (tick == 0L || this.getClass() != ChunkMap.TrackedEntity.class || this.entity instanceof ServerPlayer && this.entity.getClass() != ServerPlayer.class) {
++                for (int i = 0; i < len; ++i) {
++                    this.updatePlayer(playersRaw[i]);
++                }
++                return;
++            }
++
++            final Entity entity = this.entity;
++            final double x = entity.getX();
++            final double z = entity.getZ();
++            final double range = this.getEffectiveRange();
++            final double rangeY = level.paperConfig().entities.trackingRangeY.enabled ? level.paperConfig().entities.trackingRangeY.get(entity, -1) : -1;
++            final ServerPlayer asPlayer = entity instanceof ServerPlayer player ? player : null;
++            final boolean nobody = asPlayer != null && (asPlayer.broadcastedDeath || level.canvasConfig().visuals.dontTrackPlayersInEntityTracking);
++            final boolean spectator = asPlayer != null && asPlayer.isSpectator();
++            final boolean forSpectators = asPlayer == null || asPlayer.getCamera() == asPlayer;
++            final boolean usual = !nobody && !spectator && rangeY == -1 && entity.visibleByDefault;
++
++            final io.papermc.paper.sugarcane.ChunkViewers viewers = chunk.sugarcane$viewers;
++            viewers.look(players, chunk.sugarcane$getViewDistanceUpdates(), ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(entity.chunkPosition()), tick);
++            // Looking everybody up now and then costs nothing, and nothing stays wrong if a plugin changes seenBy itself
++            if (!this.seenIsRight || !samePlayers || (++this.looks & 31) == 0) {
++                if (this.seen.length != len + 63 >> 6) this.seen = new long[len + 63 >> 6];
++                java.util.Arrays.fill(this.seen, 0L);
++                for (int i = 0; i < len; ++i) {
++                    if (this.seenBy.contains(playersRaw[i].connection)) this.seen[i >> 6] |= 1L << i;
++                }
++            }
++
++            final double[] viewerX = viewers.x;
++            final double[] viewerZ = viewers.z;
++            final double[] viewerRange = viewers.range;
++            final byte[] viewerState = viewers.state;
++            final long[] seen = this.seen;
++            for (int i = 0; i < len; ++i) {
++                final double deltaX = viewerX[i] - x;
++                final double deltaZ = viewerZ[i] - z;
++                final double visibleRange = Math.min(range, viewerRange[i]);
++                final byte state = viewerState[i];
++                boolean visible = deltaX * deltaX + deltaZ * deltaZ <= visibleRange * visibleRange && (state & io.papermc.paper.sugarcane.ChunkViewers.HAS_CHUNK) != 0;
++                if (visible && !(usual && state == io.papermc.paper.sugarcane.ChunkViewers.HAS_CHUNK)) {
++                    final double deltaY = playersRaw[i].sugarcane$viewer.y - entity.getY();
++                    visible = !nobody
++                        && (rangeY == -1 || deltaY * deltaY <= rangeY * rangeY)
++                        && ((state & io.papermc.paper.sugarcane.ChunkViewers.SPECTATOR) != 0 ? forSpectators : !spectator)
++                        && ((state & io.papermc.paper.sugarcane.ChunkViewers.SPECIAL) != 0 ? playersRaw[i].getBukkitEntity().canSeeNMS(entity) : entity.visibleByDefault);
++                }
++                visible = visible && (asPlayer != null || entity.broadcastToPlayer(playersRaw[i]));
++                if (visible == ((seen[i >> 6] >>> i & 1L) != 0L) && state != io.papermc.paper.sugarcane.ChunkViewers.UNKNOWN || playersRaw[i] == entity) {
++                    continue;
++                }
++                this.updatePlayer(playersRaw[i]);
++                if (this.seenBy.contains(playersRaw[i].connection)) {
++                    seen[i >> 6] |= 1L << i;
++                } else {
++                    seen[i >> 6] &= ~(1L << i);
++                }
++            }
++            this.seenIsRight = true;
++        }
++        // Sugarcane end - look at every viewer once per tick
++
+         @Override
+         public final void moonrise$removeNonTickThreadPlayers() {
+             boolean foundToRemove = false;
+@@ -1316,6 +1396,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         public final void moonrise$clearPlayers() {
+             this.lastChunkUpdate = -1;
+             this.lastTrackedChunk = null;
++            this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
+             if (this.seenBy.isEmpty()) {
+                 return;
+             }
+@@ -1352,20 +1433,23 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         /** What the entity did so far in this tick, while {@link #sugarcane$sendChanges} runs. */
+         private @Nullable List<Packet<?>> collected;
+         private boolean collecting;
++        private io.papermc.paper.sugarcane.@Nullable HeldPackets held; // Sugarcane - hand packets of a tick on together
+ 
+-        /** Sends everything that changed to all viewers in one piece. */
+-        public final void sugarcane$sendChanges() {
++        /** Sends everything that changed to all viewers in one piece, together with what other entities did. */
++        public final void sugarcane$sendChanges(final io.papermc.paper.sugarcane.HeldPackets held) {
+             if (this.collecting || this.seenBy.isEmpty()) {
+                 this.serverEntity.sendChanges();
+                 return;
+             }
+ 
+             this.collecting = true;
++            this.held = held; // Sugarcane - hand packets of a tick on together
+             try {
+                 this.serverEntity.sendChanges();
+             } finally {
+                 this.collecting = false;
+                 this.sendCollected();
++                this.held = null; // Sugarcane - hand packets of a tick on together
+                 this.sendMissed(); // Sugarcane - lag shield
+             }
+         }
+@@ -1376,15 +1460,16 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             if (collected != null && !collected.isEmpty()) {
+                 final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(collected);
+                 collected.clear();
++                final boolean noneIsSlow = this.held != null && this.held.everyoneKeepsUp() && this.missed == null; // Sugarcane - lag shield
+                 for (final ServerPlayerConnection connection : this.seenBy) {
+                     // Sugarcane start - lag shield
+-                    if (this.isSlow(connection)) {
++                    if (!noneIsSlow && this.isSlow(connection)) {
+                         this.skipped(connection, shared.skipped());
+-                        shared.unskippable().sendTo(connection);
++                        shared.unskippable().sendTo(connection, this.held);
+                         continue;
+                     }
+                     // Sugarcane end - lag shield
+-                    shared.sendTo(connection);
++                    shared.sendTo(connection, this.held); // Sugarcane - hand packets of a tick on together
+                 }
+             }
+         }
+@@ -1524,6 +1609,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
+             this.sendCollected(); // Sugarcane - encode packets for many players once
+             if (this.seenBy.remove(player.connection)) {
++                this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
++                if (this.entity instanceof ServerPlayer source) source.sugarcane$locatorBar.lookAgain(player); // Sugarcane - cheap locator bar in crowds
+                 if (this.missed != null) this.missed.removeInt(player.connection); // Sugarcane - lag shield
+                 this.serverEntity.removePairing(player);
+                 if (this.seenBy.isEmpty()) {
+@@ -1570,6 +1657,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 if (visibleToPlayer) {
+                     if (this.collecting) this.sendCollected(); // Sugarcane - encode packets for many players once
+                     if (this.seenBy.add(player.connection)) {
++                        this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
+                         this.serverEntity.addPairing(player);
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 777f3c64147068d969091e173ea9fa8048795323..7cd4ebc5711ee3affe48728abadaa21b8f0075a2 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -284,6 +284,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     // Canvas start - region threading
+     public final it.unimi.dsi.fastutil.objects.Object2ObjectMap<net.minecraft.world.waypoints.WaypointTransmitter, net.minecraft.world.waypoints.WaypointTransmitter.Connection>
+         canvas$activeWaypoints = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>();
++    public final io.papermc.paper.sugarcane.Viewer sugarcane$viewer = new io.papermc.paper.sugarcane.Viewer(); // Sugarcane - look at every viewer once per tick
+     public final io.canvasmc.canvas.threadedregions.world.waypoints.RegionizedWaypointManager.PlayerState sugarcane$locatorBar =
+         new io.canvasmc.canvas.threadedregions.world.waypoints.RegionizedWaypointManager.PlayerState(); // Sugarcane - cheap locator bar in crowds
+     public volatile double waypointReceiveRangeCached = Attributes.WAYPOINT_RECEIVE_RANGE.value().getDefaultValue();
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 70603cb154ec2f99d20a6c7336db91070f3e5884..5f0d9324edc43671810ce51095b73e71604aff23 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -430,6 +430,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+     // Sugarcane start - encode packets for many players once
+     /** Same as {@link #send(Packet)} for each of these packets. */
+     public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        this.sendShared(packets, null);
++    }
++
++    /** @param held where the packets may wait for others, if not null */
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets, final io.papermc.paper.sugarcane.@Nullable HeldPackets held) {
+         // Plugins with fake players have their own versions of these and only know single packets
+         if (this.getClass() != ServerGamePacketListenerImpl.class || this.connection.getClass() != Connection.class) {
+             packets.forEach(this::send);
+@@ -438,6 +443,10 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+ 
+         final boolean flush = !this.suspendFlushingOnServerThread || this.canvas$flushSuspender != Thread.currentThread();
+         if (!flush) this.sentNonFlushPacketCount++;
++        if (!flush && held != null) {
++            held.hold(this.connection, packets);
++            return;
++        }
+         this.connection.sendShared(packets, flush, !flush);
+     }
+     // Sugarcane end - encode packets for many players once
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index b991ba5ed5ec4971272fb69ef1549876f1133f18..329fb41dd8f20fa2509649c82231053cc29d0f5b 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -1130,25 +1130,55 @@ public abstract class PlayerList {
+     ) {
+         final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null; // Sugarcane - encode packets for many players once
+         final boolean shortSound = io.papermc.paper.sugarcane.LagShield.isShortSound(packet); // Sugarcane - lag shield
++        // Sugarcane start - short sounds only concern players nearby
++        // Everybody within two chunks is in the same region, because players keep more chunks than that around them loaded.
++        // The list goes one chunk further, for players who moved since it was updated
++        final io.papermc.paper.threadedregions.RegionizedWorldData worldData = range > 32.0 ? null : io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData();
++        if (worldData != null && worldData.world.dimension() == dimension
++            && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(worldData.world, net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4)) {
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> nearby = worldData.getNearbyPlayers().getPlayersByBlock(
++                net.minecraft.util.Mth.floor(x), net.minecraft.util.Mth.floor(z), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.GENERAL_REALLY_SMALL
++            );
++            if (nearby != null) {
++                final ServerPlayer[] raw = nearby.getRawDataUnchecked();
++                for (int i = 0, len = nearby.size(); i < len; ++i) {
++                    this.broadcastTo(raw[i], except, x, y, z, range, packet, shared, shortSound);
++                }
++            }
++            return;
++        }
+         for (ServerPlayer player : this.players) { // Folia - region threading
++            if (player.level().dimension() == dimension) {
++                this.broadcastTo(player, except, x, y, z, range, packet, shared, shortSound);
++            }
++        }
++    }
++
++    private void broadcastTo(
++        final ServerPlayer player, final @Nullable Player except, final double x, final double y, final double z, final double range, final Packet<?> packet,
++        final io.papermc.paper.sugarcane.@Nullable SharedPackets shared, final boolean shortSound
++    ) {
++        {
++            // Sugarcane end - short sounds only concern players nearby
+             // Canvas - optimize - move down // TODO - change iteration to use level players instead of all server players
+-            if (player != except && player.level().dimension() == dimension) {
+-                double xd = x - player.getX();
+-                double yd = y - player.getY();
+-                double zd = z - player.getZ();
++            if (player != except) { // Sugarcane - short sounds only concern players nearby - dimension checked above
++                final net.minecraft.world.phys.Vec3 position = player.position(); // Sugarcane - short sounds only concern players nearby
++                double xd = x - position.x;
++                double yd = y - position.y;
++                double zd = z - position.z;
+                 if (xd * xd + yd * yd + zd * zd < range * range) {
+-                    if (shortSound && player.connection.lagShield.leavesOutEffect(xd * xd + yd * yd + zd * zd)) continue; // Sugarcane - lag shield
++                    if (shortSound && player.connection.lagShield.leavesOutEffect(xd * xd + yd * yd + zd * zd)) return; // Sugarcane - lag shield
+                     // Canvas start - from above
+                     // CraftBukkit start - Test if player receiving packet can see the source of the packet
+-                    if (except != null && !player.getBukkitEntity().canSee(except.getBukkitEntity())) {
+-                        continue;
++                    if (except != null && !player.getBukkitEntity().canSeeNMS(except)) { // Sugarcane - short sounds only concern players nearby - the same without a cast and an UUID
++                        return;
+                     }
+                     // CraftBukkit end
+                     // Canvas end - from above
+                     // Sugarcane start - encode packets for many players once
+                     if (shared != null) {
+                         player.connection.sendShared(shared);
+-                        continue;
++                        return;
+                     }
+                     // Sugarcane end - encode packets for many players once
+                     player.connection.send(packet);
