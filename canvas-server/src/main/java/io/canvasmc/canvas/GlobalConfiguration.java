@@ -548,6 +548,15 @@ public class GlobalConfiguration extends Part {
                 );
             // Sugarcane end - compress chunks on worker threads
 
+            // Sugarcane start - fill chunk packets on several threads
+            option("fillChunksOnWorkers")
+                .docs(
+                    "When a region sends many chunks in one tick, because players explore or join, the worker threads help it",
+                    "to copy the blocks and the light into the packets. The region does nothing else until that is done, so",
+                    "nothing changes meanwhile. Makes no difference for chunks that anti-xray has to change"
+                );
+            // Sugarcane end - fill chunk packets on several threads
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -579,6 +588,7 @@ public class GlobalConfiguration extends Part {
         public boolean encodeSharedPacketsOnce = true; // Sugarcane - encode packets for many players once
         public boolean lagShield = true; // Sugarcane - lag shield
         public boolean compressOnWorkers = true; // Sugarcane - compress chunks on worker threads
+        public boolean fillChunksOnWorkers = true; // Sugarcane - fill chunk packets on several threads
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;

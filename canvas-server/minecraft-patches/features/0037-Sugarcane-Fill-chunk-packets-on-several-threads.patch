@@ -1,0 +1,249 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 04:23:51 -0800
+Subject: [PATCH] Sugarcane - Fill chunk packets on several threads
+
+When many players explore, one region copies the blocks and the light of
+hundreds of chunks into packets every tick. Now the worker threads help it.
+The region waits until all of them are full and changes nothing meanwhile,
+so the packets are the same as before. Whoever reads a packet before that
+fills it first. With anti-xray everything stays as it was.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index 970fb0b884a2ecf29ee242690b1e26609e68ee3a..b1615454979414a26dcf7a4a3774cdb3c1b1e187 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -304,6 +304,7 @@ public final class RegionizedPlayerChunkLoader {
+     public void tick() {
+         TickThread.ensureTickThread("Cannot tick player chunk loader async");
+         long currTime = System.nanoTime();
++        try (final io.papermc.paper.sugarcane.ParallelChunks chunks = io.papermc.paper.sugarcane.ParallelChunks.open()) { // Sugarcane - fill chunk packets on several threads
+         for (final ServerPlayer player : new java.util.ArrayList<>(this.world.getLocalPlayers())) { // Folia - region threading
+             final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
+             if (loader == null || loader.removed || loader.world != this.world) {
+@@ -313,6 +314,7 @@ public final class RegionizedPlayerChunkLoader {
+             loader.update(); // can't invoke plugin logic
+             loader.updateQueues(currTime);
+         }
++        } // Sugarcane - fill chunk packets on several threads
+     }
+ 
+     public static final class PlayerChunkLoaderData {
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+index 0a75251897d2c5f58e33e8cd80f1a4c93c94a0f6..e541fbcb977f95e1f70ec4ce3d17eef819be50f0 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -8,7 +8,6 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
+ import java.util.Map.Entry;
+-import java.util.stream.Collectors;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.SectionPos;
+ import net.minecraft.core.registries.Registries;
+@@ -38,8 +37,44 @@ public class ClientboundLevelChunkPacketData {
+         p -> p.blockEntitiesData,
+         ClientboundLevelChunkPacketData::new
+     );
+-    private final Map<Heightmap.Types, long[]> heightmaps;
+-    private final byte[] buffer;
++    // Sugarcane start - fill chunk packets on several threads
++    private Map<Heightmap.Types, long[]> heightmaps;
++    private byte[] buffer;
++    /** What is still missing. Whoever reads this packet earlier than anybody should fills it first. */
++    private volatile @Nullable Runnable missing;
++    private int size;
++
++    /** Can be called by any thread. Returns when this packet is full. */
++    public void sugarcane$fill() {
++        if (this.missing == null) return;
++        synchronized (this) {
++            final Runnable missing = this.missing;
++            if (missing == null) return;
++            missing.run();
++            this.missing = null;
++            this.ready = true;
++        }
++    }
++
++    /** About how many bytes there will be, or exactly when this packet is full. */
++    public int sugarcane$size() {
++        return this.missing == null ? this.buffer.length : this.size;
++    }
++
++    private void fill(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
++        final Map<Heightmap.Types, long[]> heightmaps = new EnumMap<>(Heightmap.Types.class);
++        for (final Entry<Heightmap.Types, Heightmap> entry : levelChunk.getHeightmaps()) {
++            if (entry.getKey().sendToClient()) heightmaps.put(entry.getKey(), entry.getValue().getRawData().clone());
++        }
++        this.heightmaps = heightmaps;
++        this.buffer = new byte[calculateChunkSize(levelChunk)];
++        if (chunkPacketInfo != null) {
++            chunkPacketInfo.setBuffer(this.buffer);
++        }
++        extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
++        levelChunk.sugarcane$packetSize = this.buffer.length;
++    }
++    // Sugarcane end - fill chunk packets on several threads
+     private final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData;
+     // Paper start - Handle oversized block entities in chunks
+     private final java.util.List<net.minecraft.network.protocol.Packet<?>> extraPackets = new java.util.ArrayList<>();
+@@ -64,20 +99,23 @@ public class ClientboundLevelChunkPacketData {
+     @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray - Add chunk packet info
+     public ClientboundLevelChunkPacketData(final LevelChunk levelChunk) {
+         // Paper start - Anti-Xray - Add chunk packet info
+-        this(levelChunk, null);
++        // Sugarcane start - fill chunk packets on several threads
++        this(levelChunk, null, null);
+     }
+-    public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
++    /** @param light fills the light, or null to fill everything now. Otherwise this has to be given to ParallelChunks */
++    public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo, final @Nullable Runnable light) {
+         // Paper end - Anti-Xray - Add chunk packet info
+-        this.heightmaps = levelChunk.getHeightmaps()
+-            .stream()
+-            .filter(entryx -> ((Heightmap.Types)entryx.getKey()).sendToClient())
+-            .collect(Collectors.toMap(Entry::getKey, entryx -> (long[])((Heightmap)entryx.getValue()).getRawData().clone()));
+-        this.buffer = new byte[calculateChunkSize(levelChunk)];
+-        // Paper start - Anti-Xray - Add chunk packet info
+-        if (chunkPacketInfo != null) {
+-            chunkPacketInfo.setBuffer(this.buffer);
++        if (light == null) {
++            this.fill(levelChunk, chunkPacketInfo);
++        } else {
++            this.size = levelChunk.sugarcane$packetSize;
++            this.ready = false;
++            this.missing = () -> {
++                this.fill(levelChunk, null);
++                light.run();
++            };
+         }
+-        extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
++        // Sugarcane end - fill chunk packets on several threads
+         this.blockEntitiesData = new ArrayList<>();
+         int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
+ 
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+index 1b83d541378c98e3517904973e3ea4e33098a914..98730fc87b6c3772af97b5493e2e1b858e2373aa 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+@@ -53,14 +53,35 @@ public record ClientboundLevelChunkWithLightPacket(int x, int z, ClientboundLeve
+         final boolean modifyBlocks
+     ) {
+         // Paper end - Anti-Xray
++        // Sugarcane start - fill chunk packets on several threads
++        this(levelChunk, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter, modifyBlocks, new ClientboundLightUpdatePacketData());
++    }
++
++    private ClientboundLevelChunkWithLightPacket(
++        final LevelChunk levelChunk,
++        final LevelLightEngine lightEngine,
++        final @Nullable BitSet skyChangedLightSectionFilter,
++        final @Nullable BitSet blockChangedLightSectionFilter,
++        final boolean modifyBlocks,
++        final ClientboundLightUpdatePacketData lightData
++    ) {
+         ChunkPos chunkPos = levelChunk.getPos();
++        final Runnable light = () -> lightData.sugarcane$fill(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter);
++        // Sugarcane end - fill chunk packets on several threads
+         io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo = modifyBlocks ? levelChunk.getLevel().chunkPacketBlockController.getChunkPacketInfo(levelChunk) : null; // Paper - Anti-Xray
+         this(
+             chunkPos.x(),
+             chunkPos.z(),
+-            new ClientboundLevelChunkPacketData(levelChunk, chunkPacketInfo), // Paper - Anti-Xray
+-            new ClientboundLightUpdatePacketData(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter)
++            // Sugarcane start - fill chunk packets on several threads. Anti-Xray needs the blocks right away
++            new ClientboundLevelChunkPacketData(levelChunk, chunkPacketInfo, chunkPacketInfo == null && io.papermc.paper.sugarcane.ParallelChunks.isOpen() ? light : null), // Paper - Anti-Xray
++            lightData
+         );
++        if (this.chunkData.isReady()) {
++            light.run();
++        } else {
++            io.papermc.paper.sugarcane.ParallelChunks.add(this.chunkData::sugarcane$fill);
++        }
++        // Sugarcane end - fill chunk packets on several threads
+         // Paper start - Anti-Xray - Modify blocks
+         if (chunkPacketInfo != null) {
+             chunkPacketInfo.setChunkPacket(this);
+@@ -70,6 +91,25 @@ public record ClientboundLevelChunkWithLightPacket(int x, int z, ClientboundLeve
+         // Paper end - Anti-Xray - Modify blocks
+     }
+ 
++    // Sugarcane start - fill chunk packets on several threads
++    @Override
++    public ClientboundLevelChunkPacketData chunkData() {
++        this.chunkData.sugarcane$fill();
++        return this.chunkData;
++    }
++
++    @Override
++    public ClientboundLightUpdatePacketData lightData() {
++        this.chunkData.sugarcane$fill();
++        return this.lightData;
++    }
++
++    /** See {@link ClientboundLevelChunkPacketData#sugarcane$size}. */
++    public int sugarcane$size() {
++        return this.chunkData.sugarcane$size();
++    }
++    // Sugarcane end - fill chunk packets on several threads
++
+     @Override
+     public PacketType<ClientboundLevelChunkWithLightPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_LEVEL_CHUNK_WITH_LIGHT;
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+index 06e96a92b59d5690d01ff5cd46d839908f1cfcbc..1294e360d574250daabed497f58cd9cfc3034708 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -40,8 +40,25 @@ public record ClientboundLightUpdatePacketData(
+         final @Nullable BitSet skyChangedLightSectionFilter,
+         final @Nullable BitSet blockChangedLightSectionFilter
+     ) {
++        // Sugarcane start - fill chunk packets on several threads
++        this();
++        this.sugarcane$fill(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter);
++    }
++
++    /** Without any light, see {@link #sugarcane$fill}. */
++    public ClientboundLightUpdatePacketData() {
+         this(new BitSet(), new BitSet(), new BitSet(), new BitSet(), new ArrayList<>(), new ArrayList<>());
++    }
+ 
++    public void sugarcane$fill(
++        final ChunkPos chunkPos,
++        final LevelLightEngine lightEngine,
++        final @Nullable BitSet skyChangedLightSectionFilter,
++        final @Nullable BitSet blockChangedLightSectionFilter
++    ) {
++        this.skyUpdates.clear();
++        this.blockUpdates.clear();
++        // Sugarcane end - fill chunk packets on several threads
+         // Sugarcane - share the section position between both light layers, as in Leaf
+         final int sectionCount = lightEngine.getLightSectionCount();
+         final int minSection = lightEngine.getMinLightSection();
+diff --git a/net/minecraft/server/network/PlayerChunkSender.java b/net/minecraft/server/network/PlayerChunkSender.java
+index f4f1e90daa2f48ea0ab044672ac316bd4327156d..9475c73cecc3fac7b1f2c90f31a958b5bf32e6c9 100644
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -83,7 +83,7 @@ public class PlayerChunkSender {
+         final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
+         // Sugarcane start - lag shield
+         final ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify);
+-        connection.send(packet, connection.lagShield.chunkSent(packet.chunkData().getReadBuffer().readableBytes()));
++        connection.send(packet, connection.lagShield.chunkSent(packet.sugarcane$size()));
+         // Sugarcane end - lag shield
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index d3e8f2c391438e8175c454f2b4582749001320ce..2b3de44cdb07399375ddb9eec3bc748a567a9df8 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -61,6 +61,8 @@ import org.slf4j.Logger;
+ 
+ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk { // Paper - rewrite chunk system // Paper - get block chunk optimisation
+     private static final Logger LOGGER = LogUtils.getLogger();
++    /** The bytes in the last packet with this chunk. Until there was one, it is about as much as most need. */
++    public int sugarcane$packetSize = 64 << 10; // Sugarcane - fill chunk packets on several threads
+     private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
+         @Override
+         public void tick() {

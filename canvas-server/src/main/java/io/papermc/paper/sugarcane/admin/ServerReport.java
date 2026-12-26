@@ -9,6 +9,7 @@ import io.netty.channel.ChannelOutboundBuffer;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.sugarcane.compat.CompatReport;
 import io.papermc.paper.sugarcane.LagShield;
+import io.papermc.paper.sugarcane.ParallelChunks;
 import io.papermc.paper.sugarcane.WorkerCompression;
 import io.papermc.paper.threadedregions.RegionizedServer;
 import io.papermc.paper.threadedregions.ThreadedRegionizer.ThreadedRegion;
@@ -119,7 +120,7 @@ final class ServerReport {
 
     /** What the lag shield and the workers that compress chunks did since the server started. */
     static List<String> network() {
-        Map<String, Long> shield = LagShield.counts(), chunks = WorkerCompression.counts();
+        Map<String, Long> shield = LagShield.counts(), chunks = WorkerCompression.counts(), filled = ParallelChunks.counts();
         List<String> lines = new ArrayList<>();
         lines.add("Lag shield: " + (GlobalConfiguration.getInstance().networking.lagShield ? "on" : "off") + ", holding back "
             + count(links().stream().filter(Link::held).count(), "player") + " now");
@@ -127,6 +128,7 @@ final class ServerReport {
             + ". Sounds and particles: " + shield.get("effects left out") + ". Ticks without room for more chunks: " + shield.get("ticks chunks waited"));
         lines.add("Large packets: " + chunks.get("compressed by workers") + " compressed by workers, " + chunks.get("compressed by network threads")
             + " by network threads, " + chunks.get("compressed before") + " times a copy was enough. " + bytes(WorkerCompression.waitingBytes()) + " waiting");
+        lines.add("Chunks filled with blocks and light: " + filled.get("filled by regions") + " by regions, " + filled.get("filled by workers") + " by workers");
         return lines;
     }
 
