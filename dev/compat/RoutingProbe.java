@@ -161,13 +161,19 @@ public final class RoutingProbe extends JavaPlugin implements Listener {
                         }), 3);
                     }));
                 }));
-                CompletableFuture.supplyAsync(() -> name).thenApplyAsync(value -> value + "!").thenAccept(value -> loud(() -> {
+                // A result that is ready before thenAccept would run its callback right here, on the player's thread
+                var attached = new CompletableFuture<Void>();
+                CompletableFuture.supplyAsync(() -> name).thenApplyAsync(value -> {
+                    attached.join();
+                    return value + "!";
+                }).thenAccept(value -> loud(() -> {
                     detached();
                     scheduler.runTask(this, loud(() -> {
                         check(player);
                         log("future " + value);
                     }));
                 }).run());
+                attached.complete(null);
                 Executor sync = work -> scheduler.runTask(this, work);
                 Executor async = work -> scheduler.runTaskAsynchronously(this, work);
                 CompletableFuture.supplyAsync(() -> {
