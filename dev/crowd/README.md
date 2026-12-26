@@ -10,6 +10,8 @@ python3 -B dev/crowd/crowd.py "$EULA" "$TEMP/crowd" \
     folia-26.3="$FOLIA" sugarcane-26.3="$SUGARCANE" sugarcane-26.3-nobar="$SUGARCANE",no-locator-bar --sizes 100,250 --rounds 3
 ```
 
+Options go after a comma: `no-locator-bar`, `network-threads=8` (Paper's `misc.netty-threads`, 4 by default), `files=<folder>` for more configuration files, and `java=<flag>`.
+
 Each result is one line of JSON, and the raw numbers are saved next to it. `--profile` also records a flight recording of the largest size.
 
 ## Conditions
@@ -65,3 +67,27 @@ One round each beyond that, measured for 15 seconds. Nobody holds these:
 | 1,000 | Sugarcane, after | 2.1 with 703 connected | 1.2 | 297 |
 
 From 500 bots on, the network threads are full on both servers. Unsent data then piles up until players time out, with or without the locator bar. That makes the network the next thing to work on, before the speed of the region.
+
+## The network, 2026-12-25
+
+All of this is Sugarcane 26.4.1, one round each, so read small differences as noise. How many bots time out at 500 changes a lot from run to run.
+
+**More threads do not fix it.** 500 bots at `c2e0d9c2bb`:
+
+| Network threads | TPS | Updates seen per second | Ping, median | Network cores used | Bots that lost their connection |
+| --- | --- | --- | --- | --- | --- |
+| 4, the default | 11.7 and 12.5 | 1.8 and 2.2 | 542 and 529 ms | 3.7 | 73 and 139 |
+| 8 | 7.1 and 9.0 | 2.2 and 2.4 | 237 and 444 ms | 7.2 | 0 and 132 |
+
+Eight threads send about a quarter more packets and use twice the CPU. The region then has more to do as well, because more players stay and their moves arrive. A profile of the eight threads shows where the time goes: 38% into getting new buffers, three for each packet and viewer, and 27% into encoding the same packet again for every viewer.
+
+**Sending less does help.** Every hit on armor sent all armor attributes to everyone nearby again. "Before" is `c2e0d9c2bb` and "after" is `2f9c4afd29`, which only sends [what changed](../compat/README.md#attributes-on-canvas-2641). Both use 4 threads:
+
+| Bots | Server | TPS | Tick, mean | Updates seen per second | Ping, median | Network cores used | Traffic per player | Bots that lost their connection |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 250 | before | 20.0 | 26 ms | 10.4 | 25 ms | 3.0 | 1.52 Mbit/s | 0 |
+| 250 | **after** | 20.0 | 27 ms | 12.6 | 2 ms | 2.4 | 1.12 Mbit/s | 0 |
+| 500 | before | 10.4 | 94 ms | 1.5 | 516 ms | 3.7 | 1.15 Mbit/s | 29 |
+| 500 | **after** | 9.9 | 98 ms | 4.2 | 60 ms | 3.5 | 1.01 Mbit/s | 21 |
+
+At 500 the TPS stays the same, because the region needs almost 100 ms for a tick either way. But moves wait less in the network, so players see each other almost three times as often.

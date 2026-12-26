@@ -184,7 +184,7 @@ def build(out, api):
     java("jar", "--create", "--file", out / "CrowdProbe.jar", "-C", classes, ".")
 
 
-def run(args, name, folder, locator_bar, round_):
+def run(args, name, folder, locator_bar, network_threads, files, java, round_):
     folder = folder.resolve()
     (jar,) = folder.glob("versions/*/*.jar")
     with zipfile.ZipFile(folder / "server.jar") as clip:
@@ -199,9 +199,14 @@ def run(args, name, folder, locator_bar, round_):
     (lab / "server.properties").write_text(PROPERTIES)
     # The bots all share one address, which the server would otherwise slow down.
     (lab / "bukkit.yml").write_text("settings:\n  connection-throttle: -1\n")
+    if network_threads:
+        (lab / "config").mkdir()
+        (lab / "config/paper-global.yml").write_text(f"_version: 31\nmisc:\n  netty-threads: {network_threads}\n")
+    if files:
+        shutil.copytree(files, lab, dirs_exist_ok=True)
     plan = dict(protocol=PROTOCOL[version], sizes=args.sizes, rate=args.rate, warm=args.warm, measure=args.measure, heap=args.heap,
                 locator_bar=locator_bar, server_cpus=args.server_cpus, bot_cpus=args.bot_cpus, profile=args.profile,
-                java=["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s"] if args.profile else [])
+                java=java + ["-XX:StartFlightRecording=name=crowd,settings=profile,maxage=60s"] * args.profile)
     box = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
            "--setenv", "PATH", "/usr/lib/jvm/java-25-openjdk/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "HOME", "/lab",
@@ -223,7 +228,9 @@ def main():
     parser.add_argument("eula", type=Path, help="an accepted eula.txt")
     parser.add_argument("out", type=lambda p: Path(p).resolve(), help="new folder for the results")
     parser.add_argument("servers", nargs="+", help="name=folder, a server folder prepared with -Dpaperclip.patchonly=true. "
-                        "Add ,no-locator-bar to turn that game rule off. Folia has no locator bar at all")
+                        "Options after a comma: no-locator-bar turns that game rule off, network-threads=8 changes that from Paper's "
+                        "default of 4, files=folder copies more files into the server folder, and java=-Dflag adds a Java flag. "
+                        "Folia has no locator bar at all")
     parser.add_argument("--sizes", type=lambda s: [int(n) for n in s.split(",")], default=[100, 250])
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--rate", type=int, default=16, help="bots joining per second")
@@ -237,17 +244,28 @@ def main():
     servers = []
     for text in args.servers:
         name, _, rest = text.partition("=")
-        folder, _, option = rest.partition(",")
-        if option not in ("", "no-locator-bar"):
-            parser.error("Unknown option " + option)
-        servers.append((name, Path(folder), not option))
+        folder, *options = rest.split(",")
+        locator_bar, network_threads, files, java = True, None, None, []
+        for option in options:
+            key, _, value = option.partition("=")
+            if option == "no-locator-bar":
+                locator_bar = False
+            elif key == "network-threads" and value.isdigit() and int(value):
+                network_threads = int(value)
+            elif key == "files" and Path(value).is_dir():
+                files = Path(value).resolve()
+            elif key == "java" and value.startswith("-"):
+                java.append(value)
+            else:
+                parser.error("Unknown option " + option)
+        servers.append((name, Path(folder), locator_bar, network_threads, files, java))
     os.umask(0o077)
     args.out.mkdir(parents=True)
     build(args.out, servers[0][1] / "libraries")
     for round_ in range(1, args.rounds + 1):
         # Turn the order around every other round, so that a machine that slowly warms up favours nobody.
-        for name, folder, locator_bar in servers if round_ % 2 else servers[::-1]:
-            run(args, name, folder, locator_bar, round_)
+        for server in servers if round_ % 2 else servers[::-1]:
+            run(args, *server, round_)
 
 
 if __name__ == "__main__":
