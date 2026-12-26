@@ -1,5 +1,7 @@
 package lab;
 
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelDuplexHandler;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
@@ -63,9 +65,23 @@ public final class CrowdProbe extends JavaPlugin implements Listener {
         int index = Integer.parseInt(player.getName().substring(3)), place = index / 2;
         double x = (6 + place / ROW * SPACING) * ((index & 1) * 2 - 1), z = (place % ROW - ROW / 2) * SPACING;
         equip(player);
+        if (Boolean.getBoolean("crowd.hook")) hook(player);
         Location spot = new Location(this.world, x + 0.5, -60, z + 0.5, x < 0 ? -90 : 90, 0);
         // Canvas does not allow a teleport while the player is still joining.
         player.getScheduler().run(this, task -> player.teleportAsync(spot), null);
+    }
+
+    /** Looks at every packet of this player and changes nothing, as plugins like ProtocolLib and PacketEvents do. */
+    private static void hook(Player player) {
+        try {
+            Object handle = player.getClass().getMethod("getHandle").invoke(player);
+            Object listener = handle.getClass().getField("connection").get(handle);
+            Object connection = listener.getClass().getField("connection").get(listener);
+            Channel channel = (Channel) connection.getClass().getField("channel").get(connection);
+            channel.eventLoop().execute(() -> channel.pipeline().addBefore("packet_handler", "crowd_hook", new ChannelDuplexHandler()));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void equip(Player player) {

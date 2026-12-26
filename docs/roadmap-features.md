@@ -50,18 +50,18 @@ network comes next. The recorded 1,000 bot fight with a camera comes last, as pl
 ### 2. Network
 
 Done: viewers no longer get attributes that did not change, which was more than a quarter of the traffic in a fight.
+What an entity does in a tick is encoded once and copied for every viewer. With 500 bots that took the server from 9.5
+to about 14 TPS, and from 3.4 network cores to 1. Players whose packets a
+plugin looks at only get part of that: about 8 to 10 TPS, and the network threads stay full.
 More network threads (`misc.netty-threads`) are not a fix. With 500 bots, 8 threads sent about a quarter more than 4 and
-used twice the CPU. The threads spend most of their time encoding the same packet again for every viewer, with three new
-buffers each time. See the [measurements](../dev/crowd/README.md#the-network-2026-12-25).
+used twice the CPU. See the [measurements](../dev/crowd/README.md#the-network-2026-12-25).
 
 | Next | Idea | Today | Plan |
 | --- | --- | --- | --- |
-| 1 | Encode once for all viewers | Every viewer's connection encodes the same packet again | Share the bytes for packets that are the same for everyone, and send what one entity did in a tick as one piece. Translated text and hidden item data differ per player and stay separate. Plugins that rewrite packets must still see each one, so the shortcut has to turn itself off for their connections |
-| 2 | Lag shield | None. Unsent data can grow until the player times out | Above a limit, drop what a newer packet replaces, such as movement, and hold back chunks. Never drop inventory, chat or block changes |
-| 3 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
+| 1 | Lag shield | None. Unsent data can grow until the player times out | Above a limit, drop what a newer packet replaces, such as movement, and hold back chunks. Never drop inventory, chat or block changes |
+| 2 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
 
-Encoding once goes first, because it takes work off the network threads and off the region, which hands every packet to
-every viewer today. The lag shield then protects the server from single players with a slow connection.
+The lag shield goes first. It protects the server from single players with a slow connection.
 
 ### 3. One crowded region on several cores
 

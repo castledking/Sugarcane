@@ -1282,7 +1282,7 @@ Everything an entity does in a tick is turned into bytes once, and every viewer 
 
 Some packets still go out one by one:
 
-- Everything for players whose packets a plugin looks at, for example with ProtocolLib, PacketEvents or ViaVersion. Those plugins usually look at every player, so a server with one of them saves little.
+- Everything for players whose packets a plugin looks at, for example with ProtocolLib, PacketEvents or ViaVersion. Those plugins usually look at every player, so a server with one of them [gains less](../crowd/README.md#the-network-2026-12-25).
 - Packets with text in them, because plugins can translate it for each player.
 
 [This check](check_shared.py) has three players watch a player, a villager and a minecart for three seconds while they move, fight, ride, change clothes, disappear and come back. One viewer's connection is hooked the way those plugins do it, and one viewer plays in German. After a restart the same happens with the setting off. It expects that:

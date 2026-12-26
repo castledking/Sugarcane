@@ -10,7 +10,7 @@ python3 -B dev/crowd/crowd.py "$EULA" "$TEMP/crowd" \
     folia-26.3="$FOLIA" sugarcane-26.3="$SUGARCANE" sugarcane-26.3-nobar="$SUGARCANE",no-locator-bar --sizes 100,250 --rounds 3
 ```
 
-Options go after a comma: `no-locator-bar`, `network-threads=8` (Paper's `misc.netty-threads`, 4 by default), `files=<folder>` for more configuration files, and `java=<flag>`.
+Options go after a comma: `no-locator-bar`, `network-threads=8` (Paper's `misc.netty-threads`, 4 by default), `files=<folder>` for more configuration files, and `java=<flag>`. With `java=-Dcrowd.hook=true` the test plugin hooks every bot's connection, like ProtocolLib and PacketEvents do for every player.
 
 Each result is one line of JSON, and the raw numbers are saved next to it. `--profile` also records a flight recording of the largest size.
 
@@ -91,3 +91,25 @@ Eight threads send about a quarter more packets and use twice the CPU. The regio
 | 500 | **after** | 9.9 | 98 ms | 4.2 | 60 ms | 3.5 | 1.01 Mbit/s | 21 |
 
 At 500 the TPS stays the same, because the region needs almost 100 ms for a tick either way. But moves wait less in the network, so players see each other almost three times as often.
+
+**Encoding once helps most.** What an entity does in a tick is now [turned into bytes once](../compat/README.md#packets-encoded-once-on-canvas-2641) and copied for every viewer. "Before" has the attribute fix. "After" is `878a6a9600`. Two rounds with 4 threads, in opposite order. Two numbers are the first and the second round:
+
+| Bots | Server | TPS | Tick, mean | Updates seen per second | Ping, median | Network cores used | Bots that lost their connection |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 250 | before | 20.0 | 26 and 27 ms | 12.2 and 12.0 | 16 and 13 ms | 2.4 | 0 |
+| 250 | **after** | 20.0 | 21 ms | 12.6 | 0 ms | 0.5 | 0 |
+| 500 | before | 9.5 | 104 and 105 ms | 6.1 and 3.6 | 56 and 76 ms | 3.4 | 120 and 10 |
+| 500 | **after** | 15.0 and 13.5 | 66 and 73 ms | 10.3 and 9.5 | 0 ms | 1.0 | 0 |
+
+The tick gets shorter too, because the region hands each viewer one item instead of one for every packet. The network threads now have three of their four cores to spare, so the region is the limit at 500.
+
+**With packet plugins the gain is smaller.** ProtocolLib, PacketEvents and ViaVersion look at every packet of every player, so each packet has to be encoded for each player again. The same two servers with every connection hooked (`java=-Dcrowd.hook=true`), again two rounds in opposite order:
+
+| Bots | Server | TPS | Tick, mean | Updates seen per second | Ping, median | Network cores used | Bots that lost their connection |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 250 | before | 20.0 | 36 and 27 ms | 11.1 and 11.7 | 16 and 2 ms | 2.8 and 2.3 | 0 |
+| 250 | **after** | 20.0 | 20 and 22 ms | 12.4 and 12.2 | 0 ms | 1.8 and 2.0 | 0 |
+| 500 | before | 8.2 and 8.4 | 120 and 116 ms | 3.0 and 5.0 | 110 and 101 ms | 3.4 | 2 and 111 |
+| 500 | **after** | 11.0 and 10.0 | 90 and 98 ms | 4.1 and 3.9 | 149 and 176 ms | 3.7 | 31 and 51 |
+
+The region still hands over less, so its tick is shorter. At 500 the network threads stay full and players still time out. The 36 ms in the first round is too high, because other programs were using nine cores at that moment. The hook in this test does nothing itself. Real plugins add their own work.
