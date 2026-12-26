@@ -12,6 +12,8 @@ python3 -B dev/crowd/crowd.py "$EULA" "$TEMP/crowd" \
 
 Options go after a comma: `no-locator-bar`, `network-threads=8` (Paper's `misc.netty-threads`, 4 by default), `files=<folder>` for more configuration files, and `java=<flag>`. With `java=-Dcrowd.hook=true` the test plugin hooks every bot's connection, like ProtocolLib and PacketEvents do for every player.
 
+`--slow 25:400` lets 25 of the bots receive only 400 kbit/s, like players with a bad connection. Their results are listed on their own, in the `slow_` fields.
+
 Each result is one line of JSON, and the raw numbers are saved next to it. `--profile` also records a flight recording of the largest size.
 
 ## Conditions
@@ -34,6 +36,7 @@ The [bots](Swarm.java) act like game clients: they send 20 moves per second what
 | `ping_p50`, `ping_p95` | Milliseconds until the server's network threads answer a client |
 | `network_cores` | CPU cores that the network threads used. There are 4 by default, so close to 4 is full |
 | `mbit_per_bot` | Traffic to each player |
+| `unsent_mb`, `most_unsent_mb` | Data that waited in the server's memory, for all players and for the one with the most |
 | `other_cores` | CPU cores that everything else on the machine used meanwhile |
 
 Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow. Only compare results with a similar `other_cores`: a compiler or a game running next to the benchmark slows the servers down, and not all of them equally.
@@ -113,3 +116,42 @@ The tick gets shorter too, because the region hands each viewer one item instead
 | 500 | **after** | 11.0 and 10.0 | 90 and 98 ms | 4.1 and 3.9 | 149 and 176 ms | 3.7 | 31 and 51 |
 
 The region still hands over less, so its tick is shorter. At 500 the network threads stay full and players still time out. The 36 ms in the first round is too high, because other programs were using nine cores at that moment. The hook in this test does nothing itself. Real plugins add their own work.
+
+## Slow connections, 2026-12-25
+
+250 bots, and 25 of them can only receive a part of what the fight needs (1 Mbit/s). "Without" is `c5460d5d39` and "with" is `c8bdc84474`, which has the [lag shield](../compat/README.md#slow-connections-on-canvas-2641). One round each. The bots with a good connection see no difference (12.3 updates per second, 0 ms ping), and neither does the region (20 TPS, about 24 ms per tick). These are the slow ones:
+
+| Can receive | Lag shield | Timed out | Ping, median | Ping, p95 | Updates seen per second | Waiting for one player |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 kbit/s | without | 25 of 25 | - | - | - | up to 7.8 MB |
+| 400 kbit/s | **with** | 0 | 322 ms | 992 ms | 1.8 | up to 0.06 MB |
+| 800 kbit/s | without | 0 | over 10 s | over 10 s | 9.5, over 10 seconds late | not visible, see below |
+| 800 kbit/s | **with** | 0 | 104 ms | 532 ms | 4.9 | up to 0.06 MB |
+
+Without the lag shield, Linux takes up to 4 MB for each connection before the server notices anything. At 800 kbit/s that was enough to hide the whole delay. The lag shield lets it take only 16 KB ahead.
+
+**500 bots with good connections.** Two rounds in opposite order, and "with plugins" hooks every connection as above:
+
+| Plugins | Lag shield | TPS | Updates seen per second | Ping, median | Network cores used | Bots that lost their connection |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | without | 16.0 and 15.4 | 10.6 and 10.3 | 0 ms | 1.0 | 0 |
+| none | **with** | 15.9 and 15.7 | 10.5 and 10.4 | 0 ms | 0.6 | 0 |
+| with plugins | without | 16.1 and 15.4 | 5.4 and 5.4 | 122 and 100 ms | 3.5 | 17 and 4 |
+| with plugins | **with** | 15.6 and 16.1 | 5.8 and 5.9 | 49 and 46 ms | 3.5 | 0 |
+
+With plugins the network threads are full, so data waits although the connections are good. The lag shield notices that as well, and players no longer time out. Without plugins the network threads have less to do, probably because arm swings are now encoded once too.
+
+These rounds ran just before the last changes to how chunks and late answers are handled. One more round with the finished build gave the same: 15.6 TPS without and with plugins, no lost connections, and 34 ms ping with plugins. The numbers are better than in the section above on both sides, because other programs used less than one core this time, and 3 to 9 cores then.
+
+**Chunks.** One player teleports into new terrain and gets 329 chunks. The number is the longest time that anything else had to wait behind them:
+
+| Can receive | Compression | Without | With | All chunks arrived after |
+| --- | --- | --- | --- | --- |
+| 1 Mbit/s | on | 12.5 s | 0.9 s | 20 s without, 21 s with |
+| 5 Mbit/s | on | 0.0 s | 0.0 s | 7 s both |
+| 1 Mbit/s | off | 43 s | 0.9 s | not within the 55 s of this test |
+| 5 Mbit/s | off | 19 s | 0.6 s | 27 s without, 31 s with |
+
+The world was new each time, and the one with the lag shield had 16% more data. So the chunks do not take longer because of it.
+
+Most networks with a proxy turn compression off on the server behind it, but there the proxy takes the chunks at once and the lag shield [notices later](../compat/README.md#slow-connections-on-canvas-2641).

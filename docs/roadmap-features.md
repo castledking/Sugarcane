@@ -56,12 +56,15 @@ plugin looks at only get part of that: about 8 to 10 TPS, and the network thread
 More network threads (`misc.netty-threads`) are not a fix. With 500 bots, 8 threads sent about a quarter more than 4 and
 used twice the CPU. See the [measurements](../dev/crowd/README.md#the-network-2026-12-25).
 
+The lag shield is done too. A player whose connection cannot keep up gets chunks as they fit, and fewer moves, sounds and
+particles, instead of an ever longer queue. Blocks, chat and inventories are never dropped. It also helps when the network
+threads are full because of packet plugins. See the [check](../dev/compat/README.md#slow-connections-on-canvas-2641) and
+the [measurements](../dev/crowd/README.md#slow-connections-2026-12-25).
+
 | Next | Idea | Today | Plan |
 | --- | --- | --- | --- |
-| 1 | Lag shield | None. Unsent data can grow until the player times out | Above a limit, drop what a newer packet replaces, such as movement, and hold back chunks. Never drop inventory, chat or block changes |
-| 2 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
-
-The lag shield goes first. It protects the server from single players with a slow connection.
+| 1 | Build chunk packets on workers | The region thread copies the chunk and builds the packet | Copy on the region, build and compress on a worker. Anti-xray already edits its copy on one |
+| 2 | Lag shield behind proxies | It only notices late answers, after 1.5 seconds | Let the game confirm chunks, as it does on a vanilla server |
 
 ### 3. One crowded region on several cores
 
