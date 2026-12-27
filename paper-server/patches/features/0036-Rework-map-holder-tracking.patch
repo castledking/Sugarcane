@@ -48,10 +48,10 @@ once the map is shown in an item frame. Locked maps now start without
 player markers, which is consistent and simple.
 
 diff --git a/io/papermc/paper/FeatureHooks.java b/io/papermc/paper/FeatureHooks.java
-index 9f6f20f49acef0f9ad6927ff32d640478b01281a..c77fd7401f713d422212cd01d54196b45a43267d 100644
+index e92518600ee53eec808805448a93273cc4036882..1d2aee74c701b6159cc0e0354e91bd08609a5f4f 100644
 --- a/io/papermc/paper/FeatureHooks.java
 +++ b/io/papermc/paper/FeatureHooks.java
-@@ -141,7 +141,7 @@ public final class FeatureHooks {
+@@ -145,7 +145,7 @@ public final class FeatureHooks {
      }
  
      public static boolean isMapMarkerHiddenFrom(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data, final String decorationKey, final String viewerName) {
@@ -186,10 +186,10 @@ index a6fa7a6a2beb99139278e225f6f9cc7305c5b52a..489fe35b0ad0b608dd1ec100d790aaae
              if (entity.getBukkitEntity() instanceof org.bukkit.inventory.InventoryHolder && (!(entity instanceof ServerPlayer) || entity.getRemovalReason() != Entity.RemovalReason.KILLED)) { // SPIGOT-6876: closeInventory clears death message
                  // Paper start - Fix merchant inventory not closing on entity removal
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index a92d8bc6b8f402696239e991346f8a8ad338558f..4c531debbc411f0301eb3053f6f919ea1ce16e68 100644
+index 07b5861736d72e28df8077bb07500386b1f55b1e..c1cbbf95aa5a00f665ce8d87d8a12f916ae84c7f 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -830,14 +830,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -856,14 +856,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                  if (!this.isSleeping()) {
                      this.awardStat(Stats.TIME_SINCE_REST);
                  }
@@ -209,7 +209,7 @@ index a92d8bc6b8f402696239e991346f8a8ad338558f..4c531debbc411f0301eb3053f6f919ea
  
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
-@@ -914,16 +913,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -940,16 +939,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          }
      }
  

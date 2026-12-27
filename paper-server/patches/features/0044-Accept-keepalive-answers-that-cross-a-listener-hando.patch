@@ -50,10 +50,10 @@ index 66d6af2833d76af28fbeb2ce70c194a559572460..d3e2a1ef72738aef6cce6748e7069c12
          copy.pingCalculator1m.copyFrom(this.pingCalculator1m);
          copy.pingCalculator5s.copyFrom(this.pingCalculator5s);
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 5dbb2849f32ac3418f8fdf76c04022d7e9dc165b..0a25390a538388c8690b435ebc8cb96e8f7d5840 100644
+index 7647a7206d67ac5828feede4e18486598ebe35c0..c809fc1090b5026cad445de3fd3362dc7491039f 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -127,6 +127,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -134,6 +134,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
              }
          }
  

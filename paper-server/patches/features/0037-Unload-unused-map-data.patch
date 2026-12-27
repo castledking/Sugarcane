@@ -24,10 +24,10 @@ MapDataCache is thread-safe, except for unloading, which runs on the thread
 that saves map data.
 
 diff --git a/io/papermc/paper/FeatureHooks.java b/io/papermc/paper/FeatureHooks.java
-index c77fd7401f713d422212cd01d54196b45a43267d..f943a67365d04b72002e88386d7a8d2291b4d48e 100644
+index 1d2aee74c701b6159cc0e0354e91bd08609a5f4f..683ac5fe82d36e88cd9e57bd1c8e73e0b1749db7 100644
 --- a/io/papermc/paper/FeatureHooks.java
 +++ b/io/papermc/paper/FeatureHooks.java
-@@ -145,10 +145,11 @@ public final class FeatureHooks {
+@@ -149,10 +149,11 @@ public final class FeatureHooks {
      }
  
      public static void markMapDirty(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {

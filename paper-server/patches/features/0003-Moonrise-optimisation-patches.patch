@@ -30861,7 +30861,7 @@ index d8778794877c5d2734a812faa04564321cfc5158..30286ad5f552da6bb23fb0d0346154f3
              "Server weather",
              () -> String.format(
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 5653778db0686a704b450205e1f48f802fe64119..f467604a9059f02bb3dd5c454941e0fe1d5ce03e 100644
+index 04144ca8d9dfa29cb2e4dc7948263fd36caeaf31..fa72845b57ec16a08c2a205cfc0832f5ba04e4be 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -210,7 +210,7 @@ import net.minecraft.world.scores.criteria.ObjectiveCriteria;
@@ -30873,7 +30873,7 @@ index 5653778db0686a704b450205e1f48f802fe64119..f467604a9059f02bb3dd5c454941e0fe
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_XZ = 32;
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_Y = 10;
-@@ -441,6 +441,36 @@ public class ServerPlayer extends Player {
+@@ -454,6 +454,36 @@ public class ServerPlayer extends Player {
      public com.destroystokyo.paper.event.entity.@Nullable PlayerNaturallySpawnCreaturesEvent playerNaturallySpawnedEvent; // Paper - PlayerNaturallySpawnCreaturesEvent
      public org.bukkit.event.player.PlayerQuitEvent.@Nullable QuitReason quitReason = null; // Paper - Add API for quit reason; there are a lot of changes to do if we change all methods leading to the event
  
@@ -30910,7 +30910,7 @@ index 5653778db0686a704b450205e1f48f802fe64119..f467604a9059f02bb3dd5c454941e0fe
      public ServerPlayer(final MinecraftServer server, final ServerLevel level, final GameProfile gameProfile, final ClientInformation clientInformation) {
          super(level, gameProfile);
          this.server = server;
-@@ -463,7 +493,7 @@ public class ServerPlayer extends Player {
+@@ -476,7 +506,7 @@ public class ServerPlayer extends Player {
      @Override
      public BlockPos adjustSpawnLocation(final ServerLevel level, final BlockPos spawnSuggestion) {
          CompletableFuture<Vec3> future = PlayerSpawnFinder.findSpawn(level, spawnSuggestion);
@@ -33219,7 +33219,7 @@ index 892b338a2b0a185511c352ca2bb76ee3890836fd..cc938f43c4a5e947ed87ca2001cbaca4
  
      // Paper start - Affects Spawning API
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6ecb9745c2 100644
+index f83bfcaca787e74125763cb893b9c162031463ad..eb94eba73bc32b828b3919825853ff97f2a6a65a 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -85,6 +85,7 @@ import net.minecraft.world.level.storage.LevelData;
@@ -33248,7 +33248,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      @Deprecated
      private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
      private final Holder<DimensionType> dimensionTypeRegistration;
-@@ -191,6 +192,629 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -191,6 +192,634 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
  
      public abstract ResourceKey<net.minecraft.world.level.dimension.LevelStem> getTypeKey();
  
@@ -33456,9 +33456,9 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
 +        final int dy = (int)dyDouble;
 +        final int dz = (int)dzDouble;
 +
-+        final double normalizedDiffX = diffX == 0.0 ? Double.MAX_VALUE : dxDouble / diffX;
-+        final double normalizedDiffY = diffY == 0.0 ? Double.MAX_VALUE : dyDouble / diffY;
-+        final double normalizedDiffZ = diffZ == 0.0 ? Double.MAX_VALUE : dzDouble / diffZ;
++        final double normalizedDiffX = diffX == 0.0 ? Double.MAX_VALUE : Math.min(dxDouble / diffX, Double.MAX_VALUE); // prevent infinity
++        final double normalizedDiffY = diffY == 0.0 ? Double.MAX_VALUE : Math.min(dyDouble / diffY, Double.MAX_VALUE); // prevent infinity
++        final double normalizedDiffZ = diffZ == 0.0 ? Double.MAX_VALUE : Math.min(dzDouble / diffZ, Double.MAX_VALUE); // prevent infinity
 +
 +        double normalizedCurrX = normalizedDiffX * (diffX > 0.0 ? (1.0 - Mth.frac(fromXAdj)) : Mth.frac(fromXAdj));
 +        double normalizedCurrY = normalizedDiffY * (diffY > 0.0 ? (1.0 - Mth.frac(fromYAdj)) : Mth.frac(fromYAdj));
@@ -33484,7 +33484,12 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
 +
 +            if ((chunkDiff | chunkYDiff) != 0) {
 +                if (chunkDiff != 0) {
-+                    lastChunk = level.getChunk(newChunkX, newChunkZ).getSections();
++                    // Prevent raytrace from loading chunks
++                    final LevelChunk chunk = level.getChunkIfLoaded(newChunkX, newChunkZ);
++                    if (chunk == null) {
++                        return miss(clipContext);
++                    }
++                    lastChunk = chunk.getSections();
 +                }
 +                final int sectionY = newChunkY - minSection;
 +                lastSection = sectionY >= 0 && sectionY < lastChunk.length ? lastChunk[sectionY].getStates() : null;
@@ -33878,7 +33883,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      protected Level(
          final WritableLevelData levelData,
          final ResourceKey<Level> dimension,
-@@ -207,6 +831,15 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -207,6 +836,15 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
          java.util.function.Function<org.spigotmc.SpigotWorldConfig, // Spigot - create per world config
          io.papermc.paper.configuration.WorldConfiguration> paperWorldConfigCreator // Paper - create paper world config
      ) {
@@ -33894,7 +33899,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
          final org.bukkit.NamespacedKey worldKey = CraftNamespacedKey.fromMinecraft(dimension.identifier()); // Paper
          this.spigotConfig = new org.spigotmc.SpigotWorldConfig(bukkitName, worldKey); // Spigot
          this.paperConfig = paperWorldConfigCreator.apply(this.spigotConfig); // Paper - create paper world config
-@@ -230,6 +863,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -230,6 +868,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
          this.registryAccess = registryAccess;
          this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
          this.damageSources = new DamageSources(registryAccess);
@@ -33902,7 +33907,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      }
  
      public int getNextEntityId() {
-@@ -508,7 +1142,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -508,7 +1147,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
                  this.setBlocksDirty(pos, oldState, newState);
              }
  
@@ -33911,7 +33916,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
                  this.sendBlockUpdated(pos, oldState, blockState, updateFlags);
              }
  
-@@ -851,6 +1485,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -851,6 +1490,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
          // Paper - Fix MC-117075 use removeAll - remove iterator in favour of indexed for loop, ensuring compile error if something uses iter incorrectly
          boolean tickBlockEntities = this.tickRateManager().runsNormally();
  
@@ -33919,7 +33924,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
          // Paper start - Fix MC-117075 use removeAll
          final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
          toRemove.add(null);
-@@ -861,6 +1496,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -861,6 +1501,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
                  toRemove.add(ticker); // Paper - Fix MC-117075 use removeAll
              } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
                  ticker.tick();
@@ -33931,7 +33936,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
              }
          }
  
-@@ -879,6 +1519,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -879,6 +1524,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
              entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
              // Paper end - Prevent block entity and entity crashes
          }
@@ -33939,7 +33944,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      }
  
      // Paper start - Option to prevent armor stands from doing entity lookups
-@@ -886,7 +1527,14 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -886,7 +1532,14 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
      public boolean noCollision(@Nullable Entity entity, AABB box) {
          if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand && !entity.level().paperConfig().entities.armorStands.doCollisionEntityLookups)
              return false;
@@ -33955,7 +33960,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      }
      // Paper end - Option to prevent armor stands from doing entity lookups
  
-@@ -1031,7 +1679,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -1031,7 +1684,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
          if (!this.isInValidBounds(pos)) {
              return null;
          } else {
@@ -33964,7 +33969,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
                  ? null
                  : this.getChunkAt(pos).getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE);
          }
-@@ -1111,20 +1759,15 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -1111,20 +1764,15 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
      @Override
      public List<Entity> getEntities(final @Nullable Entity except, final AABB bb, final Predicate<? super Entity> selector) {
          Profiler.get().incrementCounter("getEntities");
@@ -33992,7 +33997,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
      }
  
      @Override
-@@ -1140,33 +1783,94 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -1140,33 +1788,94 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
          this.getEntities(type, bb, selector, output, Integer.MAX_VALUE);
      }
  
@@ -34107,7 +34112,7 @@ index f83bfcaca787e74125763cb893b9c162031463ad..c356736c779fc20b6a77ddd442b71b6e
  
      public <T extends Entity> boolean hasEntities(final EntityTypeTest<Entity, T> type, final AABB bb, final Predicate<? super T> selector) {
          Profiler.get().incrementCounter("hasEntities");
-@@ -1482,13 +2186,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
+@@ -1482,13 +2191,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable {
  
      // Paper start - allow patching this logic
      public final int getEntityCount() {
@@ -34146,7 +34151,7 @@ index b4646a4067f5c028f53a04952e4ef404111b1582..ad225fe3eccf6d649566c47f8d6fd162
  
      @Nullable ChunkAccess getChunkIfLoadedImmediately(int x, int z); // Paper - ifLoaded api (we need this since current impl blocks if the chunk is loading)
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
-index 048190a69c69d309f884256ddb588087de6bd779..a2893f4298af62177fc3621603d465e24fe1e2eb 100644
+index 048190a69c69d309f884256ddb588087de6bd779..c394dc9ac745d5a773dc29a9f01a9d2b8cf8741d 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
 @@ -54,6 +54,249 @@ public class ServerExplosion implements Explosion {
@@ -34273,9 +34278,9 @@ index 048190a69c69d309f884256ddb588087de6bd779..a2893f4298af62177fc3621603d465e2
 +        final int dy = (int)dyDouble;
 +        final int dz = (int)dzDouble;
 +
-+        final double normalizedDiffX = diffX == 0.0 ? Double.MAX_VALUE : dxDouble / diffX;
-+        final double normalizedDiffY = diffY == 0.0 ? Double.MAX_VALUE : dyDouble / diffY;
-+        final double normalizedDiffZ = diffZ == 0.0 ? Double.MAX_VALUE : dzDouble / diffZ;
++        final double normalizedDiffX = diffX == 0.0 ? Double.MAX_VALUE : Math.min(dxDouble / diffX, Double.MAX_VALUE); // prevent infinity
++        final double normalizedDiffY = diffY == 0.0 ? Double.MAX_VALUE : Math.min(dyDouble / diffY, Double.MAX_VALUE); // prevent infinity
++        final double normalizedDiffZ = diffZ == 0.0 ? Double.MAX_VALUE : Math.min(dzDouble / diffZ, Double.MAX_VALUE); // prevent infinity
 +
 +        double normalizedCurrX = normalizedDiffX * (diffX > 0.0 ? (1.0 - Mth.frac(fromXAdj)) : Mth.frac(fromXAdj));
 +        double normalizedCurrY = normalizedDiffY * (diffY > 0.0 ? (1.0 - Mth.frac(fromYAdj)) : Mth.frac(fromYAdj));
