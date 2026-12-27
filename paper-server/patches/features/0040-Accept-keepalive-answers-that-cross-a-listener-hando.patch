@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 22:44:28 -0800
+Subject: [PATCH] Accept keepalive answers that cross a listener handoff
+
+ViaBackwards confirms the end of the configuration phase right away for
+clients before 1.20.2, which do not know it. It also drops the keepalive
+answers that clients before 1.19.4 give during that phase. The keepalives
+stayed in the list that both listeners share, so the next answer counted
+as out of order and disconnected the player.
+
+Start the next listener with an empty list, as newer Paper versions do,
+and hand over what has not been answered. Such an answer is accepted once,
+but nothing waits for it.
+
+diff --git a/io/papermc/paper/util/KeepAlive.java b/io/papermc/paper/util/KeepAlive.java
+index 4a2520f554c2ee74faf86d7c93baccf0f391a6b3..beb499b3cc567a12fd47ae1233320040388e38ba 100644
+--- a/io/papermc/paper/util/KeepAlive.java
++++ b/io/papermc/paper/util/KeepAlive.java
+@@ -15,6 +15,37 @@ public class KeepAlive {
+     public final PingCalculator pingCalculator1m = new PingCalculator(java.util.concurrent.TimeUnit.MINUTES.toNanos(1L));
+     public final PingCalculator pingCalculator5s = new PingCalculator(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));
+ 
++    // Sugarcane start - accept keepalive answers that cross a listener handoff
++    private static final long HANDOFF_LIMIT_NS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30L);
++
++    /** Sent by earlier listeners and not answered so far. An answer may still arrive, but nothing waits for it. */
++    private final ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<PendingKeepAlive> beforeHandoff = new ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<>();
++
++    /** Whether this answers something that an earlier listener sent. Only true once for each. */
++    public boolean answersEarlierListener(long challengeId) {
++        return this.beforeHandoff.removeIf((ka) -> ka.challengeId == challengeId);
++    }
++
++    private void addBeforeHandoff(ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<PendingKeepAlive> unanswered, long now) {
++        for (PendingKeepAlive ka : unanswered) {
++            if (now - ka.txTimeNS <= HANDOFF_LIMIT_NS) {
++                this.beforeHandoff.add(ka);
++            }
++        }
++    }
++
++    public KeepAlive copyForListenerHandoff() {
++        KeepAlive copy = new KeepAlive();
++        long now = System.nanoTime();
++        copy.addBeforeHandoff(this.beforeHandoff, now);
++        copy.addBeforeHandoff(this.pendingKeepAlives, now);
++        copy.lastKeepAliveTx = this.lastKeepAliveTx;
++        copy.pingCalculator1m.copyFrom(this.pingCalculator1m);
++        copy.pingCalculator5s.copyFrom(this.pingCalculator5s);
++        return copy;
++    }
++    // Sugarcane end - accept keepalive answers that cross a listener handoff
++
+     public static final class PingCalculator {
+ 
+         private final long intervalNS;
+@@ -28,6 +59,17 @@ public class KeepAlive {
+             this.intervalNS = intervalNS;
+         }
+ 
++        // Sugarcane start - accept keepalive answers that cross a listener handoff
++        private void copyFrom(PingCalculator other) {
++            for (KeepAliveResponse response : other.responses) {
++                this.responses.add(response);
++            }
++            this.timeSumNS = other.timeSumNS;
++            this.timeSumCount = other.timeSumCount;
++            this.lastAverageNS = other.lastAverageNS;
++        }
++        // Sugarcane end - accept keepalive answers that cross a listener handoff
++
+         public void update(KeepAliveResponse response) {
+             long currTime = response.txTimeNS;
+ 
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index b8a4b4cc02a2fc6b70f4b840796eed501aad6239..5a4f8b84d2249f29dc024cdadedfcdd4d6143b57 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -131,6 +131,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+             }
+         }
+ 
++        // Sugarcane - ViaBackwards confirms the end of the configuration phase for clients that do not know it, so their answer can arrive after it
++        if (this.keepAlive.answersEarlierListener(packet.getId())) return;
++
+         if (!this.processedDisconnect) {
+             LOGGER.info("Disconnecting {} for sending keepalive response ({}) without matching challenge!", this.playerProfile().name(), packet.getId());
+             this.disconnectAsync(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT);
+@@ -460,6 +463,6 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+     }
+ 
+     protected CommonListenerCookie createCookie(ClientInformation clientInformation) {
+-        return new CommonListenerCookie(this.playerProfile(), this.latency, clientInformation, this.transferred, this.playerBrand, this.pluginMessagerChannels, this.keepAlive); // Paper
++        return new CommonListenerCookie(this.playerProfile(), this.latency, clientInformation, this.transferred, this.playerBrand, this.pluginMessagerChannels, this.keepAlive.copyForListenerHandoff()); // Paper // Sugarcane - accept keepalive answers that cross a listener handoff
+     }
+ }
