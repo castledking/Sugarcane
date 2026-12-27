@@ -158,7 +158,7 @@
          )
          for (tld in setOf("net", "com", "org")) {
              attributes("$tld/bukkit", "Sealed" to true)
-@@ -212,13 +_,17 @@
+@@ -212,6 +_,10 @@
          excludeTags("Slow")
      }
  
@@ -169,17 +169,12 @@
      // Configure mockito agent that is needed in newer java versions
      val provider = objects.newInstance<MockitoAgentProvider>()
      provider.fileCollection.from(mockitoAgent)
-     jvmArgumentProviders.add(provider)
- 
-     // Hides repeated jline/joml warnings due to forking
--    jvmArgs("--enable-native-access=ALL-UNNAMED")
-+    jvmArgs("-XX:+AllowEnhancedClassRedefinition", "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector")
-     systemProperty("joml.nounsafe", true)
- }
- 
-@@ -257,10 +_,15 @@
+@@ -255,12 +_,17 @@
+         @Suppress("UnstableApiUsage")
+         vendor.set(JvmVendorSpec.JETBRAINS)
      })
-     jvmArgs("-XX:+AllowEnhancedClassRedefinition", "--enable-native-access=ALL-UNNAMED")
+-    jvmArgs("-XX:+AllowEnhancedClassRedefinition", "--enable-native-access=ALL-UNNAMED")
++    jvmArgs("-XX:+AllowEnhancedClassRedefinition", "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector")
  
 -    if (rootProject.childProjects["test-plugin"] != null) {
 -        pluginJars(rootProject.project(":test-plugin").tasks.jar.flatMap { it.archiveFile })
