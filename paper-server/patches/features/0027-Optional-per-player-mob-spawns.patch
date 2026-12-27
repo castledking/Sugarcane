@@ -75,10 +75,10 @@ index 9aa6271a91fb4b008af8c5f611c2133994e7865d..99cee2b996c63f157593360794950caf
              profiler.popPush("tickSpawningChunks");
  
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index d342e439060448fa7a9d6380a2048ad83de00732..9635e242b81dcede3e79d1d5c5e0643e6cb74a1a 100644
+index 82dd87f1ecb8beb2f47779a680354b87761df325..2265ae35f9eab3a82d2ede08a010e31ae8252126 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -426,6 +426,10 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -439,6 +439,10 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      public boolean queueHealthUpdatePacket;
      public net.minecraft.network.protocol.game.@Nullable ClientboundSetHealthPacket queuedHealthUpdatePacket;
      // Paper end - cancellable death event

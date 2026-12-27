@@ -38,6 +38,7 @@ class SpigotPluginProviderFactory implements PluginTypeFactory<SpigotPluginProvi
         }
 
         final List<Path> paperLibraryPaths;
+        final List<Path> pluginClasspath;
         if (configuration.getPaperPluginLoader() != null) {
             final Logger logger = PaperPluginLogger.getLogger(configuration);
             PaperClasspathBuilder builder = new PaperClasspathBuilder(PluginProviderContextImpl.create(
@@ -54,11 +55,13 @@ class SpigotPluginProviderFactory implements PluginTypeFactory<SpigotPluginProvi
             }
 
             paperLibraryPaths = builder.buildLibraryPaths();
+            pluginClasspath = builder.getPluginClasspath();
         } else {
             paperLibraryPaths = null;
+            pluginClasspath = List.of();
         }
 
-        return new SpigotPluginProvider(source, file, configuration, paperLibraryPaths);
+        return new SpigotPluginProvider(source, file, configuration, paperLibraryPaths, pluginClasspath);
     }
 
     @Override
