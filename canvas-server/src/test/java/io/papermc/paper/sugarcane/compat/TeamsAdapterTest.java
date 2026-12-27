@@ -19,7 +19,9 @@ class TeamsAdapterTest {
         assertFalse(TeamsAdapter.requested(meta, "reviewed"));
         when(meta.isFoliaSupported()).thenReturn(true);
         assertTrue(TeamsAdapter.requested(meta, "reviewed"));
-        for (String other : new String[] {"", "deny", "async-only:" + TeamsAdapter.PIN}) {
+        // Drop-in admission requests the same exact build with no local setting.
+        assertTrue(TeamsAdapter.requested(meta, ""));
+        for (String other : new String[] {"deny", "async-only:" + TeamsAdapter.PIN}) {
             assertFalse(TeamsAdapter.requested(meta, other));
         }
         when(meta.getVersion()).thenReturn("5.1.10");

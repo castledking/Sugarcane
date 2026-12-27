@@ -78,6 +78,49 @@ python3 -B dev/compat/check_async.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$
 
 Use the extracted server library tree for `LIBRARIES`. The test covers nested and repeated async callbacks, cancellation by ID and consumer, cleanup on disable, refusal of cross-plugin callbacks, refusal of implicit sync work from an async task, `callSyncMethod` and the existing synchronous profile. A separate native observer disables both the legacy and pinned native probes. Each queues a delayed callback in its own disable event, so slow startup cannot let the timer expire before the test begins. The observer checks for leftover tasks after the deadline. The test fails on a missing marker, even if Java exited cleanly.
 
+### Commands added straight to the command map
+
+Shaded command frameworks register their own `Command` subclass and never touch `plugin.yml`. [This check](check_direct.py) gives four small plugins such commands. Two players 8,192 blocks apart run them, along with the console, RCON and a forwarded sender.
+
+```sh
+python3 -B dev/compat/check_direct.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/direct"
+```
+
+- Immediate and delayed work stays with the player who ran the command, including after a teleport into another region. Console, RCON and forwarded commands stay on the global tick.
+- A command dispatched inside another plugin's command gets its own context. The outer command gets its context back afterwards. Neither plugin can schedule the other's callback.
+- When a player disconnects, their delayed and repeating tasks are cancelled. Rejoining does not revive them.
+- Command work does not reach other players. Changing a player in another region fails with the server's thread check, which logs one expected error. The probe then succeeds through that player's own scheduler.
+- Canvas never runs command blocks, even with `enable-command-block=true`. The check confirms that, then hands the same block sender to the dispatcher on the block's region. Its work stays on that chunk.
+- Native plugins keep the original refusal.
+
+### Background results and commands sent from other regions
+
+Many plugins load data in the background and publish it with `runTask`. That worker belongs to no region, so the publishing step used to be refused. Sugarcane now remembers which player, entity, block or chunk started a one-shot background task and sends the result back to that owner. Callbacks on a `CompletableFuture` keep the owner they were registered from. A command that a plugin dispatches for the console or for another player moves to the thread that owns that sender. The [execution model](../legacy/README.md#execution-model) lists the exact rules.
+
+```sh
+python3 -B dev/compat/check_routing.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/routing"
+```
+
+[RoutingProbe](RoutingProbe.java) runs with two players 8,192 blocks apart, on two boots.
+
+- Results from tasks, nested tasks, futures, the plugin's own executor and `getMainThreadExecutor` come back to the player who asked. A future shared by both players keeps them apart.
+- A result follows a player who teleports to another region. It is dropped when the player leaves.
+- Work started at startup or from the console stays refused, along with repeating background timers, plain threads and `callSyncMethod`. The message says which of these it was.
+- Commands for the console run on the global tick, and commands for another player run in that player's region. A dispatch from a background thread stays refused.
+- Native plugins see no change.
+
+### ResourcePackManager
+
+ResourcePackManager 2.4.6 prepares its pack on async tasks and publishes each result with `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/PackManagerHandoffs.java) sends those callbacks to the global tick for fingerprint `37c1ae7cb2a3f518cacee9c865e956745a640b4df47535772c8c9071539cd3f4` only. It covers the plugin's own startup, its progress bar, pack broadcasts, export notices and the `/logify` result. Its updater and plugin hot swap stay refused.
+
+The changelog notice also stays refused because it writes a plain map and a YAML tree that player regions also write. The plugin prints the refusal once per start or reload and carries on. For that one callback in this exact build, the text says the notice is off and packs are unaffected. The warning is not hidden, and any other refusal keeps its usual diagnostic. Other versions, including 2.4.15 and 2.4.16, need their own review.
+
+```sh
+python3 -B dev/compat/check_rspm.py "$CANVAS" "$MOJANG" "$EULA" "$TEMP/rspm" ResourcePackManager.jar
+```
+
+Two clients 8,192 blocks apart download the pack from the plugin's own HTTP server and compare its SHA-1. The check covers joins, reloads from the console and from a player, a failed download, a rejoin and a restart. A reload sends the pack twice, as stock 2.4.6 does on Paper. The boot runner prints `failed-or-disabled` here because a reload logs the plugin's own shutdown banner. Use the final `PASS` line. Remote hosting, Geyser and integrations with other plugins remain unverified.
+
 ### Asynchronous submissions from a plugin worker
 
 The 26.4.1 probe checks that worker submissions fail during `onLoad`, that `cancelTasks(plugin)` clears an enabled plugin’s queued work, and that a separate plugin thread can then submit a one-shot async task. The opt-in worker profile must run it on Folia's async scheduler. The older profile must refuse the same request. The worker exercises both a direct scheduler call and `BukkitRunnable.runTaskAsynchronously`. The observer tries to reuse both kinds of callback from the other plugin. It must be refused even though the callback classloader matches. Delayed, repeating and synchronous worker requests fail. Disabling the plugin must remove its queued tasks. See [the profile rules](../legacy/README.md#execution-model).
@@ -143,7 +186,9 @@ python3 -B dev/compat/check_portals.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" 
 
 ## AdvancedBan 2.3.0
 
-**Passed the scoped ban regression with the pinned profile on the current four-worker fork.** The online target was kicked, denied on retry and after restart, then allowed back after unban. The other player stayed connected. This replaces the earlier result below for the tested actions.
+**Passes the scoped ban check with four region workers, with a pinned profile and with automatic admission.** The console and a player in another region each ban an online player. Both bans disconnect the target at once. The target is refused on retry and after restart, then allowed back after unban. The other player stays connected.
+
+AdvancedBan runs each command on an async task and hands the result to `runTask`. The [reviewed handoff](../../canvas-server/src/main/java/io/papermc/paper/sugarcane/compat/BanHandoffs.java) sends those callbacks to the global tick for fingerprint `3843ceb7da94f5805f86d4e0d9eb68d32cf850e4586be41b48acdaec6c0ac7aa` only. It covers the kick, the console commands set under `WarnActions`, and the plugin's own punishment events. Without it, a console ban is saved but the player stays online. Builds from `883b84110f` up to this change had that bug. Another plugin that listens to those events runs on the global tick and must schedule its own player or world changes. Other versions need their own review.
 
 **Original failure.** The unmodified release bundle fails strict admission. Both the offline 26.4 Paper control and the fork with a per-build profile enabled the plugin on a fresh world and after restart. Running a real moderation command exposed a failure those lifecycle checks missed.
 
@@ -619,7 +664,7 @@ Two non-operators on distant regions exercised active and idle accrual, permissi
 
 ### Negative controls
 
-NotBounties 1.22.8 declares Folia support but requires a removed Spigot config accessor. A local experiment restoring just that read allowed both boots. A 12-diamond bounty then debited the payer before global recipe discovery failed. No bounty existed after restart. The experiment was discarded. Support requires owner-safe payment, recipe and notification handling plus consistent commit and refund behavior. The plugin remains blocked.
+NotBounties 1.22.8 declares Folia support but requires a removed Spigot config accessor (`Server.Spigot` in the 26.4.1 API carries no `getSpigotConfig()`, and `org.spigotmc.SpigotConfig` is gone with spigot.yml — so this build fails the same way on stock Paper 26.4.1, independent of Sugarcane). A local experiment restoring just that read allowed both boots. A 12-diamond bounty then debited the payer before global recipe discovery failed. No bounty existed after restart. The experiment was discarded. Support requires owner-safe payment, recipe and notification handling plus consistent commit and refund behavior. **Release blocker for this plugin:** do not ship or document NotBounties as compatible until a build exists that starts without restored-API experiments and passes a debit/commit/refund sample across restart; an economy loss with no bounty is disqualifying even if startup is coaxed through.
 
 ## Skript placeholders, block protection and combat on 26.4.1
 
@@ -823,7 +868,7 @@ python3 check_wire.py grim "$SERVER_263" "$MOJANG_263" "$EULA" "$LIBRARIES_263" 
 | 26.3 | 5.12.3-SNAPSHOT and 5.12.3, client protocols 776 and 777 | 2.14.0 | 2.3.74 |
 | 26.4.1 | 5.13.2 and 5.13.2, client protocols 777 and 779 | 2.15.2+4c03c4a6-SNAPSHOT | Untested here |
 
-The Via test checks the protocol reported by the plugin and two direct replies per player on each boot. ViaBackwards 4.2.0 failed initialization. PacketEvents must match each incoming unsigned command to its sender and handler exactly once and unregister the listener with no unmatched packets. Version 2.15.1 reported protocol 778 on native 779 connections. GrimAC uses its own bundled PacketEvents. Only the update lookup is off. The probe checks the registered player UUID, name, world and presence of checks. It makes no claim about detection accuracy.
+The Via test checks the protocol reported by the plugin and two direct replies per player on each boot. ViaBackwards 4.2.0 failed initialization against ViaVersion 5.12.3-SNAPSHOT with a missing `Config(File)` constructor: that pairing mixes Via generations (ViaVersion 5.x `util.Config` only offers `Config(File, Logger)`, verified by `javap` on 5.13.1), so it fails identically on any server and is a version-pairing incompatibility, not a Sugarcane defect. Matched generations (5.13.2 + 5.13.2 on 26.4.1) pass with players; no compatibility shim for the removed Via API will be added. PacketEvents must match each incoming unsigned command to its sender and handler exactly once and unregister the listener with no unmatched packets. Version 2.15.1 reported protocol 778 on native 779 connections. GrimAC uses its own bundled PacketEvents. Only the update lookup is off. The probe checks the registered player UUID, name, world and presence of checks. It makes no claim about detection accuracy.
 
 ## Concurrent AuraSkills menus
 
@@ -1072,6 +1117,22 @@ intact. No treasure was saved. A fix needs to capture chunk data on its owner,
 coordinate shared search state and place the distant chest on its own region.
 Retest both the map and the destination chest before claiming success.
 
+Bytecode audit of the pinned build (`ecbd4e7b…31a9`, Hangar) confirms the
+mechanism: `management/TreasureLocator` chains `CompletableFuture` stages
+through `Bukkit.getScheduler().getMainThreadExecutor(plugin)` and then reads
+live chunk state (`Location.getChunk()`) for a *distant* target chunk inside
+those callbacks, after fetching chunks with the proper Paper async APIs
+(`World.getChunkAtAsyncUrgently`). The intended owner at callback time is
+the target chunk's region, which no executor can infer from the callback
+alone — the search originates with a player, but completes against a far
+chunk, and the intermediate stages also touch live chunk objects from the
+common pool. A safe generalized fix would need snapshot semantics for chunk
+reads inside legacy main-executor callbacks (capture an immutable chunk
+snapshot on its owner, serve reads from it), which is a measured compat
+design step, not a routing tweak; silently running such callbacks on the
+global region is the ownership bypass this project rejects. Until that
+exists, OkTreasures remains excluded rather than adapted per-plugin.
+
 ## Vault 1.7.3-b131, LuckPerms 5.5.96 and EssentialsX 2.22.0
 
 This 26.4.1 test uses **original Vault**. The other shop tests that use
@@ -1103,3 +1164,373 @@ records the error and requires that exact exception to the clean startup
 criteria. This test does not cover Vault's fallback providers, formatted chat,
 failed withdrawals, offline accounts, simultaneous changes to one account or
 payments across owners.
+
+## PlayTimeManager 4.0.0 on Canvas 26.4.1
+
+Supply the reviewed archive (`79ce2992…0a9bc`). It is admitted automatically
+by exact fingerprint; set `LAB_AUTO=1` to run this check with no
+compatibility config file at all.
+
+```sh
+python3 -B dev/compat/check_playtime.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$TEMP/playtime" "$PLAYTIMEMANAGER"
+```
+
+The join callback is rebound to the joining player's scheduler, quit saves
+and the cached leaderboard publish run on the global tick, and the two
+leaderboard queries read detached database rows instead of live users. The
+offline database load completion also publishes on the global tick. Its
+consumers (streak resets, cycle windows, future completion) only read the
+detached row, so no region is inferred for them. Two players 8,192 blocks
+apart accrue playtime across both boots, and the SQLite rows and journal
+survive restart. The unpatched build records zero playtime and denies the
+offline-load completions on restart. Lookups that find a live or cached user
+still deliver through the stock synchronous task, so an async caller hitting
+those two exits remains fail-closed and untested.
+
+## PetTeleport_Improved 1.0.0 on Canvas 26.4.1
+
+Supply the reviewed archive (`ad644349…23801`). The runner builds the
+disposable PetLab fixture. The plugin is admitted automatically by exact
+fingerprint; set `LAB_AUTO=1` to run with no compatibility config file.
+**Keep PetLab out of live plugin directories.**
+
+```sh
+python3 -B dev/compat/check_pets.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/pets" "$PET_TELEPORT"
+```
+
+The stock command and world-change callbacks scan every world and teleport
+synchronously. The reviewed build replaces both scans with an index of
+loaded tamed, sittable pets. Ownership, sitting state, validity and world
+are rechecked on each pet's own thread before an asynchronous teleport, and
+the result message is sent on the caller's thread. Canvas also fires
+`PlayerChangedWorldEvent` once per player after an async world arrival
+(minecraft feature 0024), which the stock world-change listener depends on.
+The fixture separates the players by 8,192 blocks with a standing wolf, a
+sitting wolf and another player's wolf. Only the caller's standing wolf
+crosses, follows through both world changes on both boots, and no ownership
+error is logged. Pets in unloaded chunks are not in the index and are not
+recalled. The unpatched build logs ownership exceptions on both boots and
+the wolf never arrives.
+
+## LibsDisguises 26.12.15 on Canvas 26.4.1
+
+Supply a reviewed archive (`945e69c2…68e5d2` free b1860, `3919e98e…2433ae`
+free b1858 or `af746cfa…6b946` premium b1858) and its packetevents dependency.
+All are admitted automatically by exact fingerprint with no compatibility
+config file. The b1858 builds only name 26.4, so Sugarcane adds 26.4.1 to
+their v26_R4 entry in memory, as upstream did in b1860.
+
+```sh
+python3 -B dev/compat/check_disguises.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/disguises" "$LIBSDISGUISES" "$PACKETEVENTS"
+```
+
+These builds ship no `v26_R4_Folia` reflection manager, so stock Folia
+startup fails before any disguise values load. The reviewed build loads its
+v26_R4 manager instead, with the entity tracker using the ownership-checked
+moonrise lookup the missing Folia class provided. The fixture disguises one
+player as a cow through the vendor API, has a second player verify the
+disguise type, then clears it, on both boots. Packet-level self-view after
+long same-world teleports is not covered here.
+
+## Empty block boxes on Canvas 26.4.1
+
+`Block#getBoundingBox()` returns an empty box at 0, 0, 0 for air and other blocks without a shape. Placement plugins pass it to `getNearbyEntities` to ask whether anyone is in the way. Canvas refused that lookup unless the caller owned the region at the world's origin, so some custom blocks could only replace grass and similar plants. The lookup now returns an empty list from any region. A box with any size still needs its owner, and the owner of the origin gets the same answer as before.
+
+```sh
+python3 -B dev/compat/check_empty_box.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/empty-box"
+```
+
+## The locator bar on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_locator.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/locator"
+```
+
+[This check](check_locator.py) compares every dot that a client receives with where the other player really is. It also runs on 26.3 and 26.4: pass that server and the matching Mojang jar. It covers:
+
+- A walk next to the watching player, one out of tracking range, one out of view, one past 332 blocks and one in another region. It also counts the packets: ten blocks next to somebody took 30, and now take 4.
+- Sneaking, hiding with a plugin, the game rule, leaving, joining without moving, and an entity with a dot.
+- Changing worlds. One player enters the Nether and leaves again after one to three ticks, 40 times, while six runners in other regions there keep sending updates. Before [Canvas #395](https://github.com/CraftCanvasMC/Canvas/pull/395), a runner's dot stayed on the bar in the Overworld within the first ten tries.
+
+A dot of a player nearby may be up to three blocks behind in the packets. The game client then draws it at the player itself, so nothing is late on the screen. A plugin that shows a player as another entity can break that link, and the dot is then up to two blocks off until the player stops.
+
+## Attributes on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_attributes.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/attributes"
+```
+
+Armor that loses durability takes its modifiers off and puts the same ones back on. Minecraft then sends all of them to everyone nearby after every hit. Sugarcane only sends viewers what differs from the last time.
+
+[This check](check_attributes.py) collects what each client was sent about a player and a villager, and compares it with the real values on the server. It covers:
+
+- Ten hits on worn armor. Viewers used to get ten packets and now get none. The player who is hit still gets them all.
+- Putting armor on, taking it off, breaking it, and a speed effect that starts and ends.
+- A value that changes and changes back before the next update, also when a player starts to see the entity in between. Without its own handling, that player would keep the wrong value.
+- A player who joins later.
+
+## Packets encoded once on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_shared.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/shared"
+```
+
+Everything an entity does in a tick is turned into bytes once, and every viewer gets a copy. Before, each viewer's connection did that work again for every packet. Block changes and sounds work the same way. The setting is `networking.encode-shared-packets-once` in `canvas-server.yml`. It is on by default and can be changed while the server runs.
+
+Some packets still go out one by one:
+
+- Everything for players whose packets a plugin looks at, for example with ProtocolLib, PacketEvents or ViaVersion. Those plugins usually look at every player, so a server with one of them [gains less](../crowd/README.md#the-network-2026-12-25).
+- Packets with text in them, because plugins can translate it for each player.
+
+[This check](check_shared.py) has three players watch a player, a villager and a minecart for three seconds while they move, fight, ride, change clothes, disappear and come back. One viewer's connection is hooked the way those plugins do it, and one viewer plays in German. After a restart the same happens with the setting off. It expects that:
+
+- The normal and the hooked viewer were sent exactly the same bytes, in the same order.
+- The German viewer got the German name and the others the English one. Everything else is the same.
+- When a player is hidden and shown again in the middle of a tick, viewers first get what that player did before.
+
+A server without the rules for text and order fails the last two.
+
+With `--packet-plugins` it runs together with real packet plugins. Nobody then gets a copy, and everything else has to stay the same. This passed with compression on, with ViaVersion 5.13.3-SNAPSHOT alone, and with it, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT together.
+
+## Slow connections on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_shield.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/shield"
+```
+
+When a player's connection cannot keep up, everything used to wait in the server's memory in order. The player saw an ever older world and timed out in the end. The server now measures how long data waits for each player and sends less to those who are behind:
+
+| Waits for | What changes for this player |
+| --- | --- |
+| About 0.1 seconds | Chunks wait until there is room for them |
+| 0.25 seconds | Entities more than 8 blocks away move every 4 ticks. After each further half second this doubles, up to every 32 ticks, and closer entities then slow down as well. Equipment and the locator bar follow the same rhythm, and arm swings are left out |
+| Still 0.25 seconds, half a second later | Sounds and particles from more than 8 blocks away are left out as well |
+| 1 second | No moves until it is less |
+
+What was skipped is replaced by the entity's exact position and its latest equipment. Inventories, chat, blocks, health, effects, names, music and everything a plugin sends to one player are never skipped. When the connection recovers, all of this goes back step by step, about 2 seconds each. The setting is `networking.lag-shield` in `canvas-server.yml`. It is on by default. `/sugarcane network` shows who gets fewer updates.
+
+[This check](check_shield.py) has three players watch 100 villagers, some items and a minecart for 17 seconds while they move, change clothes, swap hands, ride and make noise. For half of that time, two of the players can only receive a part of it. One of these two is behind a proxy that takes everything from the server at once. All three work out where everything is, like a game client does. It expects that:
+
+- Wherever a slow player sees something, it really was there at some time, with those items.
+- In the end all three know exactly the same, and it is what the server knows.
+- Blocks, inventories, names and records arrive complete and in order.
+- Data waits less than 3 seconds for the slow player, although the connection breaks down from one moment to the next. All chunks arrive after a long teleport.
+- The normal player gets everything at once.
+
+After a restart the same happens with the setting off, and then the data has to pile up. Two servers with a mistake put in on purpose fail: one that continues with ordinary moves before the position was sent, and one that forgets about swapped hands. With `--packet-plugins` it runs together with real packet plugins. This passed with ViaVersion 5.13.3-SNAPSHOT, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT together.
+
+What it does not solve:
+
+- **Behind a proxy or a tunnel, and on Windows, it reacts later.** There the server cannot see what is still waiting on the way. It only notices that the player takes more than 1.5 seconds to answer. By then a lot of chunks can already be on their way.
+- A connection that is too slow for blocks, chat and inventories alone still times out.
+- Changing the setting while the server runs only works fully for players who join afterwards.
+- Nobody has looked at this in a real game client yet.
+
+The [crowd fight](../crowd/README.md#slow-connections-2026-12-25) has numbers for 250 and 500 players.
+
+## Chunks compressed by workers on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_chunks.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/chunks"
+```
+
+A chunk takes about 0.14 ms to compress, about as long as everything else a player needs in a tick. A few network threads serve all players, so when some of them flew around or joined, everybody's moves and hits waited. Packets of 8 KB and more, which are nearly always chunks, are now compressed by the server's worker threads:
+
+- Whatever is sent to the same player after a chunk waits for it, so everything arrives in the same order as before.
+- A chunk that is sent again without a change is not compressed again. That is common at a spawn, or when many players join at once. Up to 16 MB of finished chunks are kept for 5 minutes.
+- When all workers are busy for 10 ms, the network thread does it itself.
+- This happens behind everything that plugins put into a connection, so ProtocolLib, PacketEvents and ViaVersion do not notice it.
+
+The setting is `networking.compress-on-workers` in `canvas-server.yml`, on by default. It can be changed while the server runs. **It does nothing where the server does not compress**, which is usual behind Velocity or BungeeCord (`network-compression-threshold=-1`). There the proxy compresses.
+
+[This check](check_chunks.py) has three players travel back and forth between two places, and one of them has a hooked connection. The 18 chunks there have sections with 2 to 500 kinds of blocks, so that every way to store and send a section is used, as well as chests and signs. For 15 seconds, 7 blocks change in each of them in every tick. Every change is sent only once: a player who gets it before the chunk, or gets a chunk that is older than the change, stays wrong. The check applies everything that a player is told, in the same order, and expects that:
+
+- No player hears about a block in a chunk that has not arrived yet.
+- In the end all three see exactly the blocks that the server has.
+- When nothing changes anymore, chunks are the same bytes as those that the game writes on its own, with the setting on and off.
+- After a restart with anti-xray, only diamonds may look like stone, and every diamond inside of stone must.
+
+It passes plain and together with ViaVersion 5.13.3-SNAPSHOT, ViaBackwards 5.13.2, ProtocolLib and PacketEvents 2.15.2-SNAPSHOT (`--packet-plugins`). A server with a mistake put in on purpose, where small packets do not wait for chunks, fails in about 200 places.
+
+The [crowd fight](../crowd/README.md#travelling-players-2026-12-26) has numbers for 100 and 250 players who travel.
+
+## The `/sugarcane` command on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_admin.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/admin"
+```
+
+[This check](check_admin.py) runs the reports and changes settings with two operators in separate regions, then restarts. It covers:
+
+- `status`, `regions`, `network` and `doctor`, with one plugin blocked on purpose and one that is refused an action. The saved report has no player names or coordinates.
+- A setting that applies at once, one that waits for a restart, and both after the restart. Comments and the rest of each file stay as they were.
+- Refused values: a word where a number belongs, a number out of range, an unknown choice, an unknown file and a secret. The file and the running server stay as they were, and the secret is never printed.
+- Two operators who save different settings of the same file at the same moment. Both are kept.
+- A player without the permission.
+- A loaded barrel keeps its 27 slots when the rows are changed, and has 54 after the restart. `/canvas reload` used to change it at once, with the barrel's items loaded.
+
+The menu is checked by its packets and by running what its buttons send. Nobody has looked at it in the game yet.
+
+## Plugins from the FlameMC list on Canvas 26.4.1
+
+[This check](check_flame.py) runs one plugin at a time with two clients and its default settings, across two boots. The players stand 8,192 blocks apart unless the feature needs them together. A [native probe](FlameProbe.java) reads items, entities and balances on the region that owns them, so a plugin's own success message is never enough.
+
+```sh
+python3 -B dev/compat/check_flame.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/flame" "$VAULT" PLUGIN.jar [DEPENDENCY.jar ...]
+```
+
+Results with background routing and the permission fix. ChatBubbles, osNewbie, BattlePass and CombatLog also pass the same check on plain Paper.
+
+| Plugin | JAR SHA-256 | Result |
+| --- | --- | --- |
+| Anti-Silverfish-Farm 1.0 | `6620d861…b45d` | Passes. Infested spawns are stopped in both regions and ordinary silverfish stay |
+| Badwords 1.0 | `3398c565…8b36` | Passes. A blocked word never reaches the other player, and the list survives a restart |
+| ChatBubbles 1.21.0.a.1 | `d6e47782…dcf6` | Passes with DecentHolograms `2.10.3-SNAPSHOT+4c03c4a`. Players need its permissions by default. DecentHolograms `b9cd33a` and `c649eaa` refuse this server |
+| osNewbie 1.9.6 | `2090f3ab…1f49` | Passes. Protection blocks attacks and falls, ends on command, and the console can renew it for a player in another region. Give `--cached` a Maven folder with its two libraries |
+| PlayerWarps 2.1 (Mamtak) | `eb5963fc…678d` | Passes. Command, menu and search teleports cross regions. Only owners can rename |
+| SetModelData 1.0.0 | `843b587a…4a67` | Passes. Operators can set a model and other players are refused |
+| BattlePass 1.3.0 (ResistanceCore) | `0d591ae4…50d7` | Passes. Each reward arrives once, with its console command, and stays claimed after a restart. **Do not use it on `a8b462c861` or older**, where players can claim the same reward again |
+| CombatLog 1.21 (Nikey) | `355def9e…fb3b` | Passes. Tags, timers, the logout command, broadcast and kill work. On `a8b462c861` the command is refused and the broadcast reaches only the console |
+| PlayerAuctions 3.1.0 (MinekartaStudio) | `f9038389…2c2f` | Does not start on 26.4.1. Its command library cannot find an item method, and plain Paper fails the same way |
+
+The script shortens one BattlePass quest and turns on two CombatLog punishments. Everything else stays at its default. This check does not cover other settings, integrations or larger groups of players.
+
+### Eight more, with the December 24 fixes
+
+All eight declare Folia support. Six needed a server change first.
+
+| Plugin | JAR SHA-256 | Result |
+| --- | --- | --- |
+| HeadDatabase 4.24.0 | `722a9440…3df2` | Passes. Menu, search, taking a head, console gifts and the refusal for other players work. Before, no menu opened. The heads are made up for the test, because the real list is an online download |
+| InteractionVisualizer 2026.1.6.0 | `d56186be…6877` | Passes without a server change. Two players see a furnace's display and a distant one does not. After a teleport it appears once the player walks into another chunk. In 1 of 22 boots its furnace timer fired while the plugin was shutting down and logged an error. Nothing was lost, and the check prints a note when it happens |
+| InteractiveChat 2026.1.4.0 | `19e8778b…9190` | Passes with ProtocolLib, PlaceholderAPI, VaultUnlocked and LuckPerms. A shared item and inventory open for a player in another region. LuckPerms with its default settings used to halt the server when an operator joined |
+| Kingdoms 1.17.28 | `064b1dcd…0b46` | Passes. Creating two kingdoms at once, land protection, building at home and `/k home` across regions work. Before, it disabled itself, on Paper too |
+| NotBounties 1.22.38 | `3a025ed2…092e` | Passes with a Vault economy. Each bounty is paid for once and claimed once, also after a restart. Before, it disabled itself, on Paper too. Item payments are untested. **Do not use 1.22.8**, which could take payment without setting a bounty |
+| Oraxen 1.222.1 | `6c8ec28e…914e` | Passes without a server change. Item menu, giving, placing a custom block and keeping it after a restart work. Its resource pack was not sent to players |
+| UltimateAutoRestart 2026.11 | `dc1b49da…9320` | Passes. The countdown reaches both players and the start script runs once per restart. Before, the restart did nothing |
+| UltraCosmetics 3.17-DEV-b3 | `01a08743…42ce` | Passes with LibsDisguises, PacketEvents and VaultUnlocked. A pet follows its owner across regions and worlds, on foot and in the air. A neighbour sees a morph start and end. Other cosmetics are untested |
+
+Plain Paper gives the same UltraCosmetics pet and InteractionVisualizer results. `--cached` takes the folder with the libraries that a plugin downloads. For Kingdoms that is its own `libs` folder, and for InteractiveChat it is the one of LuckPerms.
+
+### Thirty-three that had only been started
+
+These plugins had started and stopped cleanly before, but nobody had played on a server with them. [Their steps and expected results](tryouts.json) are plain text, one list per plugin, and [this check](check_tryout.py) follows them. Two players stand in separate regions, and every expected line has to appear in order, on the first boot and after a restart. Name the plugin, then give its jar and its dependencies.
+
+```sh
+python3 -B dev/compat/check_tryout.py "$CANVAS" "$MOJANG" "$EULA" "$LIBRARIES" "$TEMP/tryout" "$VAULT" CoreProtect CoreProtect.jar
+```
+
+All 33 pass. Only Oneblock needed a server change. Before it, the second player could not join an island in another region, although nothing went wrong while the server started.
+
+| Plugin | JAR SHA-256 | What works, and what was not tried |
+| --- | --- | --- |
+| AdvancedEnchantments 9.25.1 | `efded336…bc21` | An enchanted pickaxe smelts the ore it mines and keeps its enchant after a restart. The menus open and a book reaches a player in another region. Enchants that act in combat are untested. |
+| ajLeaderboards 2.11.0 | `e4cdc0b0…14c5` | A board ranks two players from different regions and keeps the order after a restart. With PlaceholderAPI and AuraSkills. Signs, heads and other databases are untested. |
+| AnarchyExploitFixes 2.7.14 | `2d7924a5…952c` | With one ban list switched on, placed bedrock and barriers disappear from the world and the inventory, also after a reload and a restart. With PacketEvents and NBTAPI. Its other fixes are untested. It checks a player at most every 3 seconds, on Paper too. |
+| AuraMobs 2.3.0 | `94ee60d0…3846` | Mobs in two regions get levels, more health and a name that follows damage. Levels survive a restart. With AuraSkills. Bosses and per-world settings are untested. |
+| AxSellwands 1.18.0 | `ae4af499…c563` | Tested on **26.4**, because the plugin does not support 26.4.1. Two players sell a chest in two regions at once, are paid the right amounts and the chests are empty, also after a restart. With VaultUnlocked. Limits, multipliers and other price sources are untested. |
+| ChatCop 1.1.0 | `f2f3d76b…79dd` | Mutes hold and end, swearing is censored, shouting is blocked and a warning arrives. Slow mode and the chat lock are untested. |
+| Chunky 1.5.120 | `9a389d6f…1b4a` | Generates an area, pauses, continues after a restart and cancels. Only on a flat test world. |
+| CommandWhitelist 2.13.1 | `2dd0cf43…f67f` | Hides commands, and a command added to the list works at once and after a restart. |
+| CoreProtect 25.0 | `201ce689…aa32` | Lookup, rollback and restore change only the blocks of the chosen player, also after a restart. Status and the inspector answer. Containers, large rollbacks and MySQL are untested. |
+| CraftEngine 26.11 | `fe8d4cb4…ae6b` | Custom blocks, tinted glass and a bench can be placed and broken in two regions, and are still there after a restart. Both players receive its resource pack when they join after a restart. `/ce item give` and `/ce item browser` fail, on Paper too. |
+| CrazyCrates 26.1.2-e78bd6c | `19412c4f…cc76` | Opening with a physical key at a crate, with a virtual key and by force all pay out. Two players in two regions. `forceopen` for a player in another region is refused. |
+| CrazyVouchers 6.0.2 | `c08ef593…528e` | A voucher given across regions pays out once and the items survive a restart. Use 6.0.2 or newer. 3.6.4 does not work on 26.4.1, on Paper either. |
+| DeluxeTags 1.10.1-Release | `c622bfa8…a285` | Menu, choosing a tag and the placeholder work, and the tag survives a restart. With PlaceholderAPI. |
+| EternalCombat 2.6.0-SNAPSHOT+3 | `b4265676…415e` | A hit tags both players, commands are blocked, an operator can end a fight, and leaving in combat kills. With PacketEvents. The knockback border and pearl settings are untested. |
+| EvenMoreFish 2.6.0 | `380ccb78…151b` | Fish given across regions can be sold in the shop and with a command, and a contest starts and ends for everyone. With VaultUnlocked. Catching a fish with a rod is untested. |
+| ExtendedHorizons 4.0.5 | `ca7ba9da…e67e` | A player with a longer view distance receives chunks around a distant player that the server alone does not send. Also after a restart. With MapacheeeLib. Bedrock players and permission limits are untested. |
+| GSit 3.9.0 | `6e27c862…6799` | Sitting, lying and standing up again work, a seat goes away when its player leaves or teleports to another region. Sitting on other players is untested. |
+| HeadsAnywhere 1.3 | `9458967b…cade` | The placeholder draws a player's head from a picture service. With PlaceholderAPI. The picture service was a stand-in. |
+| ImageFrame 2026.1.7.0 | `5cb6569a…be21` | A picture from a web address becomes a map, other players are refused, and it survives a restart. The picture itself was not looked at. |
+| Jobs 5.2.6.7 | `21dfc80e…3b3f` | Two players join a job, dig in two regions and are paid the right amounts. Levels survive a restart. With CMILib and VaultUnlocked. |
+| JustRTP 3.8.4 | `243ae2a3…a489` | Random teleports for yourself and for a player in another region arrive on the ground, also after a restart. Zones, costs and queues are untested. |
+| LagFixer 1.7.2 [folia build] | `cdc78970…caa9` | Menu and monitor open, and a cleanup removes items in both regions. Its other modules are untested. Items younger than 10 seconds stay, by default. |
+| Lootin 14.0.2 | `1d1d6ec5…70f5` | Two players find their own loot in the same chest, and what one took stays gone after a restart. |
+| Oneblock 1.6.3 | `6f6f45b1…db7d` | Two players create islands 100 and 1,000 blocks apart, mine, invite, reset, visit, leave and clear, also after a restart. With LuckPerms. **Needs the December 25 server change.** Clearing is refused when islands are thousands of blocks apart. |
+| PlugManX 3.0.2 | `2879b177…9909` | Listing, looking up and stopping a plugin work. Starting a stopped plugin again fails, on Paper too. |
+| ProtectionStones 2.10.6 | `dbe4dabe…1ade` | A stone protects its land from a stranger, a member may dig, home teleports across regions, and all of it holds after a restart. With WorldEdit, WorldGuard and VaultUnlocked. `/ps view` shows no border, because its particles are larger than Paper allows. |
+| ProtocolLib 5.5.0-SNAPSHOT | `aa35fddd…ce5c` | Listeners see what is sent to and received from a player in another region, and can be removed. |
+| QuickShop-Hikari 6.3.0.5 | `71426669…4294` | A chest shop is created in chat, sells the right number once and moves the money once, also after a restart. With VaultUnlocked. Displays, buying shops and MySQL are untested. |
+| SkinsRestorer 15.12.7 | `d0e39d8b…ccc3` | A skin set by its player or by an operator reaches both players at once and after a restart. Fetching skins from Mojang is untested, because the test server has no network. |
+| TAB 6.2.2-SNAPSHOT | `01e1b324…956b` | Prefixes in the player list and above heads reach both players, survive a rejoin and a restart, and follow a reload. With LuckPerms. Scoreboard, boss bar and proxies are untested. |
+| TotemCooldown 1.0 | `c034c95d…ed6d` | The first totem saves a player and a second one right after it does not. |
+| VotingPlugin 7.1.1 | `e2120aec…8a06` | A vote reaches both players and pays points, menus open, and points survive a restart. With VaultUnlocked. Real votes over the network are untested. |
+| WorldGuard 7.0.19+2400-f395a16 | `396df065…ca03` | A stranger cannot dig in a region, the owner and a member can, and flags and members survive a restart. With WorldEdit. |
+
+Add `--stock` to run the same steps on plain Paper. That is how the problems marked "on Paper too" were found. `--cached` takes a folder that is copied over the new server folder, for libraries that a plugin would download. The client accepts resource packs like the game does. CraftEngine makes players wait for that answer after a restart.
+
+## PlaceholderAPI 2.12.3 on Canvas 26.4.1
+
+```sh
+python3 -B dev/compat/check_papi.py "$CANVAS" "$MOJANG" "$EULA" \
+  "$LIBRARIES" "$TEMP/papi" "$PLACEHOLDERAPI"
+```
+
+The pinned JAR (`fde03259…a437`) starts cleanly on both boots with its own
+supported offline settings (`check_updates`, `cloud_enabled` and
+`detect_malicious_expansions` set to false in the seeded config; the JAR is
+digest-checked unmodified). Earlier "Errors" classifications were solely
+the anti-malware hash-list download failing in network isolation, which is
+inconclusive for region threading. A test-only expansion
+([PapiProbe.java](PapiProbe.java)) is resolved by two players 8,192 blocks
+apart for themselves and each other on both boots, with zero plugin
+errors. eCloud downloads and third-party expansions beyond the probe are
+outside this sample; combined trials (DeluxeMenus, BetterTeams,
+skript-placeholders) already exercised those plugins' own expansions
+through PlaceholderAPI with players.
+
+## HeadDatabase 4.24.0 — blocked by network isolation only
+
+**Update 2026-12-24.** The plugin also reads heads from a `local.database` file,
+so it can start offline. Its menus did not open on Canvas, which is now fixed.
+See [the player check](#eight-more-with-the-december-24-fixes).
+
+In the isolated lab the plugin disables itself after its database download
+fails (`failed-or-disabled` on both boots, trial `current-supplied-run`).
+That is an isolation artifact, not a threading result: the pinned JAR
+(`722a9440…3df2`, native Folia declaration) booted once *with* network on
+the patch-0025 fork JAR loaded 94,637 heads and 18 featured tags cleanly
+one second after `Done`, with only an economy-absent warning. The head
+database is fetched into memory on every enable — no on-disk cache exists
+to seed (the data folder holds only config and language files) — so an
+offline lifecycle pass is impossible by construction. Disposition:
+compatible-by-evidence online; GUI browsing, category purchases with an
+economy present, and per-viewer behavior remain untested with players.
+Do not count the isolated disablement against region threading.
+
+## Kingdoms 1.17.10-BETA — blocked upstream (XSeries generation)
+
+**Update 2026-12-24.** Kingdoms 1.17.28 works. See
+[the player check](#eight-more-with-the-december-24-fixes).
+
+Keep off the passing list. With dependencies cached, Kingdoms disables
+itself on both boots: its shaded XSeries derives the NMS package version
+from the old versioned CraftBukkit package name, which no longer exists on
+Mojang-mapped 26.x servers, so version detection yields null and it looks
+up `net.minecraft.server.null.ServerPlayer` / `EntityPlayer` before giving
+up. This is an upstream XSeries/Kingdoms generation gap (that XSeries
+line's supported range ends at the 1.21 generation), not a region-threading
+failure: it reproduces before any world access, and Kingdoms' deep NMS
+usage (turrets, invasions) would need real 26.x mappings behind the
+detection fix. Sugarcane will not fake versioned CraftBukkit packages or
+NMS class names to get past detection. Disposition: blocked on an upstream
+Kingdoms build with current XSeries; the premium trial JAR is no longer on
+disk locally, so retesting also needs it re-supplied.
+
+## FancyHolograms and FancyNpcs versions
+
+FlameMC's requested exact builds (FancyHolograms 2.11.0+193, FancyNpcs
+2.11.0) refuse the server version and self-disable on both 26.3 and
+26.4.1 — their own upstream supported-version gate predates 26.x, so no
+Sugarcane change is appropriate and no gate will be bypassed. The
+supported line works: 2.12.x passed two boots earlier, and the current
+2.13.0 pair (Modrinth, `2a2f72bd…5e99` / `37625a64…c18e`, both listing
+26.4.1) starts cleanly with zero plugin errors on both boots under
+`boot.py --region` on the patch-0025 fork JAR (only offline
+update-check noise in the isolated namespace). Player-level hologram
+and NPC behavior (creation, per-viewer visibility across regions,
+interaction) remains untested and is the open item for this pair.

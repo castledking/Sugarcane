@@ -51,10 +51,10 @@ index df638cef3b9d17019e1b53a7c680e9e3251fad77..bbd5ad536533374df203623a9cfd0deb
                              ServerPlayer.placeEnderPearlTicket(level, loadedEntity.chunkPosition());
                              if (GlobalConfiguration.getInstance().logs.logEnderPearlRewriteActions) {
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 56b098314f1b2ba068b8746b41bbaf04a01e3cb2..58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61 100644
+index 54dc89ad98b76e740b567519191211d6204fc330..97560e05dbf070c35b78c06b410191b7c037006c 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -911,17 +911,70 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -924,17 +924,70 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          MinecraftServer.getServer().pearls.spawnPearls(this); // Canvas - region threading
      }
  

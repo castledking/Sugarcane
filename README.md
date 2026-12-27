@@ -2,9 +2,9 @@
 
 # Sugarcane on Canvas · Minecraft 26.4.1
 
-This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
+This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/080f5ae84ae97b75a0fae2e5e751ab598f8f9886) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
 
-Use a disposable world. Keep production servers on the [published Paper builds](https://castled.codes/sugarcane/downloads) during development. Minecraft 26.4.1 uses protocol 779 and world data version 5141. Keep an untouched 26.4 backup before testing the upgrade. See the [version matrix and checks](docs/release-lines.md).
+Build 16 is its first [download](https://castled.codes/sugarcane/downloads#canvas), a test version. Use a copy of your world and keep production servers on the [Paper builds](https://castled.codes/sugarcane/downloads). Minecraft 26.4.1 uses protocol 779 and world data version 5141. Keep an untouched 26.4 backup before testing the upgrade. See the [version matrix and checks](docs/release-lines.md). Read the [latest changes and known problems](docs/release-notes/canvas-26.4.1.md).
 
 ## Build
 
@@ -21,7 +21,7 @@ For a numbered local candidate, set `BUILD_NUMBER=16` on the second Gradle invoc
 
 ## Compatibility
 
-- This branch tries eligible legacy Bukkit plugins automatically and logs a warning. Use `admission.default=strict` in `config/sugarcane-legacy.properties` for opt-in testing. Read the [compatibility guide](dev/legacy/README.md) and [player tests](dev/compat/README.md#skript-and-invsee-on-264) before interpreting a green plugin list.
+- This branch tries eligible legacy Bukkit plugins automatically and logs a warning. Exact reviewed builds enable their Sugarcane adapters automatically by jar fingerprint; no per-plugin pins are needed. Use `admission.default=strict` in `config/sugarcane-legacy.properties` for opt-in testing. Read the [compatibility guide](dev/legacy/README.md) and [player tests](dev/compat/README.md#skript-and-invsee-on-264) before interpreting a green plugin list.
 - Use an entity scheduler for an entity that can move, a region scheduler for a fixed block or chunk, and the global scheduler for global work. Preload asynchronously. Recheck ownership and session identity in callbacks. A teleport's submission result alone cannot establish arrival.
 - [GlobalTimers](dev/region-tests/GlobalTimers.java) is a **test-only source adapter** for explicitly reviewed global tasks. It preserves cancellation handles and distinguishes plugin generations. It rejects `callSyncMethod`. It is independent of the runtime bridge.
 - Cross-region synchronous reads, forced waits, global plugin reload, arbitrary Bukkit event replay, commands with unknown targets and unreviewed plugin binaries remain unsupported.

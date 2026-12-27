@@ -35,7 +35,8 @@ public final class TeamsAdapter {
     private TeamsAdapter() {}
 
     static boolean requested(PluginMeta meta, String setting) {
-        return "reviewed".equals(setting) && meta instanceof PluginDescriptionFile && meta.isFoliaSupported()
+        return ("reviewed".equals(setting) || setting.isEmpty() && !LegacyProfiles.strictDefault())
+            && meta instanceof PluginDescriptionFile && meta.isFoliaSupported()
             && "BetterTeams".equals(meta.getName()) && "5.1.9".equals(meta.getVersion());
     }
 

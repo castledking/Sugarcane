@@ -32,7 +32,7 @@ index 6571009944917cadd6958d97fb8075be59b2fba0..dfcc0c623b48b9253eb9919de29e85b7
              for (LevelChunk chunk : spawningChunks) {
                  this.tickSpawningChunk(chunk, spawningCategories, spawnCookie);
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-index 3959c2b25c49f82a2ca62ffed49cecb97e14f852..ec5aa58c8856780b90fb01c1c2fe9105633a1c1a 100644
+index fb9b82d4330f94956b34573dccc02aff73eba21d..36e4078a81b0f8f9bc17b84d5146a75b64df97d6 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 @@ -705,6 +705,8 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen

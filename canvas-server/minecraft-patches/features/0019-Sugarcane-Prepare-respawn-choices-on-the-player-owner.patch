@@ -5,10 +5,10 @@ Subject: [PATCH] Sugarcane - Prepare respawn choices on the player owner
 
 
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e620521321eaf1 100644
+index 97560e05dbf070c35b78c06b410191b7c037006c..1dce5eee76d705a39ec921b5fef3c2d3e1505928 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -1930,12 +1930,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1943,12 +1943,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          this.respawn(respawnComplete, reason, false);
      }
  
@@ -25,7 +25,7 @@ index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e62052
  
          this.getBukkitEntity(); // force bukkit entity to be created before TPing
  
-@@ -1952,6 +1956,43 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1965,6 +1969,43 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          }
  
          final ServerLevel origin = this.level();
@@ -69,7 +69,7 @@ index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e62052
          final ServerPlayer.RespawnConfig respawnConfig = this.getRespawnConfig();
          final ServerLevel respawnWorld = this.server.getLevel(ServerPlayer.RespawnConfig.getDimensionOrDefault(respawnConfig));
  
-@@ -1980,7 +2021,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1993,7 +2034,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
              // call event, update pos and velocity
              final io.canvasmc.canvas.event.PlayerRespawnAsyncEvent respawnEvent = new io.canvasmc.canvas.event.PlayerRespawnAsyncEvent(
                  ServerPlayer.this.getBukkitEntity(),
@@ -84,7 +84,7 @@ index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e62052
                  respawnArgs.isBedSpawn,
                  respawnArgs.usedRespawnAnchor,
                  respawnArgs.missingRespawnBlock,
-@@ -2010,7 +2057,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2023,7 +2070,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                  (_) -> {
  
                      // now the player is in the world, and can receive sound and can decrement the anchor charge
@@ -94,7 +94,7 @@ index 58e24a6af6a5d7a8e4a79424dd53ea6d86abbf61..e506df26ed2004edcfd2479801e62052
                          ServerPlayer.this.connection.send(
                              new net.minecraft.network.protocol.game.ClientboundSoundPacket(
                                  net.minecraft.sounds.SoundEvents.RESPAWN_ANCHOR_DEPLETE, net.minecraft.sounds.SoundSource.BLOCKS,
-@@ -2038,7 +2086,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2051,7 +2099,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
  
                      new io.canvasmc.canvas.event.PlayerPostRespawnAsyncEvent(
                          ServerPlayer.this.getBukkitEntity(),

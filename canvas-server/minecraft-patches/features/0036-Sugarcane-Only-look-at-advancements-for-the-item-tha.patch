@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 04:23:51 -0800
+Subject: [PATCH] Sugarcane - Only look at advancements for the item that
+ changed
+
+A hit wears down armor and weapon, so in a fight the inventory changes all
+the time. Each time all advancements that wait for an item were tried, most
+of them for other items. Containers also did work for slots that did not
+change.
+
+diff --git a/net/minecraft/advancements/triggers/InventoryChangeTrigger.java b/net/minecraft/advancements/triggers/InventoryChangeTrigger.java
+index 561796881d5d855832e07f2afc71bdb67668ba20..2a611fca94e4d48825cedb0fc9fe6970ab0e9e3a 100644
+--- a/net/minecraft/advancements/triggers/InventoryChangeTrigger.java
++++ b/net/minecraft/advancements/triggers/InventoryChangeTrigger.java
+@@ -25,6 +25,12 @@ public class InventoryChangeTrigger extends SimpleCriterionTrigger<InventoryChan
+ 
+     public void trigger(final ServerPlayer player, final Inventory inventory, final ItemStack changedItem) {
+         if (player.level().canvasConfig().disableCriterionTrigger) return; // Canvas - disable criterion trigger config
++        // Sugarcane start - only look at advancements for the item that changed
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(player, "Cannot trigger criterion async");
++        final List<java.util.Map.Entry<net.minecraft.server.PlayerAdvancements.TriggerInstanceKey, InventoryChangeTrigger.TriggerInstance>> listeners =
++            player.getAdvancements().sugarcane$getInventoryTriggers(this, changedItem);
++        if (listeners.isEmpty()) return;
++        // Sugarcane end - only look at advancements for the item that changed
+         int slotsFull = 0;
+         int slotsEmpty = 0;
+         int slotsOccupied = 0;
+@@ -41,13 +47,14 @@ public class InventoryChangeTrigger extends SimpleCriterionTrigger<InventoryChan
+             }
+         }
+ 
+-        this.trigger(player, inventory, changedItem, slotsFull, slotsEmpty, slotsOccupied);
++        this.trigger(player, listeners, inventory, changedItem, slotsFull, slotsEmpty, slotsOccupied); // Sugarcane - only look at advancements for the item that changed
+     }
+ 
+     private void trigger(
+-        final ServerPlayer player, final Inventory inventory, final ItemStack changedItem, final int slotsFull, final int slotsEmpty, final int slotsOccupied
++        final ServerPlayer player, final List<java.util.Map.Entry<net.minecraft.server.PlayerAdvancements.TriggerInstanceKey, InventoryChangeTrigger.TriggerInstance>> listeners, // Sugarcane - only look at advancements for the item that changed
++        final Inventory inventory, final ItemStack changedItem, final int slotsFull, final int slotsEmpty, final int slotsOccupied
+     ) {
+-        this.trigger(player, t -> t.matches(inventory, changedItem, slotsFull, slotsEmpty, slotsOccupied));
++        this.trigger(player, listeners, t -> t.matches(inventory, changedItem, slotsFull, slotsEmpty, slotsOccupied));
+     }
+ 
+     public record TriggerInstance(
+@@ -85,6 +92,17 @@ public class InventoryChangeTrigger extends SimpleCriterionTrigger<InventoryChan
+             return hasItems(predicates);
+         }
+ 
++        // Sugarcane start - only look at advancements for the item that changed
++        /** Whether {@link #matches} may be true after a change of this kind of item, no matter how many there are and what is special about them. */
++        public boolean sugarcane$caresAbout(final ItemStack changedItem) {
++            if (this.items.size() != 1) {
++                return true;
++            }
++            final Optional<HolderSet<net.minecraft.world.item.Item>> wanted = this.items.getFirst().items();
++            return !changedItem.isEmpty() && (wanted.isEmpty() || changedItem.is(wanted.get()));
++        }
++        // Sugarcane end - only look at advancements for the item that changed
++
+         public boolean matches(final Inventory inventory, final ItemStack changedItem, final int slotsFull, final int slotsEmpty, final int slotsOccupied) {
+             if (!this.slots.matches(slotsFull, slotsEmpty, slotsOccupied)) {
+                 return false;
+diff --git a/net/minecraft/advancements/triggers/SimpleCriterionTrigger.java b/net/minecraft/advancements/triggers/SimpleCriterionTrigger.java
+index 855cfc9a359d9c74a30d0b5e5ce5a926bff33cac..04ecff5ae5e6d65b1248a754923f52da472a532f 100644
+--- a/net/minecraft/advancements/triggers/SimpleCriterionTrigger.java
++++ b/net/minecraft/advancements/triggers/SimpleCriterionTrigger.java
+@@ -22,11 +22,18 @@ public abstract class SimpleCriterionTrigger<T extends SimpleCriterionTrigger.Si
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(player, "Cannot trigger criterion async"); // Canvas - region threading
+         PlayerAdvancements advancements = player.getAdvancements();
+         Map<PlayerAdvancements.TriggerInstanceKey, T> listenersForType = advancements.getTriggerMapForType(this);
+-        if (listenersForType != null && !listenersForType.isEmpty()) {
++        // Sugarcane start - only look at advancements for the item that changed
++        if (listenersForType != null) this.trigger(player, listenersForType.entrySet(), matcher);
++    }
++
++    protected final void trigger(final ServerPlayer player, final java.util.Collection<Entry<PlayerAdvancements.TriggerInstanceKey, T>> listenersForType, final Predicate<T> matcher) {
++        PlayerAdvancements advancements = player.getAdvancements();
++        if (!listenersForType.isEmpty()) {
++        // Sugarcane end - only look at advancements for the item that changed
+             LootContext playerContext = null; // EntityPredicate.createContext(player, player); // Paper - Perf: lazily create LootContext for criterions
+             List<PlayerAdvancements.TriggerInstanceKey> matchedConditions = null;
+ 
+-            for (Entry<PlayerAdvancements.TriggerInstanceKey, T> entry : listenersForType.entrySet()) {
++            for (Entry<PlayerAdvancements.TriggerInstanceKey, T> entry : listenersForType) { // Sugarcane - only look at advancements for the item that changed
+                 T value = entry.getValue();
+                 if (matcher.test(value)) {
+                     Optional<Holder<LootItemCondition>> predicate = value.player();
+diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
+index 3cfbd476c728a1f24e50176926ba230f17f317e6..b0f3779f30eb1d6ec82b6ca9721fdad2f97efe54 100644
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -79,6 +79,7 @@ public class PlayerAdvancements {
+ 
+     public void clearTriggers() {
+         this.activeTriggers.clear();
++        this.inventoryTriggers.clear(); // Sugarcane - only look at advancements for the item that changed
+     }
+ 
+     public void reload(final ServerAdvancementManager manager) {
+@@ -344,16 +345,37 @@ public class PlayerAdvancements {
+ 
+     private <T extends CriterionTriggerInstance> void addListener(final Criterion<T> typeAndInstance, final PlayerAdvancements.TriggerInstanceKey criterion) {
+         this.getOrCreateTriggerMapForType(typeAndInstance.trigger()).put(criterion, typeAndInstance.triggerInstance());
++        this.inventoryTriggers.clear(); // Sugarcane - only look at advancements for the item that changed
+     }
+ 
+     public <T extends CriterionTriggerInstance> @Nullable Map<PlayerAdvancements.TriggerInstanceKey, T> getTriggerMapForType(final CriterionTrigger<T> type) {
+         return (Map<PlayerAdvancements.TriggerInstanceKey, T>)this.activeTriggers.get(type);
+     }
+ 
++    // Sugarcane start - only look at advancements for the item that changed
++    /**
++     * Of the hundreds of advancements for recipes, those that care about a kind of item. Whenever a piece of armor wears
++     * down or an item gets picked up, only they can be completed. Cleared when the player gets or loses one of them, and
++     * with everything else when data packs are loaded.
++     */
++    private final Map<net.minecraft.world.item.Item, java.util.List<Map.Entry<PlayerAdvancements.TriggerInstanceKey, net.minecraft.advancements.triggers.InventoryChangeTrigger.TriggerInstance>>>
++        inventoryTriggers = new it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<>();
++
++    public java.util.List<Map.Entry<PlayerAdvancements.TriggerInstanceKey, net.minecraft.advancements.triggers.InventoryChangeTrigger.TriggerInstance>> sugarcane$getInventoryTriggers(
++        final net.minecraft.advancements.triggers.InventoryChangeTrigger type, final net.minecraft.world.item.ItemStack changedItem
++    ) {
++        return this.inventoryTriggers.computeIfAbsent(changedItem.getItem(), item -> {
++            final Map<PlayerAdvancements.TriggerInstanceKey, net.minecraft.advancements.triggers.InventoryChangeTrigger.TriggerInstance> all = this.getTriggerMapForType(type);
++            return all == null ? java.util.List.of() : all.entrySet().stream().filter(entry -> entry.getValue().sugarcane$caresAbout(changedItem)).toList();
++        });
++    }
++    // Sugarcane end - only look at advancements for the item that changed
++
+     private <T extends CriterionTriggerInstance> void removeListener(final CriterionTrigger<T> type, final PlayerAdvancements.TriggerInstanceKey criterion) {
+         Map<PlayerAdvancements.TriggerInstanceKey, T> map = this.getTriggerMapForType(type);
+         if (map != null) {
+             map.remove(criterion);
++            this.inventoryTriggers.clear(); // Sugarcane - only look at advancements for the item that changed
+             if (map.isEmpty()) {
+                 this.activeTriggers.remove(type);
+             }
+diff --git a/net/minecraft/world/inventory/AbstractContainerMenu.java b/net/minecraft/world/inventory/AbstractContainerMenu.java
+index 323e028bb1a8804a4bdb27ff9d45aa68154e30fe..4d2c5f83019b125dbdc69a99b372f1e9d3cf8f4f 100644
+--- a/net/minecraft/world/inventory/AbstractContainerMenu.java
++++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -262,6 +262,11 @@ public abstract class AbstractContainerMenu {
+     public void broadcastChanges() {
+         for (int i = 0; i < this.slots.size(); i++) {
+             ItemStack current = this.slots.get(i).getItem();
++            // Sugarcane start - do nothing for slots that did not change
++            if (ItemStack.matches(this.lastSlots.get(i), current) && (this.suppressRemoteUpdates || this.remoteSlots.get(i).matches(current))) {
++                continue;
++            }
++            // Sugarcane end - do nothing for slots that did not change
+             Supplier<ItemStack> currentCopy = Suppliers.memoize(current::copy);
+             this.triggerSlotListeners(i, current, currentCopy);
+             this.synchronizeSlotToRemote(i, current, currentCopy);

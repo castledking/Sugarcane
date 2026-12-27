@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1)",
+  "minecraft": "26.4.1",
+  "commit": "e14dacfefe",
+  "server_jar_sha256_16": "379ba1cd7a298f73",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "tnt-crater-coords-external",
+  "decision": "no-patch-warranted",
+  "fixture": "dev/compat/ext_tnt_coords.py: one primed TNT on an 11x3x11 stone platform x3 runs per jar; destroyed coordinate sets read offline from Anvil region files",
+  "source": "lab ext-coords-*/result.json (sets aggregated; full coordinate lists stay in lab results)",
+  "validity": {
+    "status": "valid",
+    "evidence": "destroyed counts must be strictly between 0 and the 363-block platform; void scans read 363"
+  },
+  "parity_status": "see jaccard fields",
+  "results": [
+    {
+      "software": "vanilla",
+      "software_jar": "mojang_26.4.1.jar",
+      "destroyed_counts": [
+        9,
+        9,
+        9
+      ],
+      "within_software_jaccard": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "software": "paper",
+      "software_jar": "paper-26.4.1-81.jar",
+      "destroyed_counts": [
+        9,
+        9,
+        9
+      ],
+      "within_software_jaccard": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "software": "canvas",
+      "software_jar": "canvas-26.4.1-1066.jar",
+      "destroyed_counts": [
+        9,
+        9,
+        9
+      ],
+      "within_software_jaccard": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "software": "sugarcane",
+      "software_jar": "canvas-paperclip-26.4.1.local-SNAPSHOT.jar",
+      "destroyed_counts": [
+        9,
+        9,
+        9
+      ],
+      "within_software_jaccard": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "between_software_jaccard_run0": {
+    "vanilla-vs-paper-run0": 1.0,
+    "vanilla-vs-canvas-run0": 1.0,
+    "vanilla-vs-sugarcane-run0": 1.0,
+    "paper-vs-canvas-run0": 1.0,
+    "paper-vs-sugarcane-run0": 1.0,
+    "canvas-vs-sugarcane-run0": 1.0
+  },
+  "parity": [
+    "Compare within-software Jaccard (RNG baseline) against between-software: parity means between overlaps inside the within range"
+  ],
+  "limitations": [
+    "Explosions are randomized; single-run set identity is never expected even on the same jar"
+  ]
+}

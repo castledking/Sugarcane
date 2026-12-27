@@ -22,7 +22,7 @@ public final class NightcoreFormat {
     private NightcoreFormat() {}
 
     public static byte[] adapt(JarFile file, PluginMeta meta, String path, byte[] bytes) {
-        if (!(TARGET + ".class").equals(path) || !LegacyProfiles.nightcoreFormat()
+        if (!(TARGET + ".class").equals(path)
                 || !meta.isFoliaSupported() || !"nightcore".equals(meta.getName()) || !"2.15.1".equals(meta.getVersion())) {
             return bytes;
         }

@@ -96,7 +96,9 @@ public class GlobalConfiguration extends Part {
                 @Override
                 public void onFinishLoad(final GlobalConfiguration instance) {
 
+                    final boolean reloading = TickRegions.hasStarted(); // Sugarcane - say this once, not on every reload
                     postLoad(instance);
+                    if (reloading) return; // Sugarcane
 
                     CompletableFuture.supplyAsync(() -> {
                         final ServerBuildInfo buildInfo = ServerBuildInfo.buildInfo();
@@ -161,10 +163,18 @@ public class GlobalConfiguration extends Part {
     }
 
     private static void postLoad(final GlobalConfiguration configuration) {
-        INSTANCE = configuration;
-
         // validate the configuration so users don't end up doing a stupid
+        // Sugarcane - before it is used, so a reload with a bad value keeps the running settings
         Validator.validateObject(configuration);
+
+        if (TickRegions.hasStarted()) {
+            // Sugarcane - loaded barrels and ender chests were created with these sizes, and a connection
+            // answers keepalives in the mode it started with. Both need a restart to change.
+            configuration.purpurContainers = INSTANCE.purpurContainers;
+            configuration.networking.purpurAlternativeKeepalive = INSTANCE.networking.purpurAlternativeKeepalive;
+        }
+
+        INSTANCE = configuration;
 
         if (TickRegions.hasStarted()) {
 
@@ -248,8 +258,8 @@ public class GlobalConfiguration extends Part {
                 WorldDistanceSubCommand.class,
                 ReloadSubCommand.class,
                 MobCapsSubCommand.class,
-                RegionTickSubCommand.class // TODO - merge this into regiondata command
-                // RegionDataCommand.class // TODO - regiondata command
+                io.papermc.paper.sugarcane.admin.SugarcaneCommand.class, // Sugarcane - /sugarcane
+                RegionTickSubCommand.class
             );
 
             broadcast("Registered all Canvas commands", INFO);
@@ -508,6 +518,53 @@ public class GlobalConfiguration extends Part {
                     "This option filters the unnecessary packets sent, while still maintaining Vanilla visual effects"
                 );
 
+            // Sugarcane start - encode packets for many players once
+            option("encodeSharedPacketsOnce")
+                .docs(
+                    "Packets about an entity, sounds and block changes go to everyone nearby. With this on, they are only",
+                    "encoded once, and each player gets a copy. It turns itself off for players whose packets a plugin",
+                    "such as ProtocolLib, PacketEvents or ViaVersion looks at"
+                );
+            // Sugarcane end - encode packets for many players once
+
+            // Sugarcane start - lag shield
+            option("lagShield")
+                .docs(
+                    "When a player's connection cannot keep up, chunks wait until there is room for them, and entities",
+                    "that are not next to the player are updated less often. With a very slow connection, sounds and",
+                    "particles from further away are left out. Without this, everything piles up in the server's memory",
+                    "until the player times out. Players with a good connection are not affected"
+                );
+            // Sugarcane end - lag shield
+
+            // Sugarcane start - compress chunks on worker threads
+            option("compressOnWorkers")
+                .docs(
+                    "Compresses large packets, which are mostly chunks, on the worker threads. There are only a few network",
+                    "threads, and without this everybody's packets wait while they compress chunks for players who travel or",
+                    "join. Also helps players whose packets a plugin looks at. Makes no difference when compression is off,",
+                    "which is usual behind a proxy"
+                );
+            // Sugarcane end - compress chunks on worker threads
+
+            // Sugarcane start - fill chunk packets on several threads
+            option("fillChunksOnWorkers")
+                .docs(
+                    "When a region sends many chunks in one tick, because players explore or join, the worker threads help it",
+                    "to copy the blocks and the light into the packets. The region does nothing else until that is done, so",
+                    "nothing changes meanwhile. Makes no difference for chunks that anti-xray has to change"
+                );
+            // Sugarcane end - fill chunk packets on several threads
+
+            // Sugarcane start - SugarTab
+            option("sugarTabCompletion")
+                .docs(
+                    "Players on versions before 1.13 only get names from Tab. With the SugarTab mod they can get what newer",
+                    "versions have: all commands they may use, with arguments, tooltips and errors. The server only sends",
+                    "this to a player whose mod asks for it. Turning it off counts for players who join afterwards"
+                );
+            // Sugarcane end - SugarTab
+
             option("alternativePlayerListTick").docs("Splits players into buckets to be spread evenly across the playerlist tick");
             option("playerInfoSendInterval")
                 .docs(
@@ -536,6 +593,11 @@ public class GlobalConfiguration extends Part {
         }
 
         public boolean filterVelocityPacket = false;
+        public boolean encodeSharedPacketsOnce = true; // Sugarcane - encode packets for many players once
+        public boolean lagShield = true; // Sugarcane - lag shield
+        public boolean compressOnWorkers = true; // Sugarcane - compress chunks on worker threads
+        public boolean fillChunksOnWorkers = true; // Sugarcane - fill chunk packets on several threads
+        public boolean sugarTabCompletion = true; // Sugarcane - SugarTab
         public boolean stripLoreFromEntityItems = false;
         public boolean alternativePlayerListTick = false;
         public int playerInfoSendInterval = 600;
@@ -623,6 +685,17 @@ public class GlobalConfiguration extends Part {
         private boolean enableLogCleaner = false;
         private String cleanerTimeSpan = "30d";
         public boolean logEnderPearlRewriteActions = true;
+    }
+
+    public Profiler profiler = new Profiler();
+
+    public static class Profiler extends Part {
+
+        {
+            option("maxAreaChunks").docs("The most chunks an area profile can force load and follow");
+        }
+
+        public int maxAreaChunks = 256;
     }
 
     public EnchantCommand enchantCommand = new EnchantCommand();

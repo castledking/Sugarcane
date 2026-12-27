@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "date": "2026-12-20",
+  "software": "Sugarcane (Canvas edition, branch canvas/26.4.1, patch 0025); TECH_SIM=8 so all 30 wall rows block-tick",
+  "minecraft": "26.4.1",
+  "commit": "adafafd35a",
+  "server_jar_sha256_16": "16be16b7cd1c90d8",
+  "environment": {
+    "cpu": "12th Gen Intel Core i7-12700KF (bench pinned to 2 processors)",
+    "java": "OpenJDK 25",
+    "jvm_args": "-Xmx2G -XX:ActiveProcessorCount=2 (internal benches)",
+    "notes": "Single region unless stated; one wire/protocol player; region CPU is ThreadMXBean CPU time of region-scheduler threads per tick, not wall-clock MSPT."
+  },
+  "benchmark": "pistons-wall-internal",
+  "decision": "no-patch-warranted",
+  "fixture": "TechBench (dev/compat/bench_tech.py): built structures in one region; TNT ignited or contraptions running inside the measurement window",
+  "source": "lab bench-pistons-1/run/first.log TECHBENCH lines (parsed)",
+  "results": [
+    {
+      "scenario": "baseline",
+      "ticks": 226,
+      "tick_period_median_us": 50001,
+      "tick_period_p95_us": 50060,
+      "tick_period_max_us": 50239,
+      "region_cpu_us_per_tick": 2111,
+      "alloc_kb_per_tick": 839.7,
+      "gc_ms_window": 21,
+      "validity_counters": {
+        "drive_executions": 0,
+        "piston_transitions": 0,
+        "piston_max_extended": 0,
+        "pistons": 0,
+        "validity_ticks": 0
+      }
+    },
+    {
+      "scenario": "pistons-wall-300",
+      "ticks": 326,
+      "tick_period_median_us": 49999,
+      "tick_period_p95_us": 60400,
+      "tick_period_max_us": 75562,
+      "region_cpu_us_per_tick": 2968,
+      "alloc_kb_per_tick": 1949.1,
+      "gc_ms_window": 11,
+      "validity_counters": {
+        "drive_executions": 990,
+        "piston_transitions": 9600,
+        "piston_max_extended": 300,
+        "pistons": 300,
+        "validity_ticks": 326
+      },
+      "validity": {
+        "status": "valid",
+        "evidence": "drive_executions=990 piston_transitions=9600 max_extended=300/300"
+      }
+    }
+  ],
+  "limitations": [
+    "Single region, one wire player, lab geometry",
+    "Liveness counts are single-instant samples, not cycle-accurate parity",
+    "Vanilla redstone update order, rail timing, piston order: not yet externally verified",
+    "In bench-tech-5 piston rows, extension read 0: that fixture generation placed branch repeaters with reversed diode FACING (vanilla FACING points toward the input block), so its piston rows are invalid-fixture and price clocks+dust only. Corrected wall with full validity (9600 transitions, 300/300 extended) is exported separately as pistons-wall-internal",
+    "Minecarts bunch into trains on the loops (42/174 moving at the sample instant at 180 carts; 6 carts lost deterministically), so rail numbers price collision-heavy train traffic, not free-running single carts",
+    "Lab and live SF both run redstone-implementation: VANILLA; measured dust cost is Mojang's DefaultRedstoneWireEvaluator, with Eigencraft/Alternate Current available only as behavior-changing operator config"
+  ],
+  "validity": {
+    "status": "valid",
+    "evidence": "per-scenario validity in results[].validity"
+  },
+  "parity_status": "partial: liveness/crater counts only; update-order and timing parity untested"
+}

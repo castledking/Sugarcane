@@ -68,17 +68,27 @@ class AuraSkillsFillTest {
     }
 
     @Test
-    void nativeSupportAloneDoesNotOptIn() {
+    void changedJarOrVersionDoesNotOptIn() throws Exception {
         var meta = Mockito.mock(PluginDescriptionFile.class);
         Mockito.when(meta.getName()).thenReturn("AuraSkills");
         Mockito.when(meta.getVersion()).thenReturn("2.4.2");
         Mockito.when(meta.isFoliaSupported()).thenReturn(true);
-        var file = Mockito.mock(JarFile.class);
         byte[] bytes = fixture(AuraSkillsFill.TARGET, 2);
-        for (String setting : new String[]{"", "reviewed", "0".repeat(64)}) {
-            AuraSkillsFill.inspect(file, meta, setting);
-            assertSame(bytes, AuraSkillsFill.adapt(meta, AuraSkillsFill.TARGET + ".class", bytes));
+        java.nio.file.Path jar = java.nio.file.Files.createTempFile("auraskills", ".jar");
+        try (var out = new java.util.jar.JarOutputStream(java.nio.file.Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.jar.JarEntry("plugin.yml"));
+            out.write("name: AuraSkills\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
         }
-        Mockito.verifyNoInteractions(file);
+        try (var file = new JarFile(jar.toFile())) {
+            // The exact reviewed build opts in on fingerprint alone; any other jar must not.
+            AuraSkillsFill.inspect(file, meta, "");
+            assertSame(bytes, AuraSkillsFill.adapt(meta, AuraSkillsFill.TARGET + ".class", bytes));
+            Mockito.when(meta.getVersion()).thenReturn("2.4.3");
+            AuraSkillsFill.inspect(file, meta, "");
+            assertSame(bytes, AuraSkillsFill.adapt(meta, AuraSkillsFill.TARGET + ".class", bytes));
+        } finally {
+            java.nio.file.Files.deleteIfExists(jar);
+        }
     }
 }

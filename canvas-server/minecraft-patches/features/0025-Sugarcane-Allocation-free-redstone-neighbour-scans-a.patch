@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sun, 20 Dec 2026 22:55:09 -0800
+Subject: [PATCH] Sugarcane - Allocation-free redstone neighbour scans and
+ physics-event fast path
+
+
+diff --git a/net/minecraft/world/level/SignalGetter.java b/net/minecraft/world/level/SignalGetter.java
+index cd3fe8fadbaaa8350f272638802ba40ff4bbfc04..cf8aebd324fdd63899224eb89562804cbdc1c034 100644
+--- a/net/minecraft/world/level/SignalGetter.java
++++ b/net/minecraft/world/level/SignalGetter.java
+@@ -24,34 +24,39 @@ public interface SignalGetter extends BlockGetter {
+ 
+     default int getDirectSignalTo(final BlockPos pos) {
+         if (this.signalsDisabled()) return Redstone.SIGNAL_MIN; // Canvas - per-world redstone toggle
++        // Sugarcane start - mutable scratch position for allocation-free neighbour scans
++        // All callees read the position synchronously (block state / signal
++        // lookups); nothing retains it, so a method-local mutable is safe.
++        BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
+         int result = 0;
+-        result = Math.max(result, this.getDirectSignal(pos.below(), Direction.DOWN));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.DOWN), Direction.DOWN));
+         if (result >= Redstone.SIGNAL_MAX) {
+             return result;
+         }
+ 
+-        result = Math.max(result, this.getDirectSignal(pos.above(), Direction.UP));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.UP), Direction.UP));
+         if (result >= Redstone.SIGNAL_MAX) {
+             return result;
+         }
+ 
+-        result = Math.max(result, this.getDirectSignal(pos.north(), Direction.NORTH));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.NORTH), Direction.NORTH));
+         if (result >= Redstone.SIGNAL_MAX) {
+             return result;
+         }
+ 
+-        result = Math.max(result, this.getDirectSignal(pos.south(), Direction.SOUTH));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.SOUTH), Direction.SOUTH));
+         if (result >= Redstone.SIGNAL_MAX) {
+             return result;
+         }
+ 
+-        result = Math.max(result, this.getDirectSignal(pos.west(), Direction.WEST));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.WEST), Direction.WEST));
+         if (result >= Redstone.SIGNAL_MAX) {
+             return result;
+         }
+ 
+-        result = Math.max(result, this.getDirectSignal(pos.east(), Direction.EAST));
++        result = Math.max(result, this.getDirectSignal(neighbor.set(pos).move(Direction.EAST), Direction.EAST));
+         return result >= Redstone.SIGNAL_MAX ? result : result;
++        // Sugarcane end
+     }
+ 
+     default int getControlInputSignal(final BlockPos pos, final Direction direction, final boolean onlyDiodes) {
+@@ -88,20 +93,27 @@ public interface SignalGetter extends BlockGetter {
+ 
+     default boolean hasNeighborSignal(final BlockPos blockPos) {
+         if (this.signalsDisabled()) return false; // Canvas - per-world redstone toggle
+-        return this.getSignal(blockPos.below(), Direction.DOWN) > 0
+-            || this.getSignal(blockPos.above(), Direction.UP) > 0
+-            || this.getSignal(blockPos.north(), Direction.NORTH) > 0
+-            || this.getSignal(blockPos.south(), Direction.SOUTH) > 0
+-            || this.getSignal(blockPos.west(), Direction.WEST) > 0
+-            || this.getSignal(blockPos.east(), Direction.EAST) > 0;
++        // Sugarcane start - mutable scratch position (see getDirectSignalTo)
++        BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
++        return this.getSignal(neighbor.set(blockPos).move(Direction.DOWN), Direction.DOWN) > 0
++            || this.getSignal(neighbor.set(blockPos).move(Direction.UP), Direction.UP) > 0
++            || this.getSignal(neighbor.set(blockPos).move(Direction.NORTH), Direction.NORTH) > 0
++            || this.getSignal(neighbor.set(blockPos).move(Direction.SOUTH), Direction.SOUTH) > 0
++            || this.getSignal(neighbor.set(blockPos).move(Direction.WEST), Direction.WEST) > 0
++            || this.getSignal(neighbor.set(blockPos).move(Direction.EAST), Direction.EAST) > 0;
++        // Sugarcane end
+     }
+ 
+     default int getBestNeighborSignal(final BlockPos pos) {
+         if (this.signalsDisabled()) return Redstone.SIGNAL_MIN; // Canvas - per-world redstone toggle
+         int best = Redstone.SIGNAL_MIN;
+ 
++        // Sugarcane start - mutable scratch position (see getDirectSignalTo)
++        BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
++
+         for (Direction direction : DIRECTIONS) {
+-            int signal = this.getSignal(pos.relative(direction), direction);
++            int signal = this.getSignal(neighbor.set(pos).move(direction), direction);
++            // Sugarcane end
+             if (signal >= Redstone.SIGNAL_MAX) {
+                 return Redstone.SIGNAL_MAX;
+             }
+diff --git a/net/minecraft/world/level/redstone/NeighborUpdater.java b/net/minecraft/world/level/redstone/NeighborUpdater.java
+index 1cfd1ad78d6c4d39de47d134d1c8c63748021404..af73316a6207946a6e77dcba111497deb6596b23 100644
+--- a/net/minecraft/world/level/redstone/NeighborUpdater.java
++++ b/net/minecraft/world/level/redstone/NeighborUpdater.java
+@@ -75,12 +75,19 @@ public interface NeighborUpdater {
+         // Paper end - Add source block to BlockPhysicsEvent
+         try {
+             // CraftBukkit start
+-            org.bukkit.event.block.BlockPhysicsEvent event = new org.bukkit.event.block.BlockPhysicsEvent(org.bukkit.craftbukkit.block.CraftBlock.at(level, pos), state.asBlockData(), org.bukkit.craftbukkit.block.CraftBlock.at(level, sourcePos)); // Paper - Add source block to BlockPhysicsEvent
+-            level.getCraftServer().getPluginManager().callEvent(event);
++            // Sugarcane start - skip event construction when nothing listens.
++            // Legacy (compat) listeners stay registered in the Bukkit handler
++            // list, so this check accounts for them; with zero listeners the
++            // event cannot be cancelled and callEvent is a no-op.
++            if (org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length != 0) {
++                org.bukkit.event.block.BlockPhysicsEvent event = new org.bukkit.event.block.BlockPhysicsEvent(org.bukkit.craftbukkit.block.CraftBlock.at(level, pos), state.asBlockData(), org.bukkit.craftbukkit.block.CraftBlock.at(level, sourcePos)); // Paper - Add source block to BlockPhysicsEvent
++                level.getCraftServer().getPluginManager().callEvent(event);
+ 
+-            if (event.isCancelled()) {
+-                return;
++                if (event.isCancelled()) {
++                    return;
++                }
+             }
++            // Sugarcane end
+             // CraftBukkit end
+             state.handleNeighborChanged(level, pos, changedBlock, orientation, movedByPiston);
+             // Spigot start
+diff --git a/net/minecraft/world/level/redstone/RedstoneWireEvaluator.java b/net/minecraft/world/level/redstone/RedstoneWireEvaluator.java
+index 01a3662cb6539b842e5d62ba150cc0f5990caa04..7e71dbfba05e537b11f81473e3265daeaef7ea6a 100644
+--- a/net/minecraft/world/level/redstone/RedstoneWireEvaluator.java
++++ b/net/minecraft/world/level/redstone/RedstoneWireEvaluator.java
+@@ -29,19 +29,24 @@ public abstract class RedstoneWireEvaluator {
+     protected int getIncomingWireSignal(final Level level, final BlockPos pos) {
+         int wireSignal = 0;
+ 
++        // Sugarcane start - mutable scratch positions; all uses are synchronous reads
++        BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
++        BlockPos.MutableBlockPos tempPos = new BlockPos.MutableBlockPos();
++
+         for (Direction direction : Direction.Plane.HORIZONTAL) {
+-            BlockPos neighborPos = pos.relative(direction);
++            neighborPos.set(pos).move(direction);
+             BlockState neighborState = level.getBlockState(neighborPos);
+             wireSignal = Math.max(wireSignal, this.getWireSignal(neighborPos, neighborState));
+-            BlockPos abovePos = pos.above();
+-            if (neighborState.isRedstoneConductor(level, neighborPos) && !level.getBlockState(abovePos).isRedstoneConductor(level, abovePos)) {
+-                BlockPos aboveNeighborPos = neighborPos.above();
+-                wireSignal = Math.max(wireSignal, this.getWireSignal(aboveNeighborPos, level.getBlockState(aboveNeighborPos)));
++            tempPos.set(pos).move(Direction.UP);
++            if (neighborState.isRedstoneConductor(level, neighborPos) && !level.getBlockState(tempPos).isRedstoneConductor(level, tempPos)) {
++                tempPos.set(neighborPos).move(Direction.UP);
++                wireSignal = Math.max(wireSignal, this.getWireSignal(tempPos, level.getBlockState(tempPos)));
+             } else if (!neighborState.isRedstoneConductor(level, neighborPos)) {
+-                BlockPos belowNeighborPos = neighborPos.below();
+-                wireSignal = Math.max(wireSignal, this.getWireSignal(belowNeighborPos, level.getBlockState(belowNeighborPos)));
++                tempPos.set(neighborPos).move(Direction.DOWN);
++                wireSignal = Math.max(wireSignal, this.getWireSignal(tempPos, level.getBlockState(tempPos)));
+             }
+         }
++        // Sugarcane end
+ 
+         return Math.max(0, wireSignal - 1);
+     }

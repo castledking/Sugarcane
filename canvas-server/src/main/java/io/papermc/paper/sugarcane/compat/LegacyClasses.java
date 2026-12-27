@@ -117,10 +117,18 @@ public final class LegacyClasses {
     }
 
     public static byte[] adapt(PluginMeta meta, String path, byte[] bytes) {
+        return LegacyFutures.adapt(meta, path, adaptReviewed(meta, path, bytes));
+    }
+
+    private static byte[] adaptReviewed(PluginMeta meta, String path, byte[] bytes) {
         bytes = AuraSkillsFill.adapt(meta, path, bytes);
+        bytes = DisguisesAdapter.adapt(meta, path, bytes);
         bytes = PortalsHook.adapt(meta, path, bytes);
         bytes = DecentViewers.adapt(meta, path, bytes);
         bytes = SpigotProxyConfig.adapt(meta, path, bytes);
+        bytes = SpigotMarker.adapt(meta, path, bytes);
+        bytes = HeadMenus.adapt(meta, path, bytes);
+        bytes = CosmeticPets.adapt(meta, path, bytes);
         bytes = AuthRegistration.adapt(meta, path, bytes);
         bytes = LegacyMaterials.adapt(meta, path, bytes);
         bytes = TeamsAdapter.adapt(meta, path, bytes);
@@ -128,6 +136,8 @@ public final class LegacyClasses {
         bytes = LifeStealStorage.adapt(meta, path, bytes);
         bytes = PotionStackerAdapter.adapt(meta, path, bytes);
         bytes = CommandBlockerAdapter.adapt(meta, path, bytes);
+        bytes = PlayTimeAdapter.adapt(meta, path, bytes);
+        bytes = PetRecall.adapt(meta, path, bytes);
         bytes = ChatColorAdapter.adapt(meta, path, bytes);
         if (DeluxeAdapter.applies(meta, path)) return DeluxeAdapter.adapt(path, bytes);
         if (FaweAdapter.applies(meta, path)) return FaweAdapter.adapt(path, bytes);
@@ -137,6 +147,7 @@ public final class LegacyClasses {
         if (BetterRtpAdapter.applies(meta, path)) return BetterRtpAdapter.adapt(path, bytes);
         if (PartiesAdapter.applies(meta, path)) return PartiesAdapter.adapt(bytes);
         if (TradeProAdapter.applies(meta, path)) return TradeProAdapter.adapt(path, bytes);
+        if (OneBlockAdapter.applies(meta, path)) return OneBlockAdapter.adapt(path, bytes);
         if (SkriptInventory.applies(meta, path)) return SkriptInventory.adapt(bytes);
         boolean impl = (IMPL + ".class").equals(path);
         if ((!impl && !(COMPLETER + ".class").equals(path)) || !INVSEE.contains(meta)) {
