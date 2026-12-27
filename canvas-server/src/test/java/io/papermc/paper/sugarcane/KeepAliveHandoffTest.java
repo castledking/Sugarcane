@@ -112,7 +112,7 @@ public class KeepAliveHandoffTest {
 
         Assertions.assertFalse(after.accepts(1), "answered before the handoff");
         Assertions.assertFalse(after.accepts(4), "never sent");
-        // Paper takes these in any order since PaperMC/Paper#14602, but also only once
+        // Any order is fine since PaperMC/Paper#14602, but still only once
         Assertions.assertTrue(after.accepts(3));
         Assertions.assertFalse(after.accepts(3), "the same answer twice");
         Assertions.assertTrue(after.accepts(2));
