@@ -1,6 +1,6 @@
 # Patch map for Minecraft 26.4.1
 
-The 26.4.1 branch merges [Canvas dc241583](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) into the Sugarcane 26.4 region port. Canvas pins [Paper 2e86cf03](https://github.com/PaperMC/Paper/tree/2e86cf03f6fbeb79bed754f70d06abdfcfc0b3f3). See the [version matrix](release-lines.md) for the separate Paper and Canvas histories.
+The 26.4.1 branch merges [Canvas 080f5ae8](https://github.com/CraftCanvasMC/Canvas/tree/080f5ae84ae97b75a0fae2e5e751ab598f8f9886) into the Sugarcane 26.4 region port. Canvas pins [Paper 2f41c8a7](https://github.com/PaperMC/Paper/tree/2f41c8a75997fae4a1195aed684acedab2a017c4). See the [version matrix](release-lines.md) for the separate Paper and Canvas histories.
 
 ## Maintained changes
 

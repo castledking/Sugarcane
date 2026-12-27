@@ -2,9 +2,9 @@
 
 # Sugarcane on Canvas · Minecraft 26.4.1
 
-This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/dc241583234e22b3b499845e24bb13d05c30f3d5) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
+This is the experimental `canvas/26.4.1` line. Sugarcane's technical Minecraft patches run on [Canvas](https://github.com/CraftCanvasMC/Canvas/tree/080f5ae84ae97b75a0fae2e5e751ab598f8f9886) with Folia region ownership. Independent regions can simulate concurrently. Nearby machines still share the same region, and actions across regions do not share a global tick order.
 
-Use a disposable world. Keep production servers on the [published Paper builds](https://castled.codes/sugarcane/downloads) during development. Minecraft 26.4.1 uses protocol 779 and world data version 5141. Keep an untouched 26.4 backup before testing the upgrade. See the [version matrix and checks](docs/release-lines.md). Read the [latest changes and known problems](docs/release-notes/canvas-26.4.1.md).
+Build 16 is its first [download](https://castled.codes/sugarcane/downloads#canvas), a test version. Use a copy of your world and keep production servers on the [Paper builds](https://castled.codes/sugarcane/downloads). Minecraft 26.4.1 uses protocol 779 and world data version 5141. Keep an untouched 26.4 backup before testing the upgrade. See the [version matrix and checks](docs/release-lines.md). Read the [latest changes and known problems](docs/release-notes/canvas-26.4.1.md).
 
 ## Build
 

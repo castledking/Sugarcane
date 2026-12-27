@@ -1,11 +1,11 @@
 # Sugarcane release lines
 
-The repository keeps each Minecraft version on its own branch. The Paper line runs traditional Paper simulation. The Canvas line uses region threading and Sugarcane's legacy compatibility layer. The default branch tracks Canvas 26.4.1. The older [Paper fork](https://github.com/castledking/Sugarcane-paper) retains historical releases.
+The repository keeps each Minecraft version on its own branch. The Paper line runs traditional Paper simulation. The Canvas line uses region threading and Sugarcane's legacy compatibility layer. The default branch tracks Canvas 26.4.1. Builds from 16 on are released here. The older [Paper fork](https://github.com/castledking/Sugarcane-paper) keeps builds 3 to 15.
 
 | Minecraft | Paper source today | Canvas source today | Port status |
 | --- | --- | --- | --- |
-| 26.4.1 | `paper/26.4.1` at `586c4a62ea` | `canvas/26.4.1` | Local candidates tested below |
-| 26.4 | `paper/26.4` at `dd4d70c472` | `canvas/26.4` | Keep the last 26.4 revisions separate from 26.4.1 |
+| 26.4.1 | `paper/26.4.1` | `canvas/26.4.1` | Both editions released as [build 16](#build-16) |
+| 26.4 | `paper/26.4` at `dd4d70c472` | `canvas/26.4` | Ends with build 14. Keep the last 26.4 revisions separate from 26.4.1 |
 | 26.3 | `paper/26.3` | `canvas/26.3` | Earlier owner-aware timers. Later adapters still need backporting |
 | 26.2 | `paper/26.2` | [Canvas a631d9d](https://github.com/CraftCanvasMC/Canvas/tree/a631d9d7f16e2ea127cb731a31775206877038be) | Feasibility review only |
 | 26.1.2 | `paper/26.1.2` | [Canvas abd7a65](https://github.com/CraftCanvasMC/Canvas/tree/abd7a65bc838bdb26e8b1146c3a48f0e0104416d) | Feasibility review only |
@@ -33,13 +33,24 @@ This checks server type, version, numbered API coordinate, bundled API bytes and
 
 The current Canvas branch changes 29 feature patches and the server build patch relative to upstream. The older branches have not been built in this review. No plugin pass on one version implies the same result on another.
 
-## 26.4.1 since the build 16 candidates
+## Build 16
 
-The [release notes](release-notes/canvas-26.4.1.md) list the fixes, their limits and the known problems. BetterTeams and Multiverse-Core have not been tested again on these changes.
+Released on [GitHub](https://github.com/castledking/Sugarcane/releases/tag/build-16) and on [castled.codes](https://castled.codes/sugarcane/downloads). The tag points at the Paper 26.4.1 commit. The Canvas jar is a test version. Its [release notes](release-notes/canvas-26.4.1.md) list the fixes, their limits and the known problems.
 
-## 26.4.1 checks
+| File | Edition | Commit | SHA-256 |
+| --- | --- | --- | --- |
+| `sugarcane-1.21.11-16.jar` | Paper | [b8c8b5f9a9](https://github.com/castledking/Sugarcane/commit/b8c8b5f9a9) | `7c407a8d0a9e393eaca1dc67e1e2a9c464758033ad366dd45623bcdb6d32b2d7` |
+| `sugarcane-26.1.2-16.jar` | Paper | [13f01843a8](https://github.com/castledking/Sugarcane/commit/13f01843a8) | `411b0e5859bf9ab1ec3576ca1fe0491b6417405f8d3d8cc06bc5634e74b5e5cd` |
+| `sugarcane-26.2-16.jar` | Paper | [061028db1c](https://github.com/castledking/Sugarcane/commit/061028db1c) | `0f13c58a6c5b29f71c2b8d64e5be5f656238344e04f4d7bd813668b6713155db` |
+| `sugarcane-26.3-16.jar` | Paper | [fbccdcff80](https://github.com/castledking/Sugarcane/commit/fbccdcff80) | `b36f3b14eb3e5fc960c2db2924e64d70fd98c68ee40aa088f1a98b6dedb80bd9` |
+| `sugarcane-26.4.1-16.jar` | Paper | [aa29342128](https://github.com/castledking/Sugarcane/commit/aa29342128) | `bbb5120758033da589427bff54e0543cc776391686d3fb81e78d2a5df6b817f7` |
+| `sugarcane-26.4.1-canvas-16.jar` | Canvas | [b26cf91e8b](https://github.com/castledking/Sugarcane/commit/b26cf91e8b) | `3f3f2569cf230305bb83d0e16628119231c6503f224c43f722138f63717ef976` |
 
-The local build 16 candidates used Java 25. The Paper source was `586c4a62ea` with `BUILD_NUMBER=16`. The Canvas runtime was built from `55b2aae859`. The hashes below identify the tested launchers. A later build from the branch can differ, even when the filename is identical.
+BetterTeams and Multiverse-Core have not been tested on the Canvas jar.
+
+## 26.4.1 candidates from 2026-12-20
+
+These launchers were never released. They used Java 25. The Paper source was `586c4a62ea` with `BUILD_NUMBER=16`. The Canvas runtime was built from `55b2aae859`. The hashes below identify the tested launchers. A later build from the branch can differ, even when the filename is identical.
 
 | Launcher | SHA-256 |
 | --- | --- |

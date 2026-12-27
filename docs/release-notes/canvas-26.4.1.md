@@ -1,6 +1,8 @@
-# Sugarcane on Canvas 26.4.1 · changes since the build 16 candidates
+# Sugarcane on Canvas 26.4.1 · build 16
 
-No download has been published for these changes. Keep using a disposable world and a backup.
+This is the first download of the Canvas edition. It is a test version: use a copy of your world, and keep your live server on the Paper edition. [Download it here](https://castled.codes/sugarcane/downloads#canvas).
+
+The list below covers everything since the local candidates from 2026-12-20.
 
 ## Fixed
 
@@ -26,6 +28,16 @@ No download has been published for these changes. Keep using a disposable world 
 - **Slow connections that ended in a timeout.** When a player's connection could not keep up, everything waited in the server's memory. The player saw an ever older world and timed out. That player now gets fewer moves, sounds and particles, and chunks only as fast as they fit. Blocks, chat, inventories and health are never left out, and everything goes back to normal when the connection recovers. In a fight with 250 players, those with only 400 kbit/s stay connected at about 0.3 seconds of delay instead of all timing out. With plugins that look at every packet, 500 players in one place no longer time out either. Behind a proxy it reacts later. The setting is `networking.lag-shield` in `canvas-server.yml`, on by default. ([c8bdc84474](https://github.com/castledking/Sugarcane/commit/c8bdc84474), [check](../../dev/compat/README.md#slow-connections-on-canvas-2641), [test](../../dev/crowd/README.md#slow-connections-2026-12-25))
 - **Lag for everyone while some players travel.** The few network threads also had to compress every chunk, so when many players flew around or joined, everybody's moves and hits waited. Chunks are now compressed by the server's worker threads, and a chunk that is sent again without a change is not compressed again. With 250 players flying around on a busy CPU, the ping falls from about 190 ms to 0 and players see each other move five times as often. On an idle machine the server uses a third less CPU. If the region itself is at its limit, TPS can go down a little, because it no longer has to leave out moves: 17 instead of 20 in that test. Behind a proxy this makes no difference, because the proxy usually compresses. The setting is `networking.compress-on-workers` in `canvas-server.yml`, on by default. ([b372137a46](https://github.com/castledking/Sugarcane/commit/b372137a46), [check](../../dev/compat/README.md#chunks-compressed-by-workers-on-canvas-2641), [test](../../dev/crowd/README.md#travelling-players-2026-12-26))
 - **Locator bar dots that stayed behind.** After a quick trip to another world, a dot could stay on the bar until the player reconnected. Fixed by DemonDucky in [Canvas #395](https://github.com/CraftCanvasMC/Canvas/pull/395). ([b282ecae35](https://github.com/castledking/Sugarcane/commit/b282ecae35))
+- **Old clients kicked right after joining.** With ViaVersion and ViaBackwards, players on versions before 1.20.2 could be disconnected with "Timed out" in the first second. Their answer to a keep-alive crossed the end of the configuration phase, and the server did not know it anymore. It now accepts it. ([3f1c38b527](https://github.com/castledking/Sugarcane/commit/3f1c38b527))
+
+## Updated: Canvas and Paper
+
+Build 16 contains [Canvas 080f5ae84a](https://github.com/CraftCanvasMC/Canvas/commits/080f5ae84a) and [Paper 2f41c8a759](https://github.com/PaperMC/Paper/commits/2f41c8a759), which is now on the beta channel.
+
+- Canvas has its own profiler. `/profiler start all` and `/profiler stop` write a report into the `profiles` folder. It replaces the bundled spark, so there is no `/spark` command on this edition anymore.
+- Players with oversized items are not disconnected anymore, and Paper added limits against crafted items and packets.
+- Compression and encryption use Paper's new native library.
+- The regions keep ticking during `/save-all flush` ([Canvas #384](https://github.com/CraftCanvasMC/Canvas/issues/384)), and the version check works on 26.4.1 again ([Canvas #394](https://github.com/CraftCanvasMC/Canvas/issues/394)).
 
 ## New: `/sugarcane`
 
@@ -53,8 +65,11 @@ Player-tested with two clients on join, rejoin, reload, a failed download and a 
 - PlayerAuctions 3.1.0 (MinekartaStudio) does not start on 26.4.1, on Paper either.
 - Canvas does not call `PlayerTeleportEvent` for most teleports, including `/tp`. Plugins that wait for it may react late or not at all. For example, InteractionVisualizer shows its displays only after the player walks into another chunk.
 - Mobs lose behaviour that a plugin added when they move between regions.
+- A plugin may only save a world from a global task. When it calls `World#save` from a player's command, for example, the call is refused.
 
 ## Checks
+
+The build 16 jar passed all of these checks again. That includes 48 of the plugins below, each played with two clients. It also opened a 26.3 world, and none of 210 joins with old clients through ViaVersion and ViaBackwards ended in a kick.
 
 The unit tests and the command, scheduler, menu, ResourcePackManager, LibsDisguises, block-box, locator bar and FastAsyncWorldEdit checks passed. Seventeen more plugins from the FlameMC list were played with two clients, and all but PlayerAuctions passed. See the [results](../../dev/compat/README.md#plugins-from-the-flamemc-list-on-canvas-2641).
 
