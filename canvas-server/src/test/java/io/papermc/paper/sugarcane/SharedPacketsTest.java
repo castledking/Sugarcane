@@ -1,5 +1,11 @@
 package io.papermc.paper.sugarcane;
 
+import io.canvasmc.amethyst.hooks.HookSession;
+import io.canvasmc.amethyst.hooks.ProfilerHooks;
+import io.canvasmc.amethyst.monitor.ConnectionTraffic;
+import io.canvasmc.amethyst.monitor.NetworkModule;
+import io.canvasmc.canvas.profiler.CanvasNetwork;
+import io.canvasmc.canvas.profiler.CanvasPlatform;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
@@ -17,8 +23,12 @@ import io.netty.channel.local.LocalIoHandler;
 import io.netty.channel.local.LocalServerChannel;
 import io.netty.handler.codec.EncoderException;
 import io.netty.util.concurrent.DefaultThreadFactory;
+import io.papermc.crumple.Crumple;
+import io.papermc.crumple.CrumpleOptions;
 import io.papermc.paper.adventure.PaperAdventure;
+import io.papermc.paper.network.ChannelInitializeListenerHolder;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +61,10 @@ import org.junit.jupiter.api.Test;
 /** Players have to receive exactly the same bytes from shared packets as from single ones. */
 @Normal
 public class SharedPacketsTest {
+    static {
+        Crumple.load(CrumpleOptions.defaults()); // as the server does when it starts
+    }
+
     private static final MultiThreadIoEventLoopGroup group = new MultiThreadIoEventLoopGroup(3, new DefaultThreadFactory("players", true), LocalIoHandler.newFactory());
 
     /** A player: the server's connection, and everything that arrived on the other side. */
@@ -268,5 +282,62 @@ public class SharedPacketsTest {
         Assertions.assertEquals(all, seen.get(0));
         Assertions.assertEquals(all, seen.get(1));
         Assertions.assertArrayEquals(plain.received(), untouched.received());
+    }
+
+    /** Canvas's profiler sits in every connection. It must not cost anything while it is off, and count everything while it runs. */
+    @Test
+    public void profilerCountsSharedPackets() throws Exception {
+        new CanvasPlatform(); // adds the listener that puts the counters into new connections
+        final Player single = new Player(256, Locale.ENGLISH, false), shared = new Player(256, Locale.ENGLISH, false);
+        final NetworkModule<Connection, Packet<?>> network = new NetworkModule<>(CanvasNetwork.INSTANCE);
+        final HookSession profile = new HookSession(null, null, 1);
+        profile.setupNetwork(network);
+        try {
+            for (final Player player : List.of(single, shared)) {
+                final Channel channel = player.connection.channel;
+                channel.eventLoop().submit(() -> ChannelInitializeListenerHolder.callListeners(channel)).sync();
+                Assertions.assertEquals(2, channel.pipeline().toMap().values().stream().filter(CanvasNetwork.Counter.class::isInstance).count());
+                Assertions.assertNotNull(SharedPackets.Writer.open(channel, packet -> {
+                }), "packets have to stay shared");
+            }
+
+            final List<Packet<?>> packets = packets(2);
+            packets.add(2, new ClientboundSetEntityDataPacket(1, List.of(
+                new SynchedEntityData.DataValue<>(2, EntityDataSerializers.OPTIONAL_COMPONENT, Optional.of(Component.literal("Guard"))))));
+            for (final boolean running : new boolean[]{false, true}) {
+                if (running) {
+                    ProfilerHooks.install(profile);
+                }
+                for (int i = 0; i < 20; i++) {
+                    sendSingle(single, packets);
+                    sendShared(SharedPackets.of(packets), shared);
+                }
+                final byte[] expected = single.received();
+                Assertions.assertArrayEquals(expected, shared.received());
+                if (running) {
+                    for (final Player player : List.of(single, shared)) {
+                        Assertions.assertEquals("[" + 20 * packets.size() + ", " + expected.length + "]", counted(network, player.connection));
+                    }
+                }
+            }
+        } finally {
+            ProfilerHooks.uninstall(profile);
+            ChannelInitializeListenerHolder.removeListener(CanvasNetwork.LISTENER_KEY);
+        }
+    }
+
+    private static String counted(final NetworkModule<Connection, Packet<?>> network, final Connection connection) throws ReflectiveOperationException {
+        for (final Object traffic : (Iterable<?>) read(NetworkModule.class, "connections", network)) {
+            if (read(ConnectionTraffic.class, "connection", traffic) == connection) {
+                return List.of(read(ConnectionTraffic.class, "packetsOut", traffic), read(ConnectionTraffic.class, "bytesOut", traffic)).toString();
+            }
+        }
+        return "nothing";
+    }
+
+    private static Object read(final Class<?> type, final String name, final Object from) throws ReflectiveOperationException {
+        final Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(from);
     }
 }

@@ -11,6 +11,38 @@ new buffers every time.
 Text can differ between players, so packets with text are still sent one by
 one. The same goes for every player whose packets a plugin looks at.
 
+diff --git a/io/canvasmc/canvas/profiler/CanvasNetwork.java b/io/canvasmc/canvas/profiler/CanvasNetwork.java
+index 45a419d159b4ab77515c0827ee9d39fa54e3095c..d225cc3e8a041825471e362d6c59279d9cf21d28 100644
+--- a/io/canvasmc/canvas/profiler/CanvasNetwork.java
++++ b/io/canvasmc/canvas/profiler/CanvasNetwork.java
+@@ -83,7 +83,7 @@ public final class CanvasNetwork implements NetworkPlatform<Connection, Packet<?
+         }
+     }
+ 
+-    private static final class Counter extends ChannelDuplexHandler {
++    public static final class Counter extends ChannelDuplexHandler { // Sugarcane - encode packets for many players once - public
+         private final Traffic traffic;
+         private final boolean packets;
+ 
+@@ -106,6 +106,18 @@ public final class CanvasNetwork implements NetworkPlatform<Connection, Packet<?
+             }
+         }
+ 
++        // Sugarcane start - encode packets for many players once
++        /** Whether a running profile wants to know about packets that were written without passing this handler. */
++        public boolean countsPackets() {
++            return packets && NetworkModule.active() != null;
++        }
++
++        /** Only for the network thread of this player. */
++        public void countSent(final Packet<?> packet) {
++            count(packet, false);
++        }
++        // Sugarcane end - encode packets for many players once
++
+         @Override
+         public void channelRead(final ChannelHandlerContext ctx, final Object msg) throws Exception {
+             count(msg, true);
 diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
 index 1276317f749522bd2226479418582d2ceb86c7a5..aa9bfead7d58f87b8f9eba11ba33e3cf1d7b4945 100644
 --- a/net/minecraft/network/CompressionEncoder.java

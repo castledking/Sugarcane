@@ -1,6 +1,7 @@
 package io.papermc.paper.sugarcane;
 
 import io.canvasmc.canvas.GlobalConfiguration;
+import io.canvasmc.canvas.profiler.CanvasNetwork;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
@@ -62,7 +63,8 @@ import org.jspecify.annotations.Nullable;
  * buffers for it, which is most of what the network threads do in a crowd.
  *
  * <p>Plugins that look at or change packets do so in the player's {@link io.netty.channel.ChannelPipeline}. As soon as
- * there is anything in it that the server did not put there, that player gets every packet on its own as before.
+ * there is anything in it that the server did not put there, that player gets every packet on its own as before. The
+ * counters of Canvas's profiler do not change anything, so they stay in it and are told about shared packets.
  */
 public final class SharedPackets {
     /** Packets with the same bytes for every player. Text in them is noticed while encoding, see {@link #encode}. */
@@ -205,17 +207,19 @@ public final class SharedPackets {
         private final @Nullable CompressionEncoder compression;
         private final int threshold;
         private final Consumer<Packet<?>> single;
+        private final CanvasNetwork.@Nullable Counter counter;
         private @Nullable ByteBuf buffer;
 
         private Writer(
             final ChannelHandlerContext prepender, final PacketEncoder<?> encoder, final @Nullable CompressionEncoder compression,
-            final Consumer<Packet<?>> single
+            final Consumer<Packet<?>> single, final CanvasNetwork.@Nullable Counter counter
         ) {
             this.prepender = prepender;
             this.encoder = encoder;
             this.compression = compression;
             this.threshold = compression == null ? -1 : compression.getThreshold();
             this.single = single;
+            this.counter = counter;
         }
 
         /**
@@ -230,10 +234,17 @@ public final class SharedPackets {
             ChannelHandler prepender = null;
             PacketEncoder<?> encoder = null;
             CompressionEncoder compression = null;
+            CanvasNetwork.Counter counter = null;
             for (final Map.Entry<String, ChannelHandler> entry : channel.pipeline()) {
                 final ChannelHandler handler = entry.getValue();
                 if (!(handler instanceof ChannelOutboundHandler)) {
                     continue; // only sees what the player sends
+                }
+                if (handler instanceof final CanvasNetwork.Counter profiler) {
+                    if (profiler.countsPackets()) {
+                        counter = profiler;
+                    }
+                    continue;
                 }
                 if (!OWN_HANDLERS.contains(handler.getClass()) && !handler.getClass().getName().startsWith("net.minecraft.network.Connection$")) {
                     return null;
@@ -250,7 +261,7 @@ public final class SharedPackets {
             if (prepender == null || encoder == null || encoder.protocol() != ConnectionProtocol.PLAY) {
                 return null;
             }
-            return new Writer(channel.pipeline().context(prepender), encoder, compression, single);
+            return new Writer(channel.pipeline().context(prepender), encoder, compression, single, counter);
         }
 
         public void write(final SharedPackets shared) {
@@ -272,6 +283,14 @@ public final class SharedPackets {
                 } else {
                     this.finish();
                     this.single.accept((Packet<?>) part);
+                }
+            }
+
+            if (this.counter != null) {
+                for (final Packet<?> packet : shared.packets) {
+                    if (Arrays.stream(encoded.parts).noneMatch(part -> part == packet)) { // the others passed it just now
+                        this.counter.countSent(packet);
+                    }
                 }
             }
         }
