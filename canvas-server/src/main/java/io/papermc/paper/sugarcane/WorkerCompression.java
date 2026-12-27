@@ -3,15 +3,14 @@ package io.papermc.paper.sugarcane;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.velocitypowered.natives.compression.VelocityCompressor;
-import com.velocitypowered.natives.util.MoreByteBufUtils;
-import com.velocitypowered.natives.util.Natives;
 import io.canvasmc.canvas.GlobalConfiguration;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.EncoderException;
+import io.papermc.crumple.CrumpleBuffers;
+import io.papermc.crumple.compression.CrumpleCompressor;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -74,7 +73,7 @@ public final class WorkerCompression {
     @VisibleForTesting
     static Executor workers = Util.backgroundExecutor();
 
-    private record Tools(VelocityCompressor compressor, CRC32C checksum, MessageDigest digest) {
+    private record Tools(CrumpleCompressor compressor, CRC32C checksum, MessageDigest digest) {
         private static Tools create() {
             try {
                 return new Tools(CompressionEncoder.createCompressor(), new CRC32C(), MessageDigest.getInstance("SHA-256"));
@@ -296,14 +295,14 @@ public final class WorkerCompression {
         return out;
     }
 
-    private static ByteBuf compress(final ByteBuf packet, final VelocityCompressor compressor, final ChannelHandlerContext ctx) throws Exception {
+    private static ByteBuf compress(final ByteBuf packet, final CrumpleCompressor compressor, final ChannelHandlerContext ctx) throws Exception {
         final int length = packet.readableBytes();
-        final ByteBuf out = MoreByteBufUtils.preferredBuffer(ctx.alloc(), compressor, length + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES);
+        final ByteBuf out = CrumpleBuffers.preferredBuffer(ctx.alloc(), compressor, length + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES);
         ByteBuf in = null;
         try {
             Varint21LengthFieldPrepender.makeRoom(out);
             VarInt.write(out, length);
-            in = MoreByteBufUtils.ensureCompatible(ctx.alloc(), compressor, packet);
+            in = CrumpleBuffers.ensureCompatible(ctx.alloc(), compressor, packet);
             compressor.deflate(in, out);
             return out;
         } catch (final Throwable t) {

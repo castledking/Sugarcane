@@ -5,7 +5,7 @@ Subject: [PATCH] Sugarcane - Offer a Bukkit veto on plugin player transfers
 
 
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index d3785f80b8b81e8bbb395611803265dd73dd0a74..03a3f0f01ab047e83abb373f8e3f03896cec92db 100644
+index b42e376bd3ed08953fff2db13ed6e486c265db7e..0e70aad2c4a6eff1bf568b9b637240cc2f1194a7 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -4941,11 +4941,12 @@ public abstract class Entity

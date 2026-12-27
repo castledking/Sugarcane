@@ -5,16 +5,16 @@ Subject: [PATCH] Sugarcane - Honor complete vanilla terrain opt-outs
 
 
 diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-index 13f59748fe80195668e5c803db7f51ab36b23828..bd7633a5b700a49d069ebb55c3f4764006efea9c 100644
+index b9789118010fe2108c894b021f6bd96b8925c4e6..105f812472120216527ce61c9f974f283e17af44 100644
 --- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
 +++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
 @@ -246,7 +246,11 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
-         // Paper end - Bukkit chunk generator callbacks
+         // Paper end - custom chunk generator support
          NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
-         // Paper start - Bukkit chunk generator callbacks
+         // Paper start - custom chunk generator support
 -        if (customGenerator != null && (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos()))) {
-+        // Sugarcane - 26.4.1 builds terrain in one pass. Skip that pass only when the
-+        // plugin replaces every stage. Keep its callbacks on the worldgen executor.
++        // Sugarcane - Paper's one-pass terrain turns blocks from generateNoise into stone. When the
++        // plugin replaces every stage, let it write to the chunk itself instead.
 +        if (customGenerator != null && (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos())
 +            || (!customGenerator.shouldGenerateNoise(chunk) && !customGenerator.shouldGenerateSurface(chunk)
 +                && !customGenerator.shouldGenerateCaves(chunk)))) {

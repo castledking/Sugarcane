@@ -12,16 +12,16 @@ Text can differ between players, so packets with text are still sent one by
 one. The same goes for every player whose packets a plugin looks at.
 
 diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
-index ac095f59d9f17d8239d6493d1c1e3942139b039f..21f3d22ac3f964281cb16d3d961f7684fc401d23 100644
+index 1276317f749522bd2226479418582d2ceb86c7a5..aa9bfead7d58f87b8f9eba11ba33e3cf1d7b4945 100644
 --- a/net/minecraft/network/CompressionEncoder.java
 +++ b/net/minecraft/network/CompressionEncoder.java
 @@ -28,8 +28,18 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
-         // Paper end - Use Velocity cipher
+         // Paper end - Use crumple cipher
      }
  
 +    // Sugarcane start - one buffer less for each packet - leave room for the length, which the next handler adds
      @Override
--    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use Velocity cipher
+-    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use crumple cipher
 +    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception {
 +        final Varint21LengthFieldPrepender prepender = ctx.pipeline().get(Varint21LengthFieldPrepender.class);
 +        if (prepender != null) {
@@ -30,14 +30,14 @@ index ac095f59d9f17d8239d6493d1c1e3942139b039f..21f3d22ac3f964281cb16d3d961f7684
 +        this.compress(ctx, uncompressed, out);
 +    }
 +
-+    public void compress(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use Velocity cipher
++    public void compress(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use crumple cipher
 +        // Sugarcane end - one buffer less for each packet
          int uncompressedLength = uncompressed.readableBytes();
          if (uncompressedLength > 8388608) {
              throw new IllegalArgumentException("Packet too big (is " + uncompressedLength + ", should be less than 8388608)");
 @@ -77,7 +87,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
  
-     // Paper start - Use Velocity cipher
+     // Paper start - Use crumple cipher
      @Override
 -    protected ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception {
 +    public ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception { // Sugarcane - encode packets for many players once - public
@@ -50,11 +50,11 @@ index ac095f59d9f17d8239d6493d1c1e3942139b039f..21f3d22ac3f964281cb16d3d961f7684
              //    This is fairly obvious - we will then have one more than the uncompressed size.
 -            final int initialBufferSize = msg.readableBytes() + 1;
 +            final int initialBufferSize = msg.readableBytes() + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES; // Sugarcane - one buffer less for each packet
-             return com.velocitypowered.natives.util.MoreByteBufUtils.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize);
+             return io.papermc.crumple.CrumpleBuffers.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize);
          }
  
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 5a30a166943de925e751d6f8ab07f3861d9e2115..6e1817d9f813c575f937a1570fafd629385b7152 100644
+index 78e8780d364b05b64e45cedb02ff8ea3f1a90809..d1df992a0b0a6811062aeea6d9f84eff9cbcfb39 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -491,6 +491,79 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
@@ -411,10 +411,10 @@ index 149ac6035e970b0d981a27eec768fc869bac31c4..4fa0ba92649afd60515d1b6d183a4122
                          // Paper start - entity tracking events
                          if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index a6953187946ff219894f2d3bfd418b80f2b24108..4c939b2aed178426a5ed377553569a4a2003400e 100644
+index 1bfe101e133fcd5229493ca34dd36f1705ab2649..e22478a64a58b17cbfa352f28c6d4e3da83bb7d3 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -427,6 +427,21 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -432,6 +432,21 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
          }
      }
  
@@ -437,10 +437,10 @@ index a6953187946ff219894f2d3bfd418b80f2b24108..4c939b2aed178426a5ed377553569a4a
      public void disconnect(final Component reason) {
          // Paper start - kick event causes
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index 788b3e94f7ef70594aea14f111467f3596c30e54..07329524c9c000688d54fdc6b2d63e4a4163f444 100644
+index 607a2816ae1d0dd52939d4de681400ae17ea8aba..9c508ef2995c48e414e95aebde0fef7c8a88616a 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -1128,6 +1128,7 @@ public abstract class PlayerList {
+@@ -1131,6 +1131,7 @@ public abstract class PlayerList {
          final ResourceKey<Level> dimension,
          final Packet<?> packet
      ) {
@@ -448,7 +448,7 @@ index 788b3e94f7ef70594aea14f111467f3596c30e54..07329524c9c000688d54fdc6b2d63e4a
          for (ServerPlayer player : this.players) { // Folia - region threading
              // Canvas - optimize - move down // TODO - change iteration to use level players instead of all server players
              if (player != except && player.level().dimension() == dimension) {
-@@ -1142,6 +1143,12 @@ public abstract class PlayerList {
+@@ -1145,6 +1146,12 @@ public abstract class PlayerList {
                      }
                      // CraftBukkit end
                      // Canvas end - from above

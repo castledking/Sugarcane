@@ -243,10 +243,10 @@ index aa39e474d76a3e80635814b7120d12a40aa389a1..72e3b447eba39606e20053c29b95757a
          final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
  
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index f5d3b78b46a6580f6ce5a5174c6860bd5200c185..6a27f265ef8ba4be5d7578c19deb643dd0bd9b78 100644
+index b7189a4ebc95204578af88c8065bab7d153d53a3..2cb1496d84e385190adab2fa1364f60f47bbbf39 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1870,6 +1870,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1872,6 +1872,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
  
          // Folia & Canvas start - region threading
          regionizedWorldData.tickConnections();
@@ -255,7 +255,7 @@ index f5d3b78b46a6580f6ce5a5174c6860bd5200c185..6a27f265ef8ba4be5d7578c19deb643d
          regionizedWorldData.debugSubscribers.tick();
          // the game test framework is not safe for region threading
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 75ab83b8e98fbe7800cac2efe02928296a2b6d5f..777f3c64147068d969091e173ea9fa8048795323 100644
+index 1dce5eee76d705a39ec921b5fef3c2d3e1505928..89d5670e475e909bf73b075bf0e441262a53c802 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -284,6 +284,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -284,10 +284,10 @@ index ff28dfbc71e9935f67c02dbfc0e7a0548c44a1b3..ac186dfde4a69a7dfd6dea17a0f2d689
          // Folia - region threading
      }
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 0b4a78a380eae4a60d55955ed27d8be2ca9f7762..dace09a650a206017b7c98e83db269ddc76ad167 100644
+index 935816efbda1467480b11bf1750a088f489f16e7..075853037aa89f73bb6e29c42fa8ce86aa4d2564 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -6803,7 +6803,9 @@ public abstract class Entity
+@@ -6790,7 +6790,9 @@ public abstract class Entity
              int fx = Mth.floor(x);
              int fy = Mth.floor(y);
              int fz = Mth.floor(z);
@@ -297,7 +297,7 @@ index 0b4a78a380eae4a60d55955ed27d8be2ca9f7762..dace09a650a206017b7c98e83db269dd
                  this.blockPosition = new BlockPos(fx, fy, fz);
                  this.inBlockState = null;
                  if (SectionPos.blockToSectionCoord(fx) != this.chunkPosition.x() || SectionPos.blockToSectionCoord(fz) != this.chunkPosition.z()) {
-@@ -6812,15 +6814,15 @@ public abstract class Entity
+@@ -6799,15 +6801,15 @@ public abstract class Entity
              }
  
              this.levelCallback.onMove();

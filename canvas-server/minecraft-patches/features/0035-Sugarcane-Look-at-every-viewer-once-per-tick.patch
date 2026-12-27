@@ -173,7 +173,7 @@ index ad6cced23f83d2fc85237dd05f544571a09393cd..758b5c1f67148c1146fa123d26e057a3
      }
  
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 215ed5e0f2893b3fe6ab6354375586f70101f75f..7dffe044c5afb1da51f1a012bf884b5a74406be6 100644
+index eff261e787cc6cb0a913ee89600ca76342af8a17..76f4f4ed7c075672d11c719c8c7701040b0a81b4 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -462,6 +462,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
@@ -505,7 +505,7 @@ index 6e2b8fc158ff1ab679421cf41b406316f541fd18..d66f39ed7d3b25baa04b57966dc7c5f0
                          if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
                          this.serverEntity.addPairing(player);
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 777f3c64147068d969091e173ea9fa8048795323..7cd4ebc5711ee3affe48728abadaa21b8f0075a2 100644
+index 89d5670e475e909bf73b075bf0e441262a53c802..1025473919913eec0f4f93af02c8d6f6d3f69aa4 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -284,6 +284,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -517,10 +517,10 @@ index 777f3c64147068d969091e173ea9fa8048795323..7cd4ebc5711ee3affe48728abadaa21b
          new io.canvasmc.canvas.threadedregions.world.waypoints.RegionizedWaypointManager.PlayerState(); // Sugarcane - cheap locator bar in crowds
      public volatile double waypointReceiveRangeCached = Attributes.WAYPOINT_RECEIVE_RANGE.value().getDefaultValue();
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 70603cb154ec2f99d20a6c7336db91070f3e5884..5f0d9324edc43671810ce51095b73e71604aff23 100644
+index 2b86b3f5002115e36256b4ac830034c5f9248bd1..d1c9f6eb58b7a6f42fc124989b3037eeca13a0eb 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -430,6 +430,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -435,6 +435,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
      // Sugarcane start - encode packets for many players once
      /** Same as {@link #send(Packet)} for each of these packets. */
      public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets) {
@@ -532,7 +532,7 @@ index 70603cb154ec2f99d20a6c7336db91070f3e5884..5f0d9324edc43671810ce51095b73e71
          // Plugins with fake players have their own versions of these and only know single packets
          if (this.getClass() != ServerGamePacketListenerImpl.class || this.connection.getClass() != Connection.class) {
              packets.forEach(this::send);
-@@ -438,6 +443,10 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -443,6 +448,10 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
  
          final boolean flush = !this.suspendFlushingOnServerThread || this.canvas$flushSuspender != Thread.currentThread();
          if (!flush) this.sentNonFlushPacketCount++;
@@ -544,10 +544,10 @@ index 70603cb154ec2f99d20a6c7336db91070f3e5884..5f0d9324edc43671810ce51095b73e71
      }
      // Sugarcane end - encode packets for many players once
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index b991ba5ed5ec4971272fb69ef1549876f1133f18..329fb41dd8f20fa2509649c82231053cc29d0f5b 100644
+index e027977e1c969e69466314ba65aceadb6a5a1be7..81be9802658e7d92007e3727cd8b55f84178c545 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -1130,25 +1130,55 @@ public abstract class PlayerList {
+@@ -1133,25 +1133,55 @@ public abstract class PlayerList {
      ) {
          final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null; // Sugarcane - encode packets for many players once
          final boolean shortSound = io.papermc.paper.sugarcane.LagShield.isShortSound(packet); // Sugarcane - lag shield

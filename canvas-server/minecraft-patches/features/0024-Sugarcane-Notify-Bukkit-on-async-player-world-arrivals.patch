@@ -3,12 +3,9 @@ From: castledking <thecastledking@gmail.com>
 Date: Sun, 20 Dec 2026 05:56:28 -0800
 Subject: [PATCH] Sugarcane - Notify Bukkit on async player world arrivals
 
----
- net/minecraft/world/entity/Entity.java | 12 ++++++++++++
- 1 file changed, 12 insertions(+)
 
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 03a3f0f01ab047e83abb373f8e3f03896cec92db..0b4a78a380eae4a60d55955ed27d8be2ca9f7762 100644
+index 0e70aad2c4a6eff1bf568b9b637240cc2f1194a7..935816efbda1467480b11bf1750a088f489f16e7 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -4616,6 +4616,18 @@ public abstract class Entity

@@ -102,7 +102,7 @@ public class KeepAliveHandoffTest {
     }
 
     @Test
-    public void stillRefusesUnknownAndDisorderedAnswers() {
+    public void stillRefusesUnknownAndRepeatedAnswers() {
         final Listener before = new Listener(new KeepAlive());
         before.sent(1, 0);
         Assertions.assertTrue(before.accepts(1));
@@ -112,6 +112,9 @@ public class KeepAliveHandoffTest {
 
         Assertions.assertFalse(after.accepts(1), "answered before the handoff");
         Assertions.assertFalse(after.accepts(4), "never sent");
-        Assertions.assertFalse(after.accepts(3), "2 is still open");
+        // Paper takes these in any order since PaperMC/Paper#14602, but also only once
+        Assertions.assertTrue(after.accepts(3));
+        Assertions.assertFalse(after.accepts(3), "the same answer twice");
+        Assertions.assertTrue(after.accepts(2));
     }
 }

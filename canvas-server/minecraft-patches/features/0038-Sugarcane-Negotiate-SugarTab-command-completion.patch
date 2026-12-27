@@ -6,10 +6,10 @@ Subject: [PATCH] Sugarcane - Negotiate SugarTab command completion
 Use the player command revision, Paper completion events and the existing region-owned suggestion budget for clients that send a SugarTab greeting.
 
 diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
-index 44b1a53cf22c7b5bd95de7d25f2630041a119331..6c1a12b489878b4f8e7d6b81fb8b4794373b09bf 100644
+index 61d5e9d27c4e4fa9309eb39f10f7d1a385b72a51..5995e7f21b35b13490d8d6ba409401e47debc50d 100644
 --- a/net/minecraft/commands/Commands.java
 +++ b/net/minecraft/commands/Commands.java
-@@ -466,6 +466,7 @@ public class Commands {
+@@ -468,6 +468,7 @@ public class Commands {
          // Paper start - Send empty commands if tab completion is disabled
          if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.tabCompletion) {
              player.connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(new com.mojang.brigadier.tree.RootCommandNode<>(), SuggestionBox.COMMAND_NODE_INSPECTOR));
@@ -17,7 +17,7 @@ index 44b1a53cf22c7b5bd95de7d25f2630041a119331..6c1a12b489878b4f8e7d6b81fb8b4794
              return;
          }
          // Paper end - Send empty commands if tab completion is disabled
-@@ -507,6 +508,7 @@ public class Commands {
+@@ -509,6 +510,7 @@ public class Commands {
                      }
                      connection.send(packet);
                      // Sugarcane end - A plugin argument the client cannot read must not fail the region and stop the server
@@ -86,7 +86,7 @@ index 6a694ef274369e033bcec244d3b60d0b8dbde681..afbd773ed62df8006dd9696f4034101d
      }
  }
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 343199c22f82d7328558215a527c0ed08abfc534..c09e40a6fa4dcadc2770ccdafb36273c1992361f 100644
+index 1123d2717b1b7127d94dd556070ec9ab85c5dac1..9c704e9e2fdfe291fb3183414154e7fc70c69a48 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -2,6 +2,7 @@ package net.minecraft.server.network;
@@ -113,7 +113,7 @@ index 343199c22f82d7328558215a527c0ed08abfc534..c09e40a6fa4dcadc2770ccdafb36273c
              this.tabSpamThrottler.tick(); // Paper - configurable tab spam limits
              this.recipeSpamPackets.tick(); // Paper - auto recipe limit
              if (this.player.getLastActionTime() > 0L
-@@ -976,6 +979,44 @@ public class ServerGamePacketListenerImpl
+@@ -979,6 +982,44 @@ public class ServerGamePacketListenerImpl
          // Paper start - AsyncTabCompleteEvent
          TAB_COMPLETE_EXECUTOR.execute(() -> callAndHandleAsyncTabCompleteEvent(packet));
      }
@@ -158,7 +158,7 @@ index 343199c22f82d7328558215a527c0ed08abfc534..c09e40a6fa4dcadc2770ccdafb36273c
      public void callAndHandleAsyncTabCompleteEvent(final ServerboundCommandSuggestionPacket packet) {
          final com.destroystokyo.paper.event.server.AsyncTabCompleteEvent event = new com.destroystokyo.paper.event.server.AsyncTabCompleteEvent(
              this.getCraftPlayer(), packet.command(), true, null
-@@ -4012,6 +4053,7 @@ public class ServerGamePacketListenerImpl
+@@ -4017,6 +4058,7 @@ public class ServerGamePacketListenerImpl
      @Override
      public void handleCustomPayload(final ServerboundCustomPayloadPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());

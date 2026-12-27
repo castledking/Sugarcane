@@ -9,18 +9,18 @@ hits had to wait. Everything that is sent after a chunk waits for it, so
 the order stays the same.
 
 diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
-index 21f3d22ac3f964281cb16d3d961f7684fc401d23..f78203a904449ae8c0e9b4a4152b9e4d2540257b 100644
+index aa9bfead7d58f87b8f9eba11ba33e3cf1d7b4945..e6f29081009d40246b807f04a328e6100a63213d 100644
 --- a/net/minecraft/network/CompressionEncoder.java
 +++ b/net/minecraft/network/CompressionEncoder.java
 @@ -28,6 +28,72 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
-         // Paper end - Use Velocity cipher
+         // Paper end - Use crumple cipher
      }
  
 +    // Sugarcane start - compress chunks on worker threads
 +    private io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable WorkerCompression later;
 +
-+    public static com.velocitypowered.natives.compression.VelocityCompressor createCompressor() {
-+        return com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++    public static io.papermc.crumple.compression.CrumpleCompressor createCompressor() {
++        return io.papermc.crumple.Crumple.compress().factory().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
 +    }
 +
 +    @Override
@@ -94,18 +94,18 @@ index 21f3d22ac3f964281cb16d3d961f7684fc401d23..f78203a904449ae8c0e9b4a4152b9e4d
              this.compressor.close();
          }
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 6e1817d9f813c575f937a1570fafd629385b7152..215ed5e0f2893b3fe6ab6354375586f70101f75f 100644
+index d1df992a0b0a6811062aeea6d9f84eff9cbcfb39..eff261e787cc6cb0a913ee89600ca76342af8a17 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
 @@ -1033,7 +1033,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
      public void setupCompression(final int threshold, final boolean validateDecompressed) {
          if (threshold >= 0) {
-             // Paper start - Use Velocity compression
--            final com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
-+            final com.velocitypowered.natives.compression.VelocityCompressor compressor = CompressionEncoder.createCompressor(); // Sugarcane - compress chunks on worker threads
+             // Paper start - Use crumple compression
+-            final io.papermc.crumple.compression.CrumpleCompressor compressor = io.papermc.crumple.Crumple.compress().factory().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++            final io.papermc.crumple.compression.CrumpleCompressor compressor = CompressionEncoder.createCompressor(); // Sugarcane - compress chunks on worker threads
              this.setupInboundCompression(compressor, threshold, validateDecompressed);
              this.setupOutboundCompression(compressor, threshold);
-             // Paper end - Use Velocity compression
+             // Paper end - Use crumple compression
 diff --git a/net/minecraft/network/Varint21LengthFieldPrepender.java b/net/minecraft/network/Varint21LengthFieldPrepender.java
 index f2632e5e6702fa602a26cc7773fb40197cc747e6..50d62a8f90ee2e1ca304b5d22d61ace86f6be070 100644
 --- a/net/minecraft/network/Varint21LengthFieldPrepender.java

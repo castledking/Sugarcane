@@ -333,7 +333,7 @@ index 6a687d82b6497f5dda213b5771eba57cf789e478..6a7a92e01f2dd93ab3fdc5cd866ee97b
          SynchedEntityData entityData = this.entity.getEntityData();
          List<SynchedEntityData.DataValue<?>> packedValues = entityData.packDirty();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 050c3611de66ea8c1e40a148f935bb6796c49ca9..a83eee414c571902d78b0af278b52347d21a5e7a 100644
+index a970e6a80183c595fe8ed0297a73716d1ac81914..4597921816bc3273117b641e33a7c3f2e5693c07 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -2600,6 +2600,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -362,7 +362,7 @@ index ecb8dd1eee1d0f8fd205a7e04ae26f3fdae843b8..d00a481022c6d7c2e44ada81f759b58c
          // Paper start - PlayerChunkLoadEvent
          if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 4c939b2aed178426a5ed377553569a4a2003400e..70603cb154ec2f99d20a6c7336db91070f3e5884 100644
+index e22478a64a58b17cbfa352f28c6d4e3da83bb7d3..2b86b3f5002115e36256b4ac830034c5f9248bd1 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 @@ -53,7 +53,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
@@ -375,7 +375,7 @@ index 4c939b2aed178426a5ed377553569a4a2003400e..70603cb154ec2f99d20a6c7336db9107
      private final ClientDebugInfo debugInfo;
      // CraftBukkit start
 diff --git a/net/minecraft/server/network/ServerConnectionListener.java b/net/minecraft/server/network/ServerConnectionListener.java
-index 49fc9d3e0168b483dcd45ba921ce8b1c91195636..b61336449d7aa7052ebb00c8421cd908f062e7cd 100644
+index 1ae8d7c814a09eb0e42a504dee213da58e78d1a5..14888f80bae9bcf7759e972fe68539ed7d411036 100644
 --- a/net/minecraft/server/network/ServerConnectionListener.java
 +++ b/net/minecraft/server/network/ServerConnectionListener.java
 @@ -88,6 +88,7 @@ public class ServerConnectionListener {
@@ -387,7 +387,7 @@ index 49fc9d3e0168b483dcd45ba921ce8b1c91195636..b61336449d7aa7052ebb00c8421cd908
                                      if (!disableFlushConsolidation) channel.pipeline().addFirst(new io.netty.handler.flush.FlushConsolidationHandler()); // Paper - Optimize network
                                      ChannelPipeline pipeline = channel.pipeline().addLast(HandlerNames.TIMEOUT, new ReadTimeoutHandler(30));
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 8148da5a7cfd4babbfd0ea1645d038ef39c90437..343199c22f82d7328558215a527c0ed08abfc534 100644
+index c082889581f7d139bd261373fb1b4c5510b0d7ad..1123d2717b1b7127d94dd556070ec9ab85c5dac1 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -350,8 +350,11 @@ public class ServerGamePacketListenerImpl
@@ -414,10 +414,10 @@ index 8148da5a7cfd4babbfd0ea1645d038ef39c90437..343199c22f82d7328558215a527c0ed0
          this.keepConnectionAlive();
          if (this.player.wonGame) {
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index 07329524c9c000688d54fdc6b2d63e4a4163f444..ecfc163749a56d64a4db3c3953986977ff8bc638 100644
+index 9c508ef2995c48e414e95aebde0fef7c8a88616a..23532d23192c3323f64e052f07509cf5b767949b 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -1129,6 +1129,7 @@ public abstract class PlayerList {
+@@ -1132,6 +1132,7 @@ public abstract class PlayerList {
          final Packet<?> packet
      ) {
          final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null; // Sugarcane - encode packets for many players once
@@ -425,7 +425,7 @@ index 07329524c9c000688d54fdc6b2d63e4a4163f444..ecfc163749a56d64a4db3c3953986977
          for (ServerPlayer player : this.players) { // Folia - region threading
              // Canvas - optimize - move down // TODO - change iteration to use level players instead of all server players
              if (player != except && player.level().dimension() == dimension) {
-@@ -1136,6 +1137,7 @@ public abstract class PlayerList {
+@@ -1139,6 +1140,7 @@ public abstract class PlayerList {
                  double yd = y - player.getY();
                  double zd = z - player.getZ();
                  if (xd * xd + yd * yd + zd * zd < range * range) {
@@ -434,7 +434,7 @@ index 07329524c9c000688d54fdc6b2d63e4a4163f444..ecfc163749a56d64a4db3c3953986977
                      // CraftBukkit start - Test if player receiving packet can see the source of the packet
                      if (except != null && !player.getBukkitEntity().canSee(except.getBukkitEntity())) {
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 070d12ef8583129d16125dfc2cb53be074d11a50..b1c883af4569296048fcfd8ad5482e4a9a65f6af 100644
+index 573240679a9443eb672ab17cb1cd991707924f9b..81aa2b61f675cb36b531231d1c7d48ab6cbced97 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -3739,6 +3739,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin

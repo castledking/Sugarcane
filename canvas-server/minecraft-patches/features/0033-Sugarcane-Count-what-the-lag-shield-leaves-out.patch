@@ -52,7 +52,7 @@ index 29a7557154d7fd15c0ae283c12c8136f525c274e..6e2b8fc158ff1ab679421cf41b406316
                  if (update.stream().allMatch(io.papermc.paper.sugarcane.SharedPackets::canShare)) {
                      shared.computeIfAbsent(what, ignored -> io.papermc.paper.sugarcane.SharedPackets.of(update)).sendTo(connection);
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index a83eee414c571902d78b0af278b52347d21a5e7a..c4f457c259d83d02e80617bae2e5d564f6932204 100644
+index 4597921816bc3273117b641e33a7c3f2e5693c07..929a1166eb8e57a1e81e37abe80aafb95a0a327f 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -2600,7 +2600,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -79,10 +79,10 @@ index d00a481022c6d7c2e44ada81f759b58c980d0488..f4f1e90daa2f48ea0ab044672ac316bd
          // Paper end - Anti-Xray
          // Paper start - PlayerChunkLoadEvent
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index ecfc163749a56d64a4db3c3953986977ff8bc638..b991ba5ed5ec4971272fb69ef1549876f1133f18 100644
+index 23532d23192c3323f64e052f07509cf5b767949b..e027977e1c969e69466314ba65aceadb6a5a1be7 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -1137,7 +1137,7 @@ public abstract class PlayerList {
+@@ -1140,7 +1140,7 @@ public abstract class PlayerList {
                  double yd = y - player.getY();
                  double zd = z - player.getZ();
                  if (xd * xd + yd * yd + zd * zd < range * range) {
