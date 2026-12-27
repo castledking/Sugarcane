@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: castledking <thecastledking@gmail.com>
+Date: Sat, 26 Dec 2026 22:06:47 -0800
+Subject: [PATCH] Sugarcane - Accept keepalive answers that cross a listener
+ handoff
+
+Clients before 1.20.2 do not know the configuration phase. ViaBackwards
+confirms its end for them right away, so their answer to a keepalive that
+was sent just before arrives when the player is already in the game. The
+new listener did not know that keepalive and disconnected them.
+
+Hand over what has not been answered. An answer is accepted once, but
+nothing waits for it, since Velocity drops answers from the phase before.
+
+diff --git a/io/papermc/paper/util/KeepAlive.java b/io/papermc/paper/util/KeepAlive.java
+index 66d6af2833d76af28fbeb2ce70c194a559572460..d3e2a1ef72738aef6cce6748e7069c12abf70692 100644
+--- a/io/papermc/paper/util/KeepAlive.java
++++ b/io/papermc/paper/util/KeepAlive.java
+@@ -15,8 +15,33 @@ public class KeepAlive {
+     public final PingCalculator pingCalculator1m = new PingCalculator(java.util.concurrent.TimeUnit.MINUTES.toNanos(1L));
+     public final PingCalculator pingCalculator5s = new PingCalculator(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));
+ 
++    // Sugarcane start - accept keepalive answers that cross a listener handoff
++    private static final long HANDOFF_LIMIT_NS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30L);
++
++    /** Sent by earlier listeners and not answered so far. An answer may still arrive, but nothing waits for it. */
++    private final ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<PendingKeepAlive> beforeHandoff = new ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<>();
++
++    /** Whether this answers something that an earlier listener sent. Only true once for each. */
++    public boolean answersEarlierListener(long challengeId) {
++        return this.beforeHandoff.removeIf((ka) -> ka.challengeId == challengeId);
++    }
++
++    private void addBeforeHandoff(ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue<PendingKeepAlive> unanswered, long now) {
++        for (PendingKeepAlive ka : unanswered) {
++            if (now - ka.txTimeNS <= HANDOFF_LIMIT_NS) {
++                this.beforeHandoff.add(ka);
++            }
++        }
++    }
++    // Sugarcane end - accept keepalive answers that cross a listener handoff
++
+     public KeepAlive copyForListenerHandoff() {
+         KeepAlive copy = new KeepAlive();
++        // Sugarcane start - accept keepalive answers that cross a listener handoff
++        long now = System.nanoTime();
++        copy.addBeforeHandoff(this.beforeHandoff, now);
++        copy.addBeforeHandoff(this.pendingKeepAlives, now);
++        // Sugarcane end - accept keepalive answers that cross a listener handoff
+         copy.lastKeepAliveTx = this.lastKeepAliveTx;
+         copy.pingCalculator1m.copyFrom(this.pingCalculator1m);
+         copy.pingCalculator5s.copyFrom(this.pingCalculator5s);
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index dd221b50663c49967a4f902482f0f170e057bd17..cdeebed6c890054a648984d31b7033f03df4eeda 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -136,6 +136,9 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+             }
+         }
+ 
++        // Sugarcane - ViaBackwards confirms the end of the configuration phase for clients that do not know it, so their answer can arrive after it
++        if (this.keepAlive.answersEarlierListener(packet.getId())) return;
++
+         LOGGER.info("Disconnecting {} for sending keepalive response ({}) without matching challenge!", this.playerProfile().name(), packet.getId());
+         this.disconnectAsync(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT);
+         // Paper end - improve keepalives
