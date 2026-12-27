@@ -36,7 +36,7 @@ The [bots](Swarm.java) act like game clients: they send 20 moves per second what
 | Field | Meaning |
 | --- | --- |
 | `tps`, `ms_mean`, `ms_p50`, `ms_p95` | Speed of the region that owns the fight, and its own tick times. 50 ms is the limit for 20 TPS |
-| `updates_seen` | How often per second a player sees each other player move. About 11 when nothing is late. **Compare this before TPS.** A server can hold 20 TPS and still show everyone late |
+| `updates_seen` | How often per second a player sees each other player move. Between 11 and 15 when nothing is late, more in larger fights. **Compare this before TPS.** A server can hold 20 TPS and still show everyone late |
 | `ping_p50`, `ping_p95` | Milliseconds until the server's network threads answer a client |
 | `network_cores` | CPU cores that the network threads used. There are 4 by default, so close to 4 is full |
 | `mbit_per_bot` | Traffic to each player |
@@ -46,6 +46,28 @@ The [bots](Swarm.java) act like game clients: they send 20 moves per second what
 | `yardstick_us` | How long the region thread took for a calculation that is always the same. When it differs between two servers, the CPU was not equally fast, and their tick times cannot be compared |
 
 Do not use a result when `moved` is well below `here`, when `radius` and `bot_radius` differ, or when `bot_tps` is below 20 or `busiest_reader` is close to 1. The first two mean that the server lost track of bots, the others that the bots were too slow. Only compare results with a similar `other_cores`: a compiler or a game running next to the benchmark slows the servers down, and not all of them equally.
+
+## Results, 2026-12-27
+
+Sugarcane 26.4.1 build 16 against Folia 26.3 build 31, still the newest Folia. Means of two rounds, with the order turned around in the second. Nobody lost the connection.
+
+| Bots | Server | TPS | Tick, mean | Tick, p95 | Updates seen per second | Ping, median | Network cores used | Traffic per player |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | Folia 26.3 | 20.0 | 15 ms | 55 ms | 11.2 | 0 ms | 1.3 | 0.49 Mbit/s |
+| 100 | **Sugarcane** | 20.0 | 4 ms | 8 ms | 11.6 | 0 ms | 0.1 | 0.38 Mbit/s |
+| 250 | Folia 26.3 | 19.6 | 21 ms | 76 ms | 3.9 | 155 ms | 3.5 | 0.97 Mbit/s |
+| 250 | **Sugarcane** | 20.0 | 15 ms | 24 ms | 13.8 | 0 ms | 0.4 | 1.12 Mbit/s |
+| 500 | Folia 26.3 | 11.4 | 86 ms | 315 ms | 0.6 | 520 ms | 3.4 | 0.44 Mbit/s |
+| 500 | **Sugarcane** | 20.0 | 27 ms | 37 ms | 14.7 | 0 ms | 0.7 | 2.31 Mbit/s |
+
+The CPU was saving power in both of Folia's rounds with 100 bots (`yardstick_us` 51 and 94 instead of 26 to 30) and in Sugarcane's second round with 250 (92), so their tick times look worse than they are. One more round with `--awake`, 50 bots joining per second and 20 seconds of measuring:
+
+| Bots | Server | TPS | Tick, mean | Tick, p95 | Updates seen per second |
+| --- | --- | --- | --- | --- | --- |
+| 250 | Folia 26.3 | 17.9 | 30 ms | 117 ms | 2.0 |
+| 250 | **Sugarcane** | 20.0 | 17 ms | 24 ms | 12.7 |
+| 500 | Folia 26.3 | 7.4 | 137 ms | 457 ms | 0.5 |
+| 500 | **Sugarcane** | 20.0 | 37 ms | 48 ms | 14.2 |
 
 ## Results, 2026-12-25
 
