@@ -1,7 +1,10 @@
 import io.papermc.fill.model.BuildChannel
 import io.papermc.paperweight.attribute.DevBundleOutput
+import io.papermc.paperweight.checkstyle.tasks.PaperCheckstyleTask
 import io.papermc.paperweight.util.*
+import java.security.MessageDigest
 import java.time.Instant
+import java.util.HexFormat
 import xyz.jpenilla.runpaper.task.RunServer
 
 plugins {
@@ -321,3 +324,32 @@ fill {
 }
 
 apply(from = rootProject.file("sugarcarpet/embed.gradle.kts"))
+
+// This source set is a pinned copy of a standalone plugin. Keep the normal Paper
+// checks on the server and its hook, and check the plugin against its own contract.
+tasks.named<PaperCheckstyleTask>("checkstyleSugarCarpet") {
+    configOverride.set(layout.projectDirectory.file(".checkstyle/sugarcarpet.xml"))
+}
+val carpetDir = rootProject.layout.projectDirectory.dir("sugarcarpet")
+val carpetHook = layout.projectDirectory.file("src/main/java/io/papermc/paper/sugarcane/SugarCarpetHooks.java")
+val verifySugarCarpet = tasks.register("verifySugarCarpet") {
+    val root = carpetDir.asFile
+    val hook = carpetHook.asFile
+    inputs.dir(root)
+    inputs.file(hook)
+    doLast {
+        fun checksum(file: File) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
+        val pins = root.resolve("sources.sha256").readLines().associate { line ->
+            line.substringAfter("  ") to line.substringBefore("  ")
+        }
+        val files = root.walkTopDown().filter { it.isFile }.associateBy { it.relativeTo(root).invariantSeparatorsPath }
+        check(files.keys - "sources.sha256" == pins.keys) { "Unexpected or missing file in SugarCarpet snapshot" }
+        for ((path, expected) in pins) {
+            check(checksum(files.getValue(path)) == expected) { "SugarCarpet checksum mismatch for $path" }
+        }
+        check(checksum(hook) == root.resolve("hook.sha256").readText().trim()) {
+            "SugarCarpet hook does not match the bundled plugin"
+        }
+    }
+}
+tasks.named("bundleSugarCarpet") { dependsOn(verifySugarCarpet) }
