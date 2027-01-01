@@ -1,8 +1,19 @@
-# Sugarcane on Canvas 26.4.1 · build 16
+# Sugarcane on Canvas 26.4.1 · build 17
 
-This is the first download of the Canvas edition. It is a test version: use a copy of your world, and keep your live server on the Paper edition. [Download it here](https://castled.codes/sugarcane/downloads#canvas).
+[Download the Canvas test build](https://castled.codes/sugarcane/downloads#canvas) and test a copy of your world. Keep a backup and review the [known problems](#known-problems) before upgrading. Use the Paper edition for production.
 
-The list below covers everything since the local candidates from 2026-12-20.
+## Changes in build 17
+
+- [Underground visibility](../visibility.md) can hide ores, block entities, structures, rooms, entities, lighting and selected effects. The filters are opt-in. Set the world height, range and per-tick budgets before enabling them. The scan uses 64 KiB of scratch space per active underground viewer.
+- In the [underground benchmark](https://castled.codes/sugarcane/benchmarks#visibility), enabling the same options in two development builds took 54.83 ms per tick before optimization and 27.37 ms afterward. All 80 bots shared a region. These figures compare the scans in this workload. Capacity varies with the world and plugins.
+- The packet encoder now accounts for ProtocolLib 5.5.0 and PacketEvents 2.15.2 listeners. It can combine small packets into a single write after the listeners finish.
+- [SugarCarpet](../../sugarcarpet/README.md) is bundled. Its gameplay rules start disabled. A standalone installation takes precedence.
+
+The release candidate passed the server tests and an 18-stage check with two Minecraft clients. The inside player saw the room contents. The player outside the sealed wall saw none of the 57 test blocks. The plugin results below are from build 16.
+
+## Build 16 history
+
+These changes cover the work after the local candidates from 2026-12-20.
 
 ## Fixed
 
