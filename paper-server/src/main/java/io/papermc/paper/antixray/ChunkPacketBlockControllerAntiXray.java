@@ -44,6 +44,7 @@ public final class ChunkPacketBlockControllerAntiXray extends ChunkPacketBlockCo
     private final int maxBlockHeight;
     private final int updateRadius;
     private final boolean usePermission;
+    private final io.papermc.paper.sugarcane.OreMask.Policy sightPolicy;
     private final BlockState[] presetBlockStates;
     private final BlockState[] presetBlockStatesFull;
     private final BlockState[] presetBlockStatesStone;
@@ -142,6 +143,8 @@ public final class ChunkPacketBlockControllerAntiXray extends ChunkPacketBlockCo
         }
 
         maxBlockHeightUpdatePosition = maxBlockHeight + updateRadius - 1;
+        this.sightPolicy = engineMode == EngineMode.HIDE && level.paperConfig().sugarcane.visibility.masksBlocks()
+            ? new io.papermc.paper.sugarcane.OreMask.Policy(level, maxBlockHeight, paperWorldConfig.hiddenBlocks) : null;
     }
 
     private int getPresetBlockStatesFullLength() {
@@ -176,11 +179,18 @@ public final class ChunkPacketBlockControllerAntiXray extends ChunkPacketBlockCo
     @Override
     public ChunkPacketInfoAntiXray getChunkPacketInfo(ClientboundLevelChunkWithLightPacket chunkPacket, LevelChunk chunk) {
         // Return a new instance to collect data and objects in the right state while creating the chunk packet for thread safe access later
-        return new ChunkPacketInfoAntiXray(chunkPacket, chunk, this);
+        final ChunkPacketInfoAntiXray info = new ChunkPacketInfoAntiXray(chunkPacket, chunk, this);
+        if (this.sightPolicy != null) {
+            info.sugarcane$mask = new io.papermc.paper.sugarcane.OreMask(this.sightPolicy, chunk.getSectionsCount());
+        }
+        return info;
     }
 
     @Override
     public void modifyBlocks(ClientboundLevelChunkWithLightPacket chunkPacket, ChunkPacketInfo<BlockState> chunkPacketInfo) {
+        if (chunkPacketInfo instanceof ChunkPacketInfoAntiXray && this.sightPolicy != null && chunkPacket.sugarcane$ores == null) {
+            chunkPacket.sugarcane$ores = chunkPacketInfo.sugarcane$mask;
+        }
         if (!(chunkPacketInfo instanceof ChunkPacketInfoAntiXray)) {
             chunkPacket.setReady(true);
             return;
@@ -382,6 +392,10 @@ public final class ChunkPacketBlockControllerAntiXray extends ChunkPacketBlockCo
             }
         }
 
+        final var mask = chunkPacketInfoAntiXray.getChunkPacket().sugarcane$ores;
+        if (mask != null) {
+            mask.finish(chunkPacketInfoAntiXray);
+        }
         chunkPacketInfoAntiXray.getChunkPacket().setReady(true);
     }
 

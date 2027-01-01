@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Fri, 1 Jan 2027 10:00:00 -0800
+Subject: [PATCH] Sugarcane - Filter cave ores and entity tracking by sight
+
+Keep hidden ore out of the mode 1 chunk payload. Recheck exposed ore on
+the owning player tick and apply visibility before pairing an entity.
+Use the normal server tracker for both spawn and removal.
+
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+index a52f93d0563f713b1d2b707cdb6ab74e4793a54d..666fec1921468d8374348113205828a43aad87fc 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -30,7 +30,7 @@
+     );
+     private static final int TWO_MEGABYTES = 2097152; // Paper - diff on change - if this changes, update PacketEncoder
+     private final Map<Heightmap.Types, long[]> heightmaps;
+-    private final byte[] buffer;
++    private byte[] buffer;
+     private final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData;
+     // Paper start - Handle oversized block entities in chunks
+     private final java.util.List<net.minecraft.network.protocol.Packet<?>> extraPackets = new java.util.ArrayList<>();
+@@ -62,6 +62,7 @@
+         int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
+ 
+         for (Entry<BlockPos, BlockEntity> entry : levelChunk.getBlockEntities().entrySet()) {
++            if (chunkPacketInfo != null && chunkPacketInfo.sugarcane$mask != null && chunkPacketInfo.sugarcane$mask.hideTag(entry.getValue())) continue;
+             // Paper start - Handle oversized block entities in chunks
+             if (++totalTileEntities > BLOCK_ENTITY_LIMIT) {
+                 net.minecraft.network.protocol.Packet<ClientGamePacketListener> packet = entry.getValue().getUpdatePacket();
+@@ -94,6 +95,11 @@
+         ClientboundLevelChunkPacketData.BlockEntityInfo.LIST_STREAM_CODEC.encode(output, this.blockEntitiesData);
+     }
+ 
++    // Called by the Anti-Xray worker before setReady publishes this snapshot.
++    public void sugarcane$replaceBlocks(final byte[] blocks) {
++        this.buffer = blocks;
++    }
++
+     private static int calculateChunkSize(final LevelChunk chunk) {
+         int total = 0;
+ 
+@@ -118,6 +124,9 @@
+     public static void extractChunkData(final FriendlyByteBuf buffer, final LevelChunk chunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
+         int chunkSectionIndex = 0;
+         for (LevelChunkSection section : chunk.getSections()) {
++            if (chunkPacketInfo != null && chunkPacketInfo.sugarcane$mask != null) {
++                chunkPacketInfo.sugarcane$mask.section(chunkSectionIndex, buffer.writerIndex());
++            }
+             section.write(buffer, chunkPacketInfo, chunkSectionIndex);
+             chunkSectionIndex++;
+             // Paper end - Anti-Xray - Add chunk packet info
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+index a1018e9ca9dfb978d6e6633577abd7d5d0960fa6..1c5f4d49d9d82a453dbc98d5ef59b05fa44a9045 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+@@ -20,6 +20,7 @@
+     private final ClientboundLightUpdatePacketData lightData;
+     // Paper start - Async-Anti-Xray - Ready flag for the connection, add chunk packet info
+     private volatile boolean ready;
++    public io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable OreMask sugarcane$ores; // Sugarcane - per-viewer visibility
+     @Override
+     public boolean isReady() {
+         return this.ready;
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacket.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacket.java
+index b6cd50dfa402223ffa0867bfd66a6b72e1caed2e..0583410a883e8c2a31f4b2dd12120da1645473f3 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacket.java
+@@ -40,6 +40,16 @@
+         this.lightData.write(output);
+     }
+ 
++    private ClientboundLightUpdatePacket(final ClientboundLightUpdatePacket source) {
++        this.x = source.x;
++        this.z = source.z;
++        this.lightData = new ClientboundLightUpdatePacketData(source.lightData);
++    }
++
++    public ClientboundLightUpdatePacket sugarcane$copy() {
++        return new ClientboundLightUpdatePacket(this);
++    }
++
+     @Override
+     public PacketType<ClientboundLightUpdatePacket> type() {
+         return GamePacketTypes.CLIENTBOUND_LIGHT_UPDATE;
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+index f595ef34394809802745a03209c18e07bea8ce35..adeac016e971e050c5a326b8241973ce6eac8b67 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -23,6 +23,15 @@
+     private final BitSet emptyBlockYMask;
+     private final List<byte[]> skyUpdates;
+     private final List<byte[]> blockUpdates;
++
++    ClientboundLightUpdatePacketData(final ClientboundLightUpdatePacketData source) {
++        this.skyYMask = (BitSet)source.skyYMask.clone();
++        this.blockYMask = (BitSet)source.blockYMask.clone();
++        this.emptySkyYMask = (BitSet)source.emptySkyYMask.clone();
++        this.emptyBlockYMask = (BitSet)source.emptyBlockYMask.clone();
++        this.skyUpdates = new java.util.ArrayList<>(source.skyUpdates);
++        this.blockUpdates = new java.util.ArrayList<>(source.blockUpdates);
++    }
+ 
+     public ClientboundLightUpdatePacketData(
+         final ChunkPos chunkPos,
+diff --git a/net/minecraft/network/protocol/game/ClientboundSectionBlocksUpdatePacket.java b/net/minecraft/network/protocol/game/ClientboundSectionBlocksUpdatePacket.java
+index a66d8fe21b7c162340ea2f6ac0b02de6093ad3b8..b50c759137d7b49192928a9faad7ef8b596845cb 100644
+--- a/net/minecraft/network/protocol/game/ClientboundSectionBlocksUpdatePacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundSectionBlocksUpdatePacket.java
+@@ -82,6 +82,41 @@
+         listener.handleChunkBlocksUpdate(this);
+     }
+ 
++    // Sugarcane start - a broadcast packet must never be changed in place
++    private ClientboundSectionBlocksUpdatePacket(final SectionPos section, final short[] positions, final BlockState[] states) {
++        this.sectionPos = section;
++        this.positions = positions;
++        this.states = states;
++    }
++
++    public @org.jspecify.annotations.Nullable ClientboundSectionBlocksUpdatePacket sugarcane$filter(final io.papermc.paper.sugarcane.OreView view) {
++        final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++        BlockState[] result = this.states;
++        short[] kept = this.positions;
++        int count = 0;
++        for (int i = 0; i < this.positions.length; ++i) {
++            final short p = this.positions[i];
++            pos.set(this.sectionPos.relativeToBlockX(p), this.sectionPos.relativeToBlockY(p), this.sectionPos.relativeToBlockZ(p));
++            final BlockState state = view.filterBlock(pos, this.states[i]);
++            if (state != this.states[i] && result == this.states) result = this.states.clone();
++            if (state == null) {
++                if (kept == this.positions) kept = this.positions.clone();
++                continue;
++            }
++            if (kept != this.positions) kept[count] = p;
++            if (result != this.states) result[count] = state;
++            ++count;
++        }
++        if (count == 0) return null;
++        if (result == this.states) return this;
++        if (count < this.states.length) {
++            kept = java.util.Arrays.copyOf(kept, count);
++            result = java.util.Arrays.copyOf(result, count);
++        }
++        return new ClientboundSectionBlocksUpdatePacket(this.sectionPos, kept, result);
++    }
++    // Sugarcane end
++
+     public void runUpdates(final BiConsumer<BlockPos, BlockState> updateFunction) {
+         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+ 
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 7e9361407042ddaabe3f66ee8957ae84b6ef2317..bc9e48e427ef76dbeda850a5c645cd11208d08d2 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1405,6 +1405,10 @@
+                 if (visibleToPlayer && !player.getBukkitEntity().canSee(this.entity.getBukkitEntity())) { // Paper - only consider hits
+                     visibleToPlayer = false;
+                 }
++                if (visibleToPlayer && level.paperConfig().sugarcane.visibility.hideEntities
++                    && !io.papermc.paper.sugarcane.SightLine.visible(player, this.entity)) {
++                    visibleToPlayer = false;
++                }
+                 // CraftBukkit end
+                 if (visibleToPlayer) {
+                     if (this.seenBy.add(player.connection)) {
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 6ad11a3c68fed400ab03062598d25f87be9df348..99afe580998a0ac1f4d5f68d05a23607c960de01 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -356,8 +356,42 @@
+     }
+     // Paper end - configuration phase API
+ 
++    // Sugarcane start - block visibility is private to this connection
++    private volatile io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable OreView sugarcane$ores;
++
++    public boolean sugarcane$filters(final net.minecraft.network.protocol.Packet<?> packet) {
++        return this.sugarcane$ores != null && io.papermc.paper.sugarcane.OreView.perViewer(packet);
++    }
++
++    @Override
++    public void send(final net.minecraft.network.protocol.Packet<?> packet, final io.netty.channel.@org.jspecify.annotations.Nullable ChannelFutureListener listener) {
++        if (this.sugarcane$ores == null && packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket full
++            && full.sugarcane$ores != null && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.player)) {
++            this.sugarcane$ores = new io.papermc.paper.sugarcane.OreView();
++        }
++        final var view = this.sugarcane$ores;
++        if (view != null && io.papermc.paper.sugarcane.OreView.perViewer(packet)
++            && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.player)) {
++            final var level = this.player.level();
++            this.player.getBukkitEntity().taskScheduler.schedule((ServerPlayer current) -> {
++                if (current.connection == this && current.level() == level) this.send(packet, listener);
++            }, null, 1L);
++            return;
++        }
++        final var outgoing = view == null ? packet : view.filter(this.player, packet);
++        if (outgoing != null) {
++            super.send(outgoing, listener);
++        } else if (listener != null) {
++            this.connection.channel.newSucceededFuture().addListener(listener);
++        }
++    }
++    // Sugarcane end
++
+     @Override
+     public void tick() {
++        if (this.sugarcane$ores != null) {
++            this.sugarcane$ores.tick(this.player, packet -> super.send(packet, null)); // Sugarcane - already filtered
++        }
+         if (this.ackBlockChangesUpTo > -1) {
+             this.send(new ClientboundBlockChangedAckPacket(this.ackBlockChangesUpTo));
+             this.ackBlockChangesUpTo = -1;
