@@ -8,6 +8,10 @@ Sugarcane is a custom Minecraft server fork designed to restore vanilla technica
 
 ---
 
+## Underground visibility in build 17
+
+The [visibility guide](docs/visibility.md) shows how to hide ores, entities and underground rooms. These features are opt-in. Review the ranges, costs and limits before enabling them in a live world. The [benchmark](https://castled.codes/sugarcane/benchmarks#visibility) covers a crowded underground region on Canvas 26.4.1.
+
 ## 🎯 Purpose
 
 Sugarcane exists for servers that rely on technical Minecraft behavior, including:

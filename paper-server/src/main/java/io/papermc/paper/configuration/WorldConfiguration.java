@@ -606,6 +606,40 @@ public class WorldConfiguration extends ConfigurationPart {
     public Sugarcane sugarcane;
 
     public class Sugarcane extends ConfigurationPart {
+        public Visibility visibility;
+
+        public class Visibility extends ConfigurationPart {
+            @Comment("Withhold underground block entities and their update tags. Requires enabled Paper Anti-Xray mode 1.")
+            public boolean hideBlockEntities = false;
+            @Comment("Cover building materials, workstations, storage, dungeons and trial chambers. Includes block entities.")
+            public boolean hideStructures = false;
+            @Comment("Also cover rooms, air, terrain and light below underground-max-height. Test before enabling this in a busy world.")
+            public boolean hideUnderground = false;
+            @Comment("In covered rooms hide occluded block sounds, records and positional particles. Requires hide-underground.")
+            public boolean hideUndergroundEffects = true;
+            @Comment("Exclusive underground ceiling, rounded down to a section and limited by Anti-Xray max-block-height.")
+            public int undergroundMaxHeight = 48;
+            @Comment("Underground reveal distance in blocks, from 8 to 48.")
+            public int undergroundRange = 32;
+            @Comment("Underground cells checked per viewer each tick, from 256 to 16384.")
+            public int undergroundChecksPerTick = 4096;
+            @Comment("Additional blocks to cover by sight up to Anti-Xray max-block-height. Adding a block entity also protects all block entities.")
+            public List<Block> additionalHiddenBlocks = List.of();
+
+            public boolean masksBlocks() {
+                return this.hideOres || this.hideBlockEntities || this.hideStructures || this.hideUnderground || !this.additionalHiddenBlocks.isEmpty();
+            }
+
+            @Comment("Hide configured ores exposed to caves until the player has a clear view. Requires enabled Paper Anti-Xray mode 1. Restart after changes.")
+            public boolean hideOres = false;
+            @Comment("Withhold living entities, drops, hanging entities and storage minecarts behind opaque blocks. Spectators, glowing entities and passenger stacks keep normal tracking.")
+            public boolean hideEntities = false;
+            @Comment("Distance in blocks for selectively revealing ores, structures and block entities, from 8 to 128.")
+            public int oreRange = 64;
+            @Comment("Maximum selective block candidates checked per viewer each tick, from 1 to 4096.")
+            public int oreChecksPerTick = 256;
+        }
+
         public Spawning spawning;
 
         public class Spawning extends ConfigurationPart {
