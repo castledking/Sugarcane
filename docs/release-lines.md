@@ -4,7 +4,7 @@ The repository keeps each Minecraft version on its own branch. The Paper line ru
 
 | Minecraft | Paper source today | Canvas source today | Port status |
 | --- | --- | --- | --- |
-| 26.4.1 | `paper/26.4.1` | `canvas/26.4.1` | Both editions released as [build 16](#build-16) |
+| 26.4.1 | `paper/26.4.1` | `canvas/26.4.1` | Both editions released as [build 17](#build-17) |
 | 26.4 | `paper/26.4` at `dd4d70c472` | `canvas/26.4` | Ends with build 14. Keep the last 26.4 revisions separate from 26.4.1 |
 | 26.3 | `paper/26.3` | `canvas/26.3` | Earlier owner-aware timers. Later adapters still need backporting |
 | 26.2 | `paper/26.2` | [Canvas a631d9d](https://github.com/CraftCanvasMC/Canvas/tree/a631d9d7f16e2ea127cb731a31775206877038be) | Feasibility review only |
@@ -18,7 +18,7 @@ The versioned branch names are `paper/<version>` and `canvas/<version>`. Include
 Build both launchers with the same positive `BUILD_NUMBER`. Use `:paper-server:createPaperclipJar` on Paper and `:canvas-server:sugarcaneJar` on Canvas after applying the corresponding patches. Stage a 26.x pair in a fresh directory from this branch with Python 3.11 or newer.
 
 ```sh
-python3 -B dev/release/stage_pair.py 26.4.1 16 "$PAPER" "$CANVAS" "$STAGING"
+python3 -B dev/release/stage_pair.py 26.4.1 17 "$PAPER" "$CANVAS" "$STAGING"
 (cd "$STAGING" && sha256sum -c SHA256SUMS)
 ```
 
@@ -32,6 +32,21 @@ This checks server type, version, numbered API coordinate, bundled API bytes and
 4. On 1.21.11, Canvas uses Folia and targets Java 21. Seven Sugarcane compatibility classes currently use `ScopedValue`. An ordinary Java 21 deployment requires an alternative such as nested thread-local scopes with strict restoration and removal in a finally block. Test reentrancy, exceptions and worker reuse. Review mapped game classes, plugin adapters and protocol fixtures independently. Disable any adapter whose precise targets or ownership contract cannot be verified.
 
 The current Canvas branch changes 29 feature patches and the server build patch relative to upstream. The older branches have not been built in this review. No plugin pass on one version implies the same result on another.
+
+## Build 17
+
+Download from [castled.codes](https://castled.codes/sugarcane/downloads) or [GitHub](https://github.com/castledking/Sugarcane/releases/tag/build-17). The tag points to Paper 26.4.1. Canvas 26.4.1 remains a [test version](release-notes/canvas-26.4.1.md).
+
+All six builds support the [optional visibility filters](visibility.md). The [performance comparison](https://castled.codes/sugarcane/benchmarks#visibility) measures two Canvas development builds with the same settings. Each released JAR passed 18 visibility checks with two connected clients. Across the six server test suites, 58,860 tests passed, 132 were skipped and none failed.
+
+| File | Edition | Commit | SHA-256 |
+| --- | --- | --- | --- |
+| `sugarcane-1.21.11-17.jar` | Paper | [b290dac431](https://github.com/castledking/Sugarcane/commit/b290dac431f24d1429988292de3321f1e3240511) | `9b2843fb2067b812027afd15712cbdd8697c0406e80d156e96893c3722a1313a` |
+| `sugarcane-26.1.2-17.jar` | Paper | [64fe60b652](https://github.com/castledking/Sugarcane/commit/64fe60b6526a3d55fe8de76fffb9811e410fe625) | `ec3ce33678ddde4e1f6fac08cf087920f89c478151d2154977fffbab5902716c` |
+| `sugarcane-26.2-17.jar` | Paper | [59dc632dac](https://github.com/castledking/Sugarcane/commit/59dc632dac2639f119e7cd7941fa264687250112) | `0a5d7801bd1f4cbe1a6690f9c033e377d9f914cef94717d02751b17b65ef63a4` |
+| `sugarcane-26.3-17.jar` | Paper | [583915fe4a](https://github.com/castledking/Sugarcane/commit/583915fe4af239e0491bf4509e6148ea1905466a) | `ce4e46ee5d09c167b22ebc503e76bcb603fc19091d7f6dd81aaa7a1d83deca83` |
+| `sugarcane-26.4.1-17.jar` | Paper | [2941434660](https://github.com/castledking/Sugarcane/commit/2941434660607c1e88e1aaa05f2d459225c82434) | `86a1f57620812e9f003a7fdd06e7a2eb4186ebf9004c84a6ba51dea4e9273cd0` |
+| `sugarcane-26.4.1-canvas-17.jar` | Canvas | [e10fbafaff](https://github.com/castledking/Sugarcane/commit/e10fbafaff1e8f79c2d9e98b052c6ec0ad723ac3) | `2c0bdece26f303ed8a9a894c60069af9d694708b3f1ba17f6995b505aee75dd5` |
 
 ## Build 16
 
