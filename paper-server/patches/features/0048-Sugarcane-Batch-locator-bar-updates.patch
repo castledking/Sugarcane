@@ -1,0 +1,238 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 30 Dec 2026 07:06:03 -0800
+Subject: [PATCH] Sugarcane - Batch locator bar updates
+
+Adapt the 26.4.1 Sugarcane Canvas locator bar patches by castledking
+to Paper's per-level waypoint table. Sample players after movement,
+reuse a position update for matching icons, and stagger viewer checks
+for distant dots. Leave explicit changes and non-player moves synchronous.
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 1ffc409a1cbbee3379ebb1193f84b6187df1f5d1..0bf9490074eb037c78d2098cae888f5e4bee199e 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1837,6 +1837,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+             GameTestTicker.SINGLETON.tick();
+         }
+ 
++        // Sugarcane - tick the locator bar after player movement and before flushing packets
++        profiler.popPush("locatorBar");
++        for (final ServerLevel level : this.getAllLevels()) {
++            level.getWaypointManager().sugarcane$tickPlayers(this.tickCount);
++        }
++
+         profiler.popPush("server gui refresh");
+ 
+         for (Runnable tickable : this.tickables) {
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 98e7be31a0e477752bc0ba58b5e5dd73fe45b789..6b04cfff8c62b52ce3675b3e2f91f22f80e2f0e7 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -723,9 +723,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     public void move(final ServerPlayer player) {
+         if (!player.isRemoved()) {
+             this.chunkMap.move(player);
+-            if (player.isReceivingWaypoints()) {
+-                this.level.getWaypointManager().updatePlayer(player);
+-            }
++            // Sugarcane - the locator bar refreshes viewers after movement, once per tick
+         }
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 60bae0a16f748fcf5a91d3911e9ed983b0c0836e..4ceb8299778368cc41d3aeb1294654979a709c6a 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1492,6 +1492,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         // CraftBukkit end
+     }
+ 
++    public final ServerWaypointManager.PlayerState sugarcane$locatorBar = new ServerWaypointManager.PlayerState(); // Sugarcane - batch locator bar updates
++
+     public boolean isReceivingWaypoints() {
+         return this.getAttributeValue(Attributes.WAYPOINT_RECEIVE_RANGE) > 0.0;
+     }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index b9748a392c9f76e61a1b673085b4dd74c007c70d..e0b1fa0e604985b096170d88f0d59eab54432bbc 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -10,8 +10,12 @@ import java.util.HashSet;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.Map.Entry;
++import net.minecraft.core.BlockPos;
++import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
++import net.minecraft.server.level.ChunkMap;
+ import net.minecraft.server.level.ServerPlayer;
+ import net.minecraft.world.level.gamerules.GameRules;
++import net.minecraft.world.waypoints.Waypoint;
+ import net.minecraft.world.waypoints.WaypointManager;
+ import net.minecraft.world.waypoints.WaypointTransmitter;
+ 
+@@ -137,6 +141,99 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         }
+     }
+ 
++    // Sugarcane start - batch locator bar updates, adapted from the Canvas edition
++    private static final int DRAWN_FROM_ENTITY = 2;
++    private static final int SETTLE_TICKS = 10;
++    private static final int LOOKS_PER_TICK = 50;
++    private static final int MOST_TURNS = 10;
++
++    /** Only accessed by the server thread after all worlds and connections have ticked. */
++    public static final class PlayerState {
++        private @org.jspecify.annotations.Nullable BlockPos lastBlock;
++        private int still;
++    }
++
++    /**
++     * Movement packets may set the same player's position several times. Sample the final block once.
++     * Paper owns all connections in this level, so its table is also the index for the batch. No
++     * region lists or references to departed viewers need to be kept on the player.
++     */
++    public void sugarcane$tickPlayers(final int tick) {
++        if (!this.locatorBarEnabled || this.players.isEmpty() || this.waypoints.isEmpty()) return;
++
++        for (final WaypointTransmitter waypoint : this.waypoints) {
++            if (!(waypoint instanceof final ServerPlayer source)) continue;
++            final PlayerState state = source.sugarcane$locatorBar;
++            final BlockPos position = source.blockPosition();
++            if (!position.equals(state.lastBlock)) {
++                state.lastBlock = position;
++                state.still = 0;
++                this.sugarcane$move(source, position, false);
++            } else if (state.still < SETTLE_TICKS && ++state.still == SETTLE_TICKS) {
++                this.sugarcane$move(source, position, true);
++            }
++        }
++
++        // Distant dots depend on both endpoints. Rotate viewers, including stationary ones, to
++        // catch range, visibility and chunk transitions even if the other player stops moving.
++        final int turns = Math.clamp(this.players.size() / LOOKS_PER_TICK, 1, MOST_TURNS);
++        for (final ServerPlayer viewer : this.players) {
++            if ((tick + viewer.getId()) % turns != 0) continue;
++            final Map<WaypointTransmitter, WaypointTransmitter.Connection> row = this.connections.row(viewer);
++            for (final WaypointTransmitter waypoint : this.waypoints) {
++                if (viewer == waypoint) continue;
++                final WaypointTransmitter.Connection current = row.get(waypoint);
++                if (current == null) {
++                    this.createConnection(viewer, waypoint);
++                } else if (waypoint instanceof final ServerPlayer source && current instanceof WaypointTransmitter.EntityBlockConnection block
++                    && !WaypointTransmitter.doesSourceIgnoreReceiver(source, viewer)) {
++                    // A dot can leave entity tracking range before leaving the visible chunks.
++                    if (block.distanceManhattan() > 0 && !sugarcane$drawnFromEntity(source, viewer, block)) {
++                        this.updateConnection(viewer, source, block);
++                    }
++                } else {
++                    this.updateConnection(viewer, waypoint, current);
++                }
++            }
++        }
++    }
++
++    private static boolean sugarcane$drawnFromEntity(
++        final ServerPlayer source, final ServerPlayer viewer, final WaypointTransmitter.EntityBlockConnection block
++    ) {
++        final ChunkMap.TrackedEntity tracker = source.moonrise$getTrackedEntity();
++        return tracker != null && tracker.seenBy.contains(viewer.connection) && block.distanceManhattan() <= DRAWN_FROM_ENTITY;
++    }
++
++    private void sugarcane$move(final ServerPlayer source, final BlockPos position, final boolean settled) {
++        ClientboundTrackedWaypointPacket packet = null;
++        Waypoint.Icon icon = null;
++        for (final ServerPlayer viewer : this.players) {
++            if (viewer == source) continue;
++            final WaypointTransmitter.Connection current = this.connections.get(viewer, source);
++            if (!(current instanceof final WaypointTransmitter.EntityBlockConnection block)) continue; // refreshed on the viewer's turn
++            if (position.equals(block.sugarcane$lastPosition())) continue;
++            // Nearby clients draw the dot at the tracked entity within three blocks of the
++            // last packet. Leave one block of slack, then send the exact position at rest.
++            if (!settled && sugarcane$drawnFromEntity(source, viewer, block)) continue;
++            if (WaypointTransmitter.doesSourceIgnoreReceiver(source, viewer)
++                || !WaypointTransmitter.isChunkVisible(source.chunkPosition(), viewer)
++                || WaypointTransmitter.isReallyFar(source, viewer)) {
++                this.createConnection(viewer, source);
++                continue;
++            }
++            // Reuse the immutable update for equal icons. Each viewer still gets its own
++            // connection send, including the normal Paper plugin and compression pipeline.
++            if (packet == null || !block.sugarcane$icon().sugarcane$looksLike(icon)) {
++                icon = block.sugarcane$icon();
++                packet = ClientboundTrackedWaypointPacket.updateWaypointPosition(source.getUUID(), icon, position);
++            }
++            block.sugarcane$setLastPosition(position);
++            viewer.connection.send(packet);
++        }
++    }
++    // Sugarcane end - batch locator bar updates
++
+     private void updateConnection(final ServerPlayer player, final WaypointTransmitter waypoint, final WaypointTransmitter.Connection connection) {
+         if (player != waypoint) {
+             if (isLocatorBarEnabledFor(player)) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 8c1ab6bb8b03ecba4ee26544e583fd391e0c5731..81cc72c075069fbdb7b459daf497e2ffcf66c5c6 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -5236,14 +5236,10 @@ public abstract class Entity
+             }
+ 
+             this.levelCallback.onMove();
+-            if (!this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) {
+-                if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
+-                    serverLevel.getWaypointManager().updateWaypoint(waypoint);
+-                }
+-
+-                if (this instanceof ServerPlayer player && player.isReceivingWaypoints() && player.connection != null) {
+-                    serverLevel.getWaypointManager().updatePlayer(player);
+-                }
++            // Sugarcane - sample players at the end of the tick. Keep the normal path for other transmitters.
++            if (!(this instanceof ServerPlayer) && !this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()
++                && this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
++                serverLevel.getWaypointManager().updateWaypoint(waypoint);
+             }
+             // Paper start - Fix MC-44654
+             if (!this.getType().hasUpdateInterval()) {
+diff --git a/net/minecraft/world/waypoints/Waypoint.java b/net/minecraft/world/waypoints/Waypoint.java
+index 25865d50f65cc071658e45552f485df6f085fe12..689e0ac5a448ffeea16d81ea16b2250eebada0e6 100644
+--- a/net/minecraft/world/waypoints/Waypoint.java
++++ b/net/minecraft/world/waypoints/Waypoint.java
+@@ -76,6 +76,12 @@ public interface Waypoint {
+             return overrideStyle == this.style && colorOverride.isEmpty() ? this : new Waypoint.Icon(overrideStyle, colorOverride);
+         }
+ 
++        // Sugarcane start - cheap locator bar in crowds
++        public boolean sugarcane$looksLike(final Waypoint.Icon other) {
++            return this == other || this.style == other.style && this.color.equals(other.color);
++        }
++        // Sugarcane end - cheap locator bar in crowds
++
+         public void copyFrom(final Waypoint.Icon other) {
+             this.color = other.color;
+             this.style = other.style;
+diff --git a/net/minecraft/world/waypoints/WaypointTransmitter.java b/net/minecraft/world/waypoints/WaypointTransmitter.java
+index 07af92310ee5c8bba04e6175b6faac629632e4de..6a3b7b4ec2e39c32a0f4be56249f3b76d90e936a 100644
+--- a/net/minecraft/world/waypoints/WaypointTransmitter.java
++++ b/net/minecraft/world/waypoints/WaypointTransmitter.java
+@@ -127,6 +127,21 @@ public interface WaypointTransmitter extends Waypoint {
+             this.lastPosition = source.blockPosition();
+         }
+ 
++        // Sugarcane start - cheap locator bar in crowds
++        public BlockPos sugarcane$lastPosition() {
++            return this.lastPosition;
++        }
++
++        /** The receiver was told this position in a packet for everybody. */
++        public void sugarcane$setLastPosition(final BlockPos position) {
++            this.lastPosition = position;
++        }
++
++        public Waypoint.Icon sugarcane$icon() {
++            return this.icon;
++        }
++        // Sugarcane end - cheap locator bar in crowds
++
+         @Override
+         public void connect() {
+             this.receiver.connection.send(ClientboundTrackedWaypointPacket.addWaypointPosition(this.source.getUUID(), this.icon, this.lastPosition));

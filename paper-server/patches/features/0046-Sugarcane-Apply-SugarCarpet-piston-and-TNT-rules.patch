@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SugarCarpet <sugarcarpet@castled.codes>
+Date: Sun, 27 Dec 2026 19:00:00 -0800
+Subject: [PATCH] Sugarcane - Apply SugarCarpet piston and TNT rules
+
+diff --git a/net/minecraft/world/level/block/TntBlock.java b/net/minecraft/world/level/block/TntBlock.java
+index 59f07abc9473ba66b8b40965960e3d5f6816350c..cbd368638912b689d39c082c6c2f43d12d73a35e 100644
+--- a/net/minecraft/world/level/block/TntBlock.java
++++ b/net/minecraft/world/level/block/TntBlock.java
+@@ -44,7 +44,7 @@ public class TntBlock extends Block {
+ 
+     @Override
+     protected void onPlace(final BlockState state, final Level level, final BlockPos pos, final BlockState oldState, final boolean movedByPiston) {
+-        if (!oldState.is(state.getBlock())) {
++        if (!oldState.is(state.getBlock()) && !io.papermc.paper.sugarcane.SugarCarpetHooks.tntDoNotUpdate()) { // Sugarcane - initial power only
+             if (level.hasNeighborSignal(pos) && prime(level, pos, () -> org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, org.bukkit.event.block.TNTPrimeEvent.PrimeCause.REDSTONE, null, null))) { // CraftBukkit - TNTPrimeEvent
+                 level.removeBlock(pos, false);
+             }
+diff --git a/net/minecraft/world/level/block/piston/PistonStructureResolver.java b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+index 49e8d4adff6073c227fc663bfed135d37d5f49c4..bf588f092ec273dae8ea5b19960a6059452aa63e 100644
+--- a/net/minecraft/world/level/block/piston/PistonStructureResolver.java
++++ b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+@@ -11,6 +11,8 @@ import net.minecraft.world.level.material.PushReaction;
+ 
+ public class PistonStructureResolver {
+     public static final int MAX_PUSH_DEPTH = 12;
++    // Sugarcane - keep one limit for the whole resolution, including sticky branches
++    private final int pushLimit = io.papermc.paper.sugarcane.SugarCarpetHooks.pushLimit();
+     private final Level level;
+     private final BlockPos pistonPos;
+     private final boolean extending;
+@@ -90,7 +92,7 @@ public class PistonStructureResolver {
+         }
+ 
+         int blockCount = 1;
+-        if (blockCount + this.toPush.size() > 12) {
++        if (blockCount + this.toPush.size() > this.pushLimit) {
+             return false;
+         }
+ 
+@@ -105,7 +107,7 @@ public class PistonStructureResolver {
+                 break;
+             }
+ 
+-            if (++blockCount + this.toPush.size() > 12) {
++            if (++blockCount + this.toPush.size() > this.pushLimit) {
+                 return false;
+             }
+         }
+@@ -149,7 +151,7 @@ public class PistonStructureResolver {
+                 return true;
+             }
+ 
+-            if (this.toPush.size() >= 12) {
++            if (this.toPush.size() >= this.pushLimit) {
+                 return false;
+             }
+ 

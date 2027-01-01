@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 30 Dec 2026 07:30:57 -0800
+Subject: [PATCH] Sugarcane - Skip unchanged viewer attributes
+
+Port Sugarcane Canvas 0029 by castledking. Keep self updates and invalidate pending values when a new viewer joins.
+
+diff --git a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
+index 4c93993e67e16af65fac577403a7fa7e0a6399a4..02ba86ca141bd82bd342b100f4a21ebb53f3d2b1 100644
+--- a/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundUpdateAttributesPacket.java
+@@ -40,6 +40,12 @@ public class ClientboundUpdateAttributesPacket implements Packet<ClientGamePacke
+         this.attributes = attributes;
+     }
+ 
++    // Sugarcane start - do not repeat attributes
++    public static ClientboundUpdateAttributesPacket ofSnapshots(final int entityId, final List<ClientboundUpdateAttributesPacket.AttributeSnapshot> attributes) {
++        return new ClientboundUpdateAttributesPacket(entityId, attributes);
++    }
++    // Sugarcane end - do not repeat attributes
++
+     @Override
+     public PacketType<ClientboundUpdateAttributesPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_UPDATE_ATTRIBUTES;
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index 204fc632f0759864564a3c8515f9a92333c6d005..097b7f2e07062bcdbc7a08f7880d30bda5c73e3c 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -443,6 +443,14 @@ public class ServerEntity {
+ 
+         if (this.entity instanceof LivingEntity livingEntity) {
+             Collection<AttributeInstance> attributes = livingEntity.getAttributes().getSyncableAttributes();
++            // Sugarcane start - do not repeat attributes
++            if (this.lastSentAttributes != null) {
++                // This viewer sees a change that the others have not been sent yet. Send it to all even if it is undone until then
++                for (final AttributeInstance pending : livingEntity.getAttributes().getAttributesToSync()) {
++                    this.lastSentAttributes.remove(pending.getAttribute());
++                }
++            }
++            // Sugarcane end - do not repeat attributes
+             if (!attributes.isEmpty()) {
+                 // CraftBukkit start - If sending own attributes send scaled health instead of current maximum health
+                 if (this.entity.getId() == player.getId()) {
+@@ -518,13 +526,46 @@ public class ServerEntity {
+                     serverPlayer.getBukkitEntity().injectScaledMaxHealth(attributes, false);
+                 }
+                 // CraftBukkit end
+-                this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes));
++                this.sendAttributes(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes)); // Sugarcane - do not repeat attributes
+             }
+ 
+             attributes.clear();
+         }
+     }
+ 
++    // Sugarcane start - do not repeat attributes
++    // Armor that loses durability takes its modifiers off and puts the same ones back on, so every hit marks up to four
++    // attributes as changed that have not changed. Viewers only get the ones that differ from what they were sent last.
++    // The player itself still gets all of them, because its client also changes some on its own, such as the sprint modifier.
++    private java.util.@Nullable Map<net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute>, ClientboundUpdateAttributesPacket.AttributeSnapshot> lastSentAttributes;
++
++    private void sendAttributes(final ClientboundUpdateAttributesPacket packet) {
++        if (this.lastSentAttributes == null) {
++            this.lastSentAttributes = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>();
++        }
++
++        final List<ClientboundUpdateAttributesPacket.AttributeSnapshot> changed = new ArrayList<>(packet.getValues().size());
++        for (final ClientboundUpdateAttributesPacket.AttributeSnapshot snapshot : packet.getValues()) {
++            // Both collections of modifiers are sets, so their order does not matter
++            if (!snapshot.equals(this.lastSentAttributes.put(snapshot.attribute(), snapshot))) {
++                changed.add(snapshot);
++            }
++        }
++
++        if (changed.size() == packet.getValues().size()) {
++            this.synchronizer.sendToTrackingPlayersAndSelf(packet);
++            return;
++        }
++
++        if (!changed.isEmpty()) {
++            this.synchronizer.sendToTrackingPlayers(ClientboundUpdateAttributesPacket.ofSnapshots(this.entity.getId(), changed));
++        }
++        if (this.entity instanceof ServerPlayer player) {
++            player.connection.send(packet);
++        }
++    }
++    // Sugarcane end - do not repeat attributes
++
+     public interface Synchronizer {
+         void sendToTrackingPlayers(Packet<? super ClientGamePacketListener> packet);
+ 

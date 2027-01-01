@@ -1,0 +1,7 @@
+# Runtime changes from /carpet last until restart. Use /carpet setDefault to persist.
+rules: {}
+# Nearby, already-loaded structure starts only. Maximum 8 chunks.
+structure-radius: 5
+# Read-only entity and block entity data is for trusted builders with
+# sugarcarpet.nbt. Turn this on only if those players may inspect inventories.
+allow-nbt: false

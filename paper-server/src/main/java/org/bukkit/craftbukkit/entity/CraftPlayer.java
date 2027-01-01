@@ -2077,6 +2077,11 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
     }
 
     // Paper start - Add Listing API for Player
+    // Sugarcane - check for visibility overrides once per viewer and tick
+    public boolean sugarcane$hasSpecialVisibility() {
+        return !this.invertedVisibilityEntities.isEmpty();
+    }
+
     @Override
     public boolean isListed(Player other) {
         return !this.unlistedEntities.contains(other.getUniqueId());

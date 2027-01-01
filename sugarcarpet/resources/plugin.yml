@@ -1,0 +1,56 @@
+name: SugarCarpet
+version: '${version}'
+main: codes.castled.sugarcarpet.SugarCarpet
+api-version: '26.4.1'
+folia-supported: true
+description: Technical building tools and Carpet and Servux client support
+softdepend: [VeryMcProto, FoilCarpet]
+commands:
+  easyplace:
+    description: Select the placement protocol used by Litematica or Tweakeroo
+    usage: /easyplace off|v2|v3
+    permission: sugarcarpet.easyplace
+  player:
+    description: Control a stationary farm helper
+    permission: sugarcarpet.player
+    usage: /player list | /player <name> spawn|kill|look|stop|attack|use
+  carpet:
+    description: Inspect and configure technical gameplay rules
+    usage: /carpet [list | <rule> [value] | setDefault <rule> <value> | removeDefault <rule>]
+    permission: sugarcarpet.view
+  log:
+    description: Toggle performance and mob counts on your action bar
+    usage: /log tps|mobcaps|clear
+    permission: sugarcarpet.hud
+  mobcaps:
+    description: Show mob counts and spawning limits
+    permission: sugarcarpet.hud
+  counter:
+    description: Read the hopper counters for each wool color
+    usage: /counter [color] [reset]
+    permission: sugarcarpet.view
+  distance:
+    description: Measure from your feet to a coordinate
+    usage: /distance <x> <y> <z>
+    permission: sugarcarpet.view
+  draw:
+    description: Show a private box or line in Fabric Carpet
+    usage: /draw box|line <x1> <y1> <z1> <x2> <y2> <z2>
+    permission: sugarcarpet.draw
+permissions:
+  sugarcarpet.view:
+    default: true
+  sugarcarpet.hud:
+    default: true
+  sugarcarpet.structures:
+    default: op
+  sugarcarpet.draw:
+    default: op
+  sugarcarpet.admin:
+    default: op
+  sugarcarpet.nbt:
+    default: op
+  sugarcarpet.player:
+    default: op
+  sugarcarpet.easyplace:
+    default: op

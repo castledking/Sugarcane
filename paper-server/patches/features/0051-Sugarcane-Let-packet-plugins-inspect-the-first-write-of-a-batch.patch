@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 30 Dec 2026 08:50:39 -0800
+Subject: [PATCH] Sugarcane - Let packet plugins inspect the first write of a batch
+
+The channel proxy can only inspect single-packet tasks at submission.
+Clear its per-task marker on the event loop before writing a batch.
+
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 47d726cafc4187f50886923a24c61988ac9479a2..293e5dc1e804188335740bb34a355affab38da8e 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -512,6 +512,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             return;
+         }
+         if (!this.isConnected()) return;
++        io.papermc.paper.sugarcane.PacketHooks.beginBatch(this.channel); // Sugarcane - let packet plugins inspect the first write too
+         final Consumer<Packet<?>> single = InnerUtil.single(this);
+         final io.papermc.paper.sugarcane.SharedPackets.Writer writer = io.papermc.paper.sugarcane.SharedPackets.Writer.open(this.channel, single);
+         try {

@@ -13,6 +13,7 @@ public class ChunkPacketInfo<T> {
     private final int[] indexes;
     private final Object[][] presetValues;
     private byte[] buffer;
+    public io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable OreMask sugarcane$mask;
 
     public ChunkPacketInfo(LevelChunk chunk) {
         this.chunk = chunk;

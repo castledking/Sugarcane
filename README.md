@@ -8,9 +8,15 @@ Sugarcane is a custom Minecraft server fork designed to restore vanilla technica
 
 ---
 
+## Underground visibility in build 17
+
+The [visibility guide](docs/visibility.md) shows how to hide ores, entities and underground rooms. These features are opt-in. Review the ranges, costs and limits before enabling them in a live world. The [benchmark](https://castled.codes/sugarcane/benchmarks#visibility) covers a crowded underground region on Canvas 26.4.1.
+
+Build 17 includes [SugarCarpet](sugarcarpet/README.md). Its gameplay rules start disabled.
+
 ## Upgrading to 26.4.1
 
-Paper 26.4.1 is currently on its alpha channel. Back up your world and configuration before upgrading.
+This release is based on Paper 26.4.1 beta. Back up your world and configuration before upgrading.
 When upgrading from before 26.4, Paper migrates `bukkit.yml` and `spigot.yml` into the Paper configuration and saves
 the old files in `config/legacy-backup/`. Existing settings take precedence over Sugarcane's defaults.
 For new worlds, `entities.activation-range.misc` defaults to 128, `hopper.can-load-chunks` to true,
@@ -65,6 +71,44 @@ Sugarcane restores or improves the following behaviors:
 ### 🚃 Entity & Redstone Reliability
 - **Increased activation range** → minecarts and misc entities now activate properly over longer distances
 - **Fixes piston bolts** → protects long-distance transport systems from skipping ticks
+
+### Player locator bar
+
+Sugarcane samples each player's final position once per tick. Nearby players use the
+tracked entity for small movements, then get an exact position after ten ticks at rest.
+Distant markers refresh in turns as the population grows, up to ten ticks apart at 500
+players. The `locator_bar` game rule still controls whether the bar is enabled.
+
+### Crowd networking
+
+Sugarcane skips unchanged entity attributes that a viewer already knows. Standard
+Sugarcane Paper also uses the following settings in `config/paper-global.yml`. All four
+default to `true`. Restart after changing them.
+
+```yaml
+sugarcane-networking:
+  encode-shared-packets-once: true
+  lag-shield: true
+  compress-on-workers: true
+  fill-chunks-on-workers: true
+```
+
+- Shared encoding reuses the bytes of identical broadcasts. With ProtocolLib 5.5.0
+  and PacketEvents 2.15.2, the server checks for listeners as it sends each group.
+  ProtocolLib gets the packet objects it watches. PacketEvents listeners get
+  separate writable copies before compression. With both listeners active,
+  watching one packet still lets its neighbors share their encoded bodies.
+  The server combines small packets into one write per connection after the
+  callbacks, keeping each packet’s framing and completion notification.
+  Unknown handlers and translated text use the ordinary per-player encoder.
+  Between ticks, Paper groups broadcasts while processing incoming packets. It checks
+  for pending writes every 2 ms during a burst and flushes before it sleeps.
+- Lag shield slows replaceable updates for a player whose connection is falling behind.
+  Distant movement and locator markers can update less often. The server catches the
+  player up with the latest positions and equipment as the queue clears.
+- Worker threads can prepare eligible chunks and compress large packets independently.
+  Packets still leave in order. Compression work only applies when the server compresses
+  the connection.
 
 ### 👥 Mob Spawning
 - **Improves per-player mob spawning** → provides granular control over mobcap influence radius
@@ -351,15 +395,14 @@ This project is actively tested against:
 
 ## 📦 Building
 
-To fetch the latest Vanilla mappings, apply the Sugarcane patches, and compile the executable paperclip jar:
+Use JDK 25. On a fresh checkout apply the Minecraft patches, then build the executable Paperclip jar.
 
 ```bash
 ./gradlew applyPatches
-./gradlew createMojmapPaperclipJar
+./gradlew :paper-server:createPaperclipJar
 ```
 
-**Output jar:**
-`build/libs/paper-paperclip-<version>-mojmap.jar`
+The regular jar is `paper-server/build/libs/paper-paperclip-<version>.jar`.
 
 ---
 

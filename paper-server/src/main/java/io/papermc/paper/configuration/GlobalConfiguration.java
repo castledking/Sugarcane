@@ -580,6 +580,21 @@ public class GlobalConfiguration extends ConfigurationPart {
         }
     }
 
+    // Sugarcane start - standard engine networking
+    public SugarcaneNetworking sugarcaneNetworking;
+
+    public class SugarcaneNetworking extends ConfigurationPart {
+        @Comment("Share identical broadcasts. Preserve ProtocolLib listeners and give PacketEvents listeners per-player copies.")
+        public boolean encodeSharedPacketsOnce = true;
+        @Comment("Pace replaceable entity updates and chunk sends for connections that fall behind.")
+        public boolean lagShield = true;
+        @Comment("Compress large packets on workers while preserving wire order.")
+        public boolean compressOnWorkers = true;
+        @Comment("Fill eligible chunk packets in parallel during the player chunk loader tick.")
+        public boolean fillChunksOnWorkers = true;
+    }
+    // Sugarcane end - standard engine networking
+
     public Misc misc;
 
     public class Misc extends ConfigurationPart {

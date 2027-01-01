@@ -1,0 +1,216 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SugarCarpet <sugarcarpet@castled.codes>
+Date: Sun, 27 Dec 2026 19:22:00 -0800
+Subject: [PATCH] Sugarcane - Carry closed inventories on pistons
+
+diff --git a/net/minecraft/world/level/block/piston/PistonBaseBlock.java b/net/minecraft/world/level/block/piston/PistonBaseBlock.java
+index 5c950a49804639f40dd5f544be3b79d9e9f42625..4b7368815c40a0efb4576a4e4fc1e1564ec5a1ac 100644
+--- a/net/minecraft/world/level/block/piston/PistonBaseBlock.java
++++ b/net/minecraft/world/level/block/piston/PistonBaseBlock.java
+@@ -281,7 +281,17 @@ public class PistonBaseBlock extends DirectionalBlock {
+             return false;
+         }
+ 
+-        return !state.hasBlockEntity();
++        return !state.hasBlockEntity() || sugarcaneCanCarry(level, pos, state);
++    }
++
++    // Sugarcane - only single-block inventories without an open menu. Never
++    // move another piston, paired chests, portals, spawners or command blocks.
++    private static boolean sugarcaneCanCarry(final Level level, final BlockPos pos, final BlockState state) {
++        if (!io.papermc.paper.sugarcane.SugarCarpetHooks.movableBlockEntities()
++            || !PistonMovingBlockEntity.sugarcaneSupports(state)) {
++            return false;
++        }
++        return level.getBlockEntity(pos) instanceof net.minecraft.world.Container inventory && inventory.getViewers().isEmpty();
+     }
+ 
+     private boolean moveBlocks(final Level level, final BlockPos pistonPos, final Direction direction, final boolean extending) {
+@@ -299,8 +309,10 @@ public class PistonBaseBlock extends DirectionalBlock {
+         List<BlockPos> toPush = resolver.getToPush();
+         List<BlockState> toPushShapes = new ArrayList<>();
+ 
++        boolean carriesInventory = false; // Sugarcane
+         for (BlockPos pos : toPush) {
+             BlockState state = level.getBlockState(pos);
++            carriesInventory |= state.hasBlockEntity(); // Sugarcane
+             toPushShapes.add(state);
+             deleteAfterMove.put(pos, state);
+         }
+@@ -356,6 +368,17 @@ public class PistonBaseBlock extends DirectionalBlock {
+         }
+         // CraftBukkit end
+ 
++        // Sugarcane - re-check after Bukkit callbacks and before mutating any inventory.
++        for (int i = 0; carriesInventory && i < toPush.size(); ++i) {
++            final BlockState original = toPushShapes.get(i);
++            if (original.hasBlockEntity()) {
++                final BlockPos source = toPush.get(i);
++                if (level.getBlockState(source) != original || !sugarcaneCanCarry(level, source, original)) {
++                    return false;
++                }
++            }
++        }
++
+         for (int i = toDestroy.size() - 1; i >= 0; i--) {
+             BlockPos pos = toDestroy.get(i);
+             BlockState state = level.getBlockState(pos);
+@@ -372,7 +395,7 @@ public class PistonBaseBlock extends DirectionalBlock {
+ 
+         for (int i = toPush.size() - 1; i >= 0; i--) {
+             // Paper start - fix a variety of piston desync dupes
+-            boolean allowDesync = io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.allowPistonDuplication;
++            boolean allowDesync = !carriesInventory && io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.allowPistonDuplication;
+             BlockPos oldPos = toPush.get(i);
+             BlockPos pos = oldPos;
+             BlockState blockState = allowDesync ? level.getBlockState(oldPos) : null;
+@@ -386,11 +409,18 @@ public class PistonBaseBlock extends DirectionalBlock {
+                 blockState = level.getBlockState(oldPos);
+                 deleteAfterMove.replace(oldPos, blockState);
+             }
+-            level.setBlockEntity(
+-                MovingPistonBlock.newMovingBlockEntity(pos, actualState, allowDesync ? toPushShapes.get(i) : blockState, direction, extending, false)
++            final var moving = (PistonMovingBlockEntity) MovingPistonBlock.newMovingBlockEntity(
++                pos, actualState, allowDesync ? toPushShapes.get(i) : blockState, direction, extending, false
+             );
++            // Sugarcane - transfer the payload once. Clearing a carried source
++            // must not also scatter its contents into the world.
++            final boolean carry = carriesInventory && blockState.hasBlockEntity() && PistonMovingBlockEntity.sugarcaneSupports(blockState);
++            if (carry) {
++                moving.sugarcaneCarry(level, oldPos);
++            }
++            level.setBlockEntity(moving);
+             if (!allowDesync) {
+-                level.setBlock(oldPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_MOVE_BY_PISTON | Block.UPDATE_SKIP_ON_PLACE); // set air to prevent later physics updates from seeing this block
++                level.setBlock(oldPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_MOVE_BY_PISTON | Block.UPDATE_SKIP_ON_PLACE | (carry ? Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS : 0)); // set air to prevent later physics updates from seeing this block
+             }
+             // Paper end - fix a variety of piston desync dupes
+             toUpdate[updateIndex++] = blockState;
+diff --git a/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java b/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
+index bbcb91436256b73e13a7af9787e1d844e01a6cda..f89ddd67f756d22ffb9c3a5af1864171635f0f4c 100644
+--- a/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
++++ b/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
+@@ -36,6 +36,52 @@ public class PistonMovingBlockEntity extends BlockEntity {
+     private static final boolean DEFAULT_EXTENDING = false;
+     private static final boolean DEFAULT_SOURCE = false;
+     private BlockState movedState = DEFAULT_BLOCK_STATE;
++    // Sugarcane - carry a detached snapshot across ticks and chunk saves.
++    private static final String CARRIED_KEY = "SugarCarpetContainer";
++    private @org.jspecify.annotations.Nullable CompoundTag carried;
++    private static final ScopedValue<PistonMovingBlockEntity> RESTORING = ScopedValue.newInstance();
++
++    static boolean sugarcaneSupports(final BlockState state) {
++        return state.is(Blocks.BARREL) || state.is(Blocks.HOPPER) || state.is(Blocks.DROPPER) || state.is(Blocks.DISPENSER);
++    }
++
++    void sugarcaneCarry(final Level level, final BlockPos oldPos) {
++        this.carried = java.util.Objects.requireNonNull(level.getBlockEntity(oldPos)).saveWithFullMetadata(level.registryAccess());
++    }
++
++    private void sugarcaneFinish(final Level level, final BlockPos pos, final BlockState state) {
++        if (this.carried == null) {
++            level.setBlock(pos, state, Block.UPDATE_ALL | Block.UPDATE_MOVE_BY_PISTON);
++            return;
++        }
++        // Install data when the destination is created, before any neighbour
++        // sees an empty container. Unrelated reentrant changes cannot claim it.
++        ScopedValue.where(RESTORING, this).run(() -> level.setBlock(pos, state, Block.UPDATE_ALL | Block.UPDATE_MOVE_BY_PISTON));
++        this.sugarcaneDropRemaining(level, pos);
++    }
++
++    public static void sugarcaneRestore(final Level level, final BlockPos pos, final BlockEntity entity) {
++        if (!RESTORING.isBound()) return;
++        final PistonMovingBlockEntity moving = RESTORING.get();
++        if (moving.level != level || !pos.equals(moving.worldPosition) || moving.carried == null
++            || !entity.getBlockState().is(moving.movedState.getBlock())) return;
++        final CompoundTag payload = moving.carried;
++        moving.carried = null;
++        entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(
++            net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), payload));
++    }
++
++    private void sugarcaneDropRemaining(final Level level, final BlockPos pos) {
++        if (this.carried == null) return;
++        final CompoundTag payload = this.carried;
++        this.carried = null;
++        final BlockEntity entity = BlockEntity.loadStatic(pos, this.movedState, payload, level.registryAccess());
++        if (entity != null && entity.isValidBlockState(this.movedState) && entity instanceof net.minecraft.world.Container inventory) {
++            entity.setLevel(level);
++            net.minecraft.world.Containers.dropContents(level, pos, inventory);
++        }
++    }
++
+     private Direction direction = Direction.DOWN; // Paper - default to first value to avoid NPE
+     private boolean extending = false;
+     private boolean isSourcePiston = false;
+@@ -66,7 +112,9 @@ public class PistonMovingBlockEntity extends BlockEntity {
+ 
+     @Override
+     public CompoundTag getUpdateTag(final HolderGetter.Provider registries) {
+-        return this.saveCustomOnly(registries);
++        final CompoundTag update = this.saveCustomOnly(registries);
++        update.remove(CARRIED_KEY); // Sugarcane - inventory data is server-only
++        return update;
+     }
+ 
+     public boolean isExtending() {
+@@ -277,7 +325,11 @@ public class PistonMovingBlockEntity extends BlockEntity {
+                     newState = Block.updateFromNeighbourShapes(this.movedState, this.level, this.worldPosition);
+                 }
+ 
+-                this.level.setBlockAndUpdate(this.worldPosition, newState);
++                if (this.carried == null) {
++                    this.level.setBlockAndUpdate(this.worldPosition, newState);
++                } else {
++                    this.sugarcaneFinish(this.level, this.worldPosition, newState);
++                }
+                 this.level
+                     .neighborChanged(
+                         this.worldPosition, newState.getBlock(), ExperimentalRedstoneUtils.initialOrientation(this.level, this.getPushDirection(), null)
+@@ -289,6 +341,7 @@ public class PistonMovingBlockEntity extends BlockEntity {
+     @Override
+     public void preRemoveSideEffects(final BlockPos pos, final BlockState state) {
+         this.finalTick();
++        if (this.level != null) this.sugarcaneDropRemaining(this.level, pos);
+     }
+ 
+     public Direction getPushDirection() {
+@@ -314,7 +367,7 @@ public class PistonMovingBlockEntity extends BlockEntity {
+                             newState = newState.setValue(BlockStateProperties.WATERLOGGED, false);
+                         }
+ 
+-                        level.setBlock(pos, newState, Block.UPDATE_ALL | Block.UPDATE_MOVE_BY_PISTON);
++                        entity.sugarcaneFinish(level, pos, newState);
+                         level.neighborChanged(pos, newState.getBlock(), ExperimentalRedstoneUtils.initialOrientation(level, entity.getPushDirection(), null));
+                     }
+                 }
+@@ -339,6 +392,7 @@ public class PistonMovingBlockEntity extends BlockEntity {
+         this.progressO = this.progress;
+         this.extending = input.getBooleanOr("extending", false);
+         this.isSourcePiston = input.getBooleanOr("source", false);
++        this.carried = sugarcaneSupports(this.movedState) ? input.read(CARRIED_KEY, CompoundTag.CODEC).orElse(null) : null;
+     }
+ 
+     @Override
+@@ -349,6 +403,7 @@ public class PistonMovingBlockEntity extends BlockEntity {
+         output.putFloat("progress", this.progressO);
+         output.putBoolean("extending", this.extending);
+         output.putBoolean("source", this.isSourcePiston);
++        if (this.carried != null) output.store(CARRIED_KEY, CompoundTag.CODEC, this.carried);
+     }
+ 
+     public VoxelShape getCollisionShape(final BlockGetter level, final BlockPos pos) {
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 016d0d932f4c30e4b350dff4c692edb56aeda0e6..d3d51587f80919d0a0ba1d323218a43003b76f04 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -424,6 +424,9 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             if (blockEntity == null) {
+                 blockEntity = ((EntityBlock)newBlock).newBlockEntity(pos, state);
+                 if (blockEntity != null) {
++                    if (movedByPiston) {
++                        net.minecraft.world.level.block.piston.PistonMovingBlockEntity.sugarcaneRestore(this.level, pos, blockEntity);
++                    }
+                     this.addAndRegisterBlockEntity(blockEntity);
+                 }
+             } else {

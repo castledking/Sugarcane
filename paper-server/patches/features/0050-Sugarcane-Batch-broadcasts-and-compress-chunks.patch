@@ -1,0 +1,1344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 30 Dec 2026 07:55:14 -0800
+Subject: [PATCH] Sugarcane - Batch broadcasts and compress chunks
+
+Port Sugarcane Canvas 0030-0033, the tracking changes from 0035 and
+chunk filling from 0037 by castledking. Use Paper's main-thread flush
+boundaries and respect the pending packet queue. Keep the ordinary path
+for custom connections, plugin handlers and viewer-specific text.
+
+diff --git a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+index 68b8f9130c621ae1bd08e143c80d9122bf6967ad..56ebb9cec5d1a667a12a804dc55a5ba7634befe9 100644
+--- a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
++++ b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+@@ -163,6 +163,16 @@ public final class NearbyPlayers {
+         private final ReferenceList<ServerPlayer>[] players = new ReferenceList[TOTAL_MAP_TYPES];
+         private int nonEmptyLists;
+         private long updateCount;
++        // Sugarcane start - look at every viewer once per tick
++        /** What the entity tracker knows about the players in the list for the view distance. */
++        public final io.papermc.paper.sugarcane.ChunkViewers sugarcane$viewers = new io.papermc.paper.sugarcane.ChunkViewers();
++        private long viewDistanceUpdates;
++
++        /** Like {@link #getUpdateCount()}, but only for the list for the view distance. */
++        public long sugarcane$getViewDistanceUpdates() {
++            return this.viewDistanceUpdates;
++        }
++        // Sugarcane end - look at every viewer once per tick
+ 
+         public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
+             this.chunkKey = chunkKey;
+@@ -183,6 +193,7 @@ public final class NearbyPlayers {
+ 
+         public void addPlayer(final ServerPlayer player, final NearbyMapType type) {
+             ++this.updateCount;
++            if (type == NearbyMapType.VIEW_DISTANCE) ++this.viewDistanceUpdates; // Sugarcane - look at every viewer once per tick
+ 
+             final int idx = type.ordinal();
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+@@ -202,6 +213,7 @@ public final class NearbyPlayers {
+ 
+         public void removePlayer(final ServerPlayer player, final NearbyMapType type) {
+             ++this.updateCount;
++            if (type == NearbyMapType.VIEW_DISTANCE) ++this.viewDistanceUpdates; // Sugarcane - look at every viewer once per tick
+ 
+             final int idx = type.ordinal();
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index 85277316f9f2cf3b98eece277860fe54e7cdd126..86081927d3903778c4de58a8a2b4de9fbe35d8ea 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -311,15 +311,17 @@ public final class RegionizedPlayerChunkLoader {
+     public void tick() {
+         TickThread.ensureTickThread("Cannot tick player chunk loader async");
+         long currTime = System.nanoTime();
+-        for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
+-            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
+-            if (loader == null || loader.removed || loader.world != this.world) {
+-                // not our problem anymore
+-                continue;
++        try (final io.papermc.paper.sugarcane.ParallelChunks chunks = io.papermc.paper.sugarcane.ParallelChunks.open()) { // Sugarcane - fill chunk packets on several threads
++            for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
++                final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
++                if (loader == null || loader.removed || loader.world != this.world) {
++                    // not our problem anymore
++                    continue;
++                }
++                loader.update(); // can't invoke plugin logic
++                loader.updateQueues(currTime);
+             }
+-            loader.update(); // can't invoke plugin logic
+-            loader.updateQueues(currTime);
+-        }
++        } // Sugarcane - fill chunk packets on several threads
+     }
+ 
+     public static final class PlayerChunkLoaderData {
+@@ -836,7 +838,13 @@ public final class RegionizedPlayerChunkLoader {
+             }
+ 
+             // try to pull sending chunks
+-            final long maxSends = Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE))); // note: no logic to track concurrent sends
++            // Sugarcane start - lag shield
++            long maxSends = Math.max(0L, Math.min(MAX_RATE, Math.min(this.sendQueue.size(), Integer.MAX_VALUE))); // note: no logic to track concurrent sends
++            if (maxSends > 0L) {
++                maxSends = Math.min(maxSends, this.player.connection.lagShield.chunkRoom());
++                if (maxSends == 0L) this.player.connection.lagShield.chunksHaveToWait();
++            }
++            // Sugarcane end - lag shield
+             final long maxSendsThisTick = this.chunkSendLimiter.takeAllocation(maxSends);
+             // we do not return sends that we took from the allocation back because we want to limit the max send rate, not target it
+             for (long i = 0; i < maxSendsThisTick; ++i) {
+diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
+index 1276317f749522bd2226479418582d2ceb86c7a5..e6f29081009d40246b807f04a328e6100a63213d 100644
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -28,8 +28,84 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+         // Paper end - Use crumple cipher
+     }
+ 
++    // Sugarcane start - compress chunks on worker threads
++    private io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable WorkerCompression later;
++
++    public static io.papermc.crumple.compression.CrumpleCompressor createCompressor() {
++        return io.papermc.crumple.Crumple.compress().factory().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++    }
++
+     @Override
+-    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use crumple cipher
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.compressor != null && io.papermc.paper.sugarcane.WorkerCompression.canCompress(msg, this.threshold)) {
++            if (this.later == null) {
++                this.later = new io.papermc.paper.sugarcane.WorkerCompression(ctx);
++            }
++            this.later.compress((ByteBuf) msg, promise);
++        } else if (!this.isWaiting()) {
++            super.write(ctx, msg, promise);
++        } else if (!(msg instanceof ByteBuf uncompressed)) {
++            this.later.whenWritten(() -> ctx.write(msg, promise));
++        } else {
++            // Not later, because the compressor may be gone by then
++            final ByteBuf out = this.allocateBuffer(ctx, uncompressed, true);
++            try {
++                Varint21LengthFieldPrepender.makeRoom(out);
++                this.compress(ctx, uncompressed, out);
++            } catch (final Throwable t) {
++                out.release();
++                throw new io.netty.handler.codec.EncoderException(t);
++            } finally {
++                uncompressed.release();
++            }
++            this.later.whenWritten(() -> this.later.write(out, promise));
++        }
++    }
++
++    @Override
++    public void flush(final ChannelHandlerContext ctx) throws Exception {
++        if (this.later != null) {
++            this.later.flush();
++        }
++        super.flush(ctx);
++    }
++
++    /** Whether everything else has to wait for a large packet, see {@link #later}. */
++    private boolean isWaiting() {
++        return this.later != null && this.later.isWaiting();
++    }
++
++    /** Writes a message that is already compressed and has its length, after everything that was sent before it. */
++    public void writeCompressed(final ChannelHandlerContext prepender, final ByteBuf message) {
++        if (this.isWaiting()) {
++            this.later.whenWritten(() -> prepender.write(message, prepender.voidPromise()));
++        } else {
++            prepender.write(message, prepender.voidPromise());
++        }
++    }
++
++    /** Runs something when everything that was sent before is written. */
++    public void whenWritten(final Runnable action) {
++        if (this.isWaiting()) {
++            this.later.whenWritten(action);
++        } else {
++            action.run();
++        }
++    }
++    // Sugarcane end - compress chunks on worker threads
++
++    // Sugarcane start - one buffer less for each packet - leave room for the length, which the next handler adds
++    @Override
++    protected void encode(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception {
++        final Varint21LengthFieldPrepender prepender = ctx.pipeline().get(Varint21LengthFieldPrepender.class);
++        if (prepender != null) {
++            prepender.leaveRoom(out);
++        }
++        this.compress(ctx, uncompressed, out);
++    }
++
++    public void compress(final ChannelHandlerContext ctx, final ByteBuf uncompressed, final ByteBuf out) throws Exception { // Paper - Use crumple cipher
++        // Sugarcane end - one buffer less for each packet
+         int uncompressedLength = uncompressed.readableBytes();
+         if (uncompressedLength > 8388608) {
+             throw new IllegalArgumentException("Packet too big (is " + uncompressedLength + ", should be less than 8388608)");
+@@ -77,7 +153,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     // Paper start - Use crumple cipher
+     @Override
+-    protected ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception {
++    public ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final ByteBuf msg, final boolean preferDirect) throws Exception { // Sugarcane - encode packets for many players once - public
+         if (this.compressor != null) {
+             // We allocate bytes to be compressed plus 1 byte. This covers two cases:
+             //
+@@ -87,7 +163,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+             //    size the compressed size will ever be is the input size minus one.
+             // - Uncompressed
+             //    This is fairly obvious - we will then have one more than the uncompressed size.
+-            final int initialBufferSize = msg.readableBytes() + 1;
++            final int initialBufferSize = msg.readableBytes() + 1 + Varint21LengthFieldPrepender.MAX_VARINT21_BYTES; // Sugarcane - one buffer less for each packet
+             return io.papermc.crumple.CrumpleBuffers.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize);
+         }
+ 
+@@ -96,6 +172,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     @Override
+     public void handlerRemoved(final ChannelHandlerContext ctx) {
++        if (this.later != null) this.later.finish(); // Sugarcane - compress chunks on worker threads
+         if (this.compressor != null) {
+             this.compressor.close();
+         }
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 48de0d7d2a849ef37563bee58af198d218d6d45a..47d726cafc4187f50886923a24c61988ac9479a2 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -420,6 +420,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             return;
+         }
+ 
++        this.releaseHeld(); // Sugarcane - keep packet order
+         packet.onPacketDispatch(this.getPlayer());
+         if (connected && (InnerUtil.canSendImmediate(this, packet)
+             || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
+@@ -449,7 +450,88 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+         }
+     }
+ 
++    // Sugarcane start - collect consecutive tracker and locator packets for a single event loop task
++    // Only the server thread holds packets while player flushing is suspended.
++    private java.util.@Nullable List<io.papermc.paper.sugarcane.SharedPackets> held;
++    private int heldLastTime;
++    private @Nullable Thread holder;
++    private boolean flushHeld;
++
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets, final boolean flush) {
++        if (!this.isConnected() && !this.preparing) return;
++        if (!flush) {
++            this.hold(packets);
++            return;
++        }
++        final io.papermc.paper.sugarcane.HeldPackets responses = io.papermc.paper.sugarcane.HeldPackets.responses();
++        if (responses != null) {
++            responses.hold(this, packets);
++            this.flushHeld = true;
++            return;
++        }
++        this.releaseHeld();
++        this.queueShared(java.util.List.of(packets), true);
++    }
++
++    /** @return whether the caller should release this group at the end of the tracker pass */
++    public boolean hold(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        if (this.held != null) {
++            this.held.add(packets);
++            return false;
++        }
++        this.held = new java.util.ArrayList<>(this.heldLastTime + (this.heldLastTime >> 3) + 4);
++        this.held.add(packets);
++        this.holder = Thread.currentThread();
++        return true;
++    }
++
++    public void releaseHeld() {
++        if (this.holder != Thread.currentThread()) return;
++        final java.util.List<io.papermc.paper.sugarcane.SharedPackets> batch = this.held;
++        this.held = null;
++        this.holder = null;
++        this.heldLastTime = batch.size();
++        final boolean flush = this.flushHeld;
++        this.flushHeld = false;
++        this.queueShared(batch, flush);
++    }
++
++    private void queueShared(final java.util.List<io.papermc.paper.sugarcane.SharedPackets> batch, final boolean flush) {
++        if (this.isConnected() && this.pendingActions.isEmpty()) {
++            this.writeShared(batch, flush);
++        } else if (this.preparing || this.isConnected()) {
++            // In particular, do not overtake a chunk that is still being filled or processed by Anti-Xray.
++            this.pendingActions.add(new WrappedConsumer(connection -> connection.writeShared(batch, flush)));
++            this.flushQueue();
++        }
++    }
++
++    private void writeShared(final java.util.List<io.papermc.paper.sugarcane.SharedPackets> batch, final boolean flush) {
++        if (!this.channel.eventLoop().inEventLoop()) {
++            this.channel.eventLoop().execute(() -> this.writeShared(batch, flush));
++            return;
++        }
++        if (!this.isConnected()) return;
++        final Consumer<Packet<?>> single = InnerUtil.single(this);
++        final io.papermc.paper.sugarcane.SharedPackets.Writer writer = io.papermc.paper.sugarcane.SharedPackets.Writer.open(this.channel, single);
++        try {
++            for (final io.papermc.paper.sugarcane.SharedPackets packets : batch) {
++                this.sentPackets += packets.size();
++                if (writer == null) {
++                    packets.forEach(single);
++                } else {
++                    writer.write(packets);
++                }
++            }
++        } finally {
++            if (writer != null) writer.finish();
++            if (flush) this.channel.flush();
++        }
++    }
++    // Sugarcane end - collect consecutive tracker and locator packets
++
+     public void runOnceConnected(final Consumer<Connection> action) {
++        this.releaseHeld(); // Sugarcane - keep packet order
+         if (this.isConnected()) {
+             this.flushQueue();
+             action.accept(this);
+@@ -500,6 +582,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     }
+ 
+     public void flushChannel() {
++        this.releaseHeld(); // Sugarcane - keep packet order
+         if (this.isConnected()) {
+             this.flush();
+         } else {
+@@ -828,7 +911,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     public void setupCompression(final int threshold, final boolean validateDecompressed) {
+         if (threshold >= 0) {
+             // Paper start - Use crumple compression
+-            final io.papermc.crumple.compression.CrumpleCompressor compressor = io.papermc.crumple.Crumple.compress().factory().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
++            final io.papermc.crumple.compression.CrumpleCompressor compressor = CompressionEncoder.createCompressor(); // Sugarcane - compress chunks on worker threads
+             this.setupInboundCompression(compressor, threshold, validateDecompressed);
+             this.setupOutboundCompression(compressor, threshold);
+             // Paper end - Use crumple compression
+@@ -953,6 +1036,13 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+     private static final class InnerUtil { // Attempt to hide these methods from ProtocolLib, so it doesn't accidently pick them up.
+ 
++        // Sugarcane start - encode packets for many players once
++        /** Sends one packet the usual way, from the event loop. */
++        private static Consumer<Packet<?>> single(final Connection connection) {
++            return packet -> connection.doSendPacket(packet, null, false);
++        }
++        // Sugarcane end - encode packets for many players once
++
+         private static java.util.@Nullable List<Packet<?>> buildExtraPackets(final Packet<?> packet) {
+             final java.util.List<Packet<?>> extra = packet.getExtraPackets();
+             if (extra == null || extra.isEmpty()) {
+diff --git a/net/minecraft/network/PacketEncoder.java b/net/minecraft/network/PacketEncoder.java
+index 27316db9eb78660c6f54e1d1ea4dc7d584c7bb55..73e819e4e5eae4492bd3b00a5ff571700ea60951 100644
+--- a/net/minecraft/network/PacketEncoder.java
++++ b/net/minecraft/network/PacketEncoder.java
+@@ -3,6 +3,7 @@ package net.minecraft.network;
+ import com.mojang.logging.LogUtils;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.channel.ChannelHandlerContext;
++import io.netty.handler.codec.EncoderException;
+ import io.netty.handler.codec.MessageToByteEncoder;
+ import net.minecraft.network.protocol.Packet;
+ import net.minecraft.network.protocol.PacketType;
+@@ -56,6 +57,48 @@ public class PacketEncoder<T extends PacketListener> extends MessageToByteEncode
+         }
+     }
+ 
++    // Sugarcane start - encode packets for many players once
++    /** Stands for the language of everybody. Text cannot be encoded for it, because plugins can translate it for each player. */
++    public static final java.util.Locale EVERYONE = java.util.Locale.of("", "", "everyone");
++    private static final EncoderException DEPENDS_ON_LANGUAGE = new EncoderException("This text may differ between players") {
++        @Override
++        public Throwable fillInStackTrace() {
++            return this;
++        }
++    };
++
++    public static java.util.@org.jspecify.annotations.Nullable Locale checkLocale(final java.util.@org.jspecify.annotations.Nullable Locale locale) {
++        if (locale == EVERYONE) {
++            throw DEPENDS_ON_LANGUAGE;
++        }
++        return locale;
++    }
++
++    /** Encodes a packet whose bytes will go to several players. Fails if they could differ between them. */
++    @SuppressWarnings("unchecked")
++    public void encodeForEveryone(final Packet<?> packet, final ByteBuf output) {
++        final java.util.Locale previous = ADVENTURE_LOCALE.get();
++        ADVENTURE_LOCALE.set(EVERYONE);
++        try {
++            this.protocolInfo.codec().encode(output, (Packet<T>) packet);
++        } finally {
++            ADVENTURE_LOCALE.set(previous);
++        }
++        if (output.readableBytes() > MAX_FINAL_PACKET_SIZE) {
++            throw new PacketTooLargeException(packet, output.readableBytes());
++        }
++    }
++
++    public ConnectionProtocol protocol() {
++        return this.protocolInfo.id();
++    }
++
++    /** Whether each packet is logged. */
++    public static boolean isWatched() {
++        return LOGGER.isDebugEnabled();
++    }
++    // Sugarcane end - encode packets for many players once
++
+     // Paper start
+     // packet size is encoded into 3-byte varint
+     private static final int MAX_FINAL_PACKET_SIZE = (1 << 21) - 1;
+diff --git a/net/minecraft/network/Varint21LengthFieldPrepender.java b/net/minecraft/network/Varint21LengthFieldPrepender.java
+index a3f3684a6f00cd0238c5f6122d449814700eab60..50d62a8f90ee2e1ca304b5d22d61ace86f6be070 100644
+--- a/net/minecraft/network/Varint21LengthFieldPrepender.java
++++ b/net/minecraft/network/Varint21LengthFieldPrepender.java
+@@ -10,6 +10,47 @@ import io.netty.handler.codec.MessageToByteEncoder;
+ public class Varint21LengthFieldPrepender extends MessageToByteEncoder<ByteBuf> {
+     public static final int MAX_VARINT21_BYTES = 3;
+ 
++    // Sugarcane start - one buffer less for each packet
++    /** The last buffer from the compression, with space for the length in front of what can be read. */
++    private @org.jspecify.annotations.Nullable ByteBuf withRoom;
++
++    void leaveRoom(final ByteBuf out) {
++        makeRoom(out);
++        this.hasRoom(out);
++    }
++
++    public static void makeRoom(final ByteBuf out) {
++        out.setIndex(MAX_VARINT21_BYTES, MAX_VARINT21_BYTES);
++        out.markReaderIndex();
++    }
++
++    /** Has to be called right before the buffer is written. */
++    public void hasRoom(final ByteBuf out) {
++        this.withRoom = out;
++    }
++
++    @Override
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        final ByteBuf withRoom = this.withRoom;
++        this.withRoom = null;
++        // Something in between may have replaced it or may still use it
++        if (withRoom != null && msg == withRoom && withRoom.readerIndex() == MAX_VARINT21_BYTES && withRoom.refCnt() == 1) {
++            final int length = withRoom.readableBytes();
++            final int headerLength = VarInt.getByteSize(length);
++            if (length > 0 && headerLength <= MAX_VARINT21_BYTES) {
++                final int end = withRoom.writerIndex();
++                final int start = MAX_VARINT21_BYTES - headerLength;
++                withRoom.setIndex(start, start);
++                VarInt.write(withRoom, length);
++                withRoom.writerIndex(end);
++                ctx.write(withRoom, promise);
++                return;
++            }
++        }
++        super.write(ctx, msg, promise);
++    }
++    // Sugarcane end - one buffer less for each packet
++
+     @Override
+     protected void encode(final ChannelHandlerContext ctx, final ByteBuf msg, final ByteBuf out) {
+         int bodyLength = msg.readableBytes();
+diff --git a/net/minecraft/network/codec/ByteBufCodecs.java b/net/minecraft/network/codec/ByteBufCodecs.java
+index 61ba0cab8f7228905f4c6d195b33287dbfb2c2d0..80e53dc88d5cd08c45ac2917d28be5d83f9e8781 100644
+--- a/net/minecraft/network/codec/ByteBufCodecs.java
++++ b/net/minecraft/network/codec/ByteBufCodecs.java
+@@ -430,7 +430,7 @@ public interface ByteBufCodecs {
+ 
+             @Override
+             public void encode(final B output, final V value) {
+-                T payload = (T)codec.encodeStart(new io.papermc.paper.adventure.LocaleAwareOps.Delegating<>(ops, output instanceof FriendlyByteBuf friendlyByteBuf ? friendlyByteBuf.adventure$locale : null), value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value)); // Paper - adventure
++                T payload = (T)codec.encodeStart(new io.papermc.paper.adventure.LocaleAwareOps.Delegating<>(ops, output instanceof FriendlyByteBuf friendlyByteBuf ? net.minecraft.network.PacketEncoder.checkLocale(friendlyByteBuf.adventure$locale) : null), value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value)); // Paper - adventure // Sugarcane - encode packets for many players once
+                 original.encode(output, payload);
+             }
+         };
+@@ -460,7 +460,7 @@ public interface ByteBufCodecs {
+ 
+             @Override
+             public void encode(final RegistryFriendlyByteBuf output, final T value) {
+-                RegistryOps<Tag> ops = new io.papermc.paper.adventure.LocaleAwareOps.Registry<>(NbtOps.INSTANCE, output.registries(), output.adventure$locale); // Paper - adventure
++                RegistryOps<Tag> ops = new io.papermc.paper.adventure.LocaleAwareOps.Registry<>(NbtOps.INSTANCE, output.registries(), net.minecraft.network.PacketEncoder.checkLocale(output.adventure$locale)); // Paper - adventure // Sugarcane - encode packets for many players once
+                 Tag tag = codec.encodeStart(ops, value).getOrThrow(msg -> new EncoderException("Failed to encode: " + msg + " " + value));
+                 tagCodec.encode(output, tag);
+             }
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+index a7eddce16fa0984db0ac98ef17b856ee2bfae7dc..fe16154dcab5191bd234c20d19944876e91dbae5 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -8,7 +8,6 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
+ import java.util.Map.Entry;
+-import java.util.stream.Collectors;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.SectionPos;
+ import net.minecraft.core.registries.Registries;
+@@ -38,8 +37,44 @@ public class ClientboundLevelChunkPacketData {
+         p -> p.blockEntitiesData,
+         ClientboundLevelChunkPacketData::new
+     );
+-    private final Map<Heightmap.Types, long[]> heightmaps;
+-    private final byte[] buffer;
++    // Sugarcane start - fill chunk packets on several threads
++    private Map<Heightmap.Types, long[]> heightmaps;
++    private byte[] buffer;
++    /** What is still missing. Whoever reads this packet earlier than anybody should fills it first. */
++    private volatile @Nullable Runnable missing;
++    private int size;
++
++    /** Can be called by any thread. Returns when this packet is full. */
++    public void sugarcane$fill() {
++        if (this.missing == null) return;
++        synchronized (this) {
++            final Runnable missing = this.missing;
++            if (missing == null) return;
++            missing.run();
++            this.missing = null;
++            this.ready = true;
++        }
++    }
++
++    /** About how many bytes there will be, or exactly when this packet is full. */
++    public int sugarcane$size() {
++        return this.missing == null ? this.buffer.length : this.size;
++    }
++
++    private void fill(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
++        final Map<Heightmap.Types, long[]> heightmaps = new EnumMap<>(Heightmap.Types.class);
++        for (final Entry<Heightmap.Types, Heightmap> entry : levelChunk.getHeightmaps()) {
++            if (entry.getKey().sendToClient()) heightmaps.put(entry.getKey(), entry.getValue().getRawData().clone());
++        }
++        this.heightmaps = heightmaps;
++        this.buffer = new byte[calculateChunkSize(levelChunk)];
++        if (chunkPacketInfo != null) {
++            chunkPacketInfo.setBuffer(this.buffer);
++        }
++        extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
++        levelChunk.sugarcane$packetSize = this.buffer.length;
++    }
++    // Sugarcane end - fill chunk packets on several threads
+     private final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData;
+     // Paper start - Handle oversized block entities in chunks
+     private final java.util.List<net.minecraft.network.protocol.Packet<?>> extraPackets = new java.util.ArrayList<>();
+@@ -64,20 +99,23 @@ public class ClientboundLevelChunkPacketData {
+     @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray - Add chunk packet info
+     public ClientboundLevelChunkPacketData(final LevelChunk levelChunk) {
+         // Paper start - Anti-Xray - Add chunk packet info
+-        this(levelChunk, null);
++        // Sugarcane start - fill chunk packets on several threads
++        this(levelChunk, null, null);
+     }
+-    public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
++    /** @param light fills the light, or null to fill everything now. Otherwise this has to be given to ParallelChunks */
++    public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo, final @Nullable Runnable light) {
+         // Paper end - Anti-Xray - Add chunk packet info
+-        this.heightmaps = levelChunk.getHeightmaps()
+-            .stream()
+-            .filter(entryx -> ((Heightmap.Types)entryx.getKey()).sendToClient())
+-            .collect(Collectors.toMap(Entry::getKey, entryx -> (long[])((Heightmap)entryx.getValue()).getRawData().clone()));
+-        this.buffer = new byte[calculateChunkSize(levelChunk)];
+-        // Paper start - Anti-Xray - Add chunk packet info
+-        if (chunkPacketInfo != null) {
+-            chunkPacketInfo.setBuffer(this.buffer);
++        if (light == null) {
++            this.fill(levelChunk, chunkPacketInfo);
++        } else {
++            this.size = levelChunk.sugarcane$packetSize;
++            this.ready = false;
++            this.missing = () -> {
++                this.fill(levelChunk, null);
++                light.run();
++            };
+         }
+-        extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
++        // Sugarcane end - fill chunk packets on several threads
+         this.blockEntitiesData = new ArrayList<>();
+         int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
+ 
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+index 1b83d541378c98e3517904973e3ea4e33098a914..98730fc87b6c3772af97b5493e2e1b858e2373aa 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkWithLightPacket.java
+@@ -53,14 +53,35 @@ public record ClientboundLevelChunkWithLightPacket(int x, int z, ClientboundLeve
+         final boolean modifyBlocks
+     ) {
+         // Paper end - Anti-Xray
++        // Sugarcane start - fill chunk packets on several threads
++        this(levelChunk, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter, modifyBlocks, new ClientboundLightUpdatePacketData());
++    }
++
++    private ClientboundLevelChunkWithLightPacket(
++        final LevelChunk levelChunk,
++        final LevelLightEngine lightEngine,
++        final @Nullable BitSet skyChangedLightSectionFilter,
++        final @Nullable BitSet blockChangedLightSectionFilter,
++        final boolean modifyBlocks,
++        final ClientboundLightUpdatePacketData lightData
++    ) {
+         ChunkPos chunkPos = levelChunk.getPos();
++        final Runnable light = () -> lightData.sugarcane$fill(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter);
++        // Sugarcane end - fill chunk packets on several threads
+         io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo = modifyBlocks ? levelChunk.getLevel().chunkPacketBlockController.getChunkPacketInfo(levelChunk) : null; // Paper - Anti-Xray
+         this(
+             chunkPos.x(),
+             chunkPos.z(),
+-            new ClientboundLevelChunkPacketData(levelChunk, chunkPacketInfo), // Paper - Anti-Xray
+-            new ClientboundLightUpdatePacketData(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter)
++            // Sugarcane start - fill chunk packets on several threads. Anti-Xray needs the blocks right away
++            new ClientboundLevelChunkPacketData(levelChunk, chunkPacketInfo, chunkPacketInfo == null && io.papermc.paper.sugarcane.ParallelChunks.isOpen() ? light : null), // Paper - Anti-Xray
++            lightData
+         );
++        if (this.chunkData.isReady()) {
++            light.run();
++        } else {
++            io.papermc.paper.sugarcane.ParallelChunks.add(this.chunkData::sugarcane$fill);
++        }
++        // Sugarcane end - fill chunk packets on several threads
+         // Paper start - Anti-Xray - Modify blocks
+         if (chunkPacketInfo != null) {
+             chunkPacketInfo.setChunkPacket(this);
+@@ -70,6 +91,25 @@ public record ClientboundLevelChunkWithLightPacket(int x, int z, ClientboundLeve
+         // Paper end - Anti-Xray - Modify blocks
+     }
+ 
++    // Sugarcane start - fill chunk packets on several threads
++    @Override
++    public ClientboundLevelChunkPacketData chunkData() {
++        this.chunkData.sugarcane$fill();
++        return this.chunkData;
++    }
++
++    @Override
++    public ClientboundLightUpdatePacketData lightData() {
++        this.chunkData.sugarcane$fill();
++        return this.lightData;
++    }
++
++    /** See {@link ClientboundLevelChunkPacketData#sugarcane$size}. */
++    public int sugarcane$size() {
++        return this.chunkData.sugarcane$size();
++    }
++    // Sugarcane end - fill chunk packets on several threads
++
+     @Override
+     public PacketType<ClientboundLevelChunkWithLightPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_LEVEL_CHUNK_WITH_LIGHT;
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+index 06e96a92b59d5690d01ff5cd46d839908f1cfcbc..1294e360d574250daabed497f58cd9cfc3034708 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -40,8 +40,25 @@ public record ClientboundLightUpdatePacketData(
+         final @Nullable BitSet skyChangedLightSectionFilter,
+         final @Nullable BitSet blockChangedLightSectionFilter
+     ) {
++        // Sugarcane start - fill chunk packets on several threads
++        this();
++        this.sugarcane$fill(chunkPos, lightEngine, skyChangedLightSectionFilter, blockChangedLightSectionFilter);
++    }
++
++    /** Without any light, see {@link #sugarcane$fill}. */
++    public ClientboundLightUpdatePacketData() {
+         this(new BitSet(), new BitSet(), new BitSet(), new BitSet(), new ArrayList<>(), new ArrayList<>());
++    }
+ 
++    public void sugarcane$fill(
++        final ChunkPos chunkPos,
++        final LevelLightEngine lightEngine,
++        final @Nullable BitSet skyChangedLightSectionFilter,
++        final @Nullable BitSet blockChangedLightSectionFilter
++    ) {
++        this.skyUpdates.clear();
++        this.blockUpdates.clear();
++        // Sugarcane end - fill chunk packets on several threads
+         // Sugarcane - share the section position between both light layers, as in Leaf
+         final int sectionCount = lightEngine.getLightSectionCount();
+         final int minSection = lightEngine.getMinLightSection();
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 0bf9490074eb037c78d2098cae888f5e4bee199e..fc90e2d9f0d510844fa37fa12782cd11e64aa124 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1182,9 +1182,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+             this.packetProcessor.executeSinglePacket();
+         }
+         profiler.popPush("moonrise:run_all_packets");
+-        while (this.packetProcessor.executeSinglePacket()) {
+-            // execute possibly latency sensitive chunk system tasks (see above)
+-            ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this).moonrise$executeMidTickTasks(); // Paper - rewrite chunk system
++        try (final var responses = io.papermc.paper.sugarcane.HeldPackets.beginResponses()) { // Sugarcane - batch broadcasts between ticks
++            while (this.packetProcessor.executeSinglePacket()) {
++                if (responses != null) responses.flushIfDue();
++                // execute possibly latency sensitive chunk system tasks (see above)
++                ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this).moonrise$executeMidTickTasks(); // Paper - rewrite chunk system
++            }
+         }
+         profiler.popPush("moonrise:run_all_chunk");
+         // Paper start - rewrite chunk system
+@@ -1226,7 +1229,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+                 }
+ 
+                 // execute tasks while there are tasks and there is time left
+-                while (this.pollTask() && (Util.getNanos() - deadline < 0L));
++                // Sugarcane - finish shared combat broadcasts before parking, even on an early exit
++                try (final var responses = io.papermc.paper.sugarcane.HeldPackets.beginResponses()) {
++                    while (this.pollTask() && (Util.getNanos() - deadline < 0L)) {
++                        if (responses != null) responses.flushIfDue();
++                    }
++                }
+ 
+                 final long now = Util.getNanos();
+ 
+diff --git a/net/minecraft/server/level/ChunkHolder.java b/net/minecraft/server/level/ChunkHolder.java
+index 08a958afee170691f24f0045ec8e8ee459078f54..fe5bd913b3705caf0b0f4a20cc5b86b7e985ddb6 100644
+--- a/net/minecraft/server/level/ChunkHolder.java
++++ b/net/minecraft/server/level/ChunkHolder.java
+@@ -335,6 +335,13 @@ public class ChunkHolder extends GenerationChunkHolder implements ca.spottedleaf
+     }
+ 
+     private void broadcast(final List<ServerPlayer> players, final Packet<?> packet) {
++        // Sugarcane start - encode packets for many players once
++        if (io.papermc.paper.sugarcane.SharedPackets.canShare(packet)) {
++            final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(packet);
++            players.forEach(player -> player.connection.sendShared(shared));
++            return;
++        }
++        // Sugarcane end - encode packets for many players once
+         players.forEach(player -> player.connection.send(packet));
+     }
+ 
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index b984a98e9dec69cd7e80fdab67cc211e6b2c8e21..fa92abb03c49b7409645c35c0fdf97bb599e5410 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1058,12 +1058,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         try {
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = this.trackerEntities;
+             final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
++            final long tick = io.papermc.paper.sugarcane.Viewer.look(this.level.players()); // Sugarcane - sample viewers once per tick
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+                 final Entity entity = trackerEntitiesRaw[i];
+                 final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+                 if (tracker == null) {
+                     continue;
+                 }
++                tracker.viewersFrom = tick; // Sugarcane - sample viewers once per tick
+                 ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);
+             }
+         } finally {
+@@ -1073,7 +1075,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+     private void newSendEntityChanges() {
+         this.iteratingTrackerEntities = true;
+-        try {
++        try (final io.papermc.paper.sugarcane.HeldPackets held = new io.papermc.paper.sugarcane.HeldPackets(this.level.players())) { // Sugarcane - batch tracker packets
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = this.trackerEntities;
+             final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+@@ -1084,7 +1086,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+                 if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                     || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+-                    tracker.serverEntity.sendChanges();
++                    tracker.sugarcane$sendChanges(held); // Sugarcane - encode packets for many players once
+                 }
+             }
+         } finally {
+@@ -1271,17 +1273,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+ 
+             final long lastChunkUpdate = this.lastChunkUpdate;
+-            final long currChunkUpdate = chunk.getUpdateCount();
++            final long currChunkUpdate = chunk.sugarcane$getViewDistanceUpdates(); // Sugarcane - look at every viewer once per tick - no other list matters here
+             final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk = this.lastTrackedChunk;
+             this.lastChunkUpdate = currChunkUpdate;
+             this.lastTrackedChunk = chunk;
+ 
+-            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
+-
+-            for (int i = 0, len = players.size(); i < len; ++i) {
+-                final ServerPlayer player = playersRaw[i];
+-                this.updatePlayer(player);
+-            }
++            this.updateViewers(chunk, players, lastChunkUpdate == currChunkUpdate && lastTrackedChunk == chunk); // Sugarcane - look at every viewer once per tick
+ 
+             if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
+                 // need to purge any players possible not in the chunk list
+@@ -1294,6 +1291,85 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+         }
+ 
++        // Sugarcane start - look at every viewer once per tick
++        /** The server tick in which the viewers were looked at, see Viewer. */
++        private long viewersFrom;
++
++        /** {@link #seenBy} as bits in the order of the players around the chunk, unless something changed since then. */
++        private long[] seen = {};
++        private boolean seenIsRight;
++        private int looks;
++
++        /** Calls {@link #updatePlayer} for everybody for whom it may change something. This itself only reads. */
++        private void updateViewers(
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk, final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players,
++            final boolean samePlayers
++        ) {
++            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++            final int len = players.size();
++            final long tick = this.viewersFrom;
++            this.viewersFrom = 0L;
++            // Plugins with their own entities may have their own rules, and also use the call to notice players
++            if (tick == 0L || this.getClass() != ChunkMap.TrackedEntity.class || this.entity instanceof ServerPlayer && this.entity.getClass() != ServerPlayer.class) {
++                for (int i = 0; i < len; ++i) {
++                    this.updatePlayer(playersRaw[i]);
++                }
++                return;
++            }
++
++            final Entity entity = this.entity;
++            final double x = entity.getX();
++            final double z = entity.getZ();
++            final double range = this.getEffectiveRange();
++            final double rangeY = level.paperConfig().entities.trackingRangeY.enabled ? level.paperConfig().entities.trackingRangeY.get(entity, -1) : -1;
++            final ServerPlayer asPlayer = entity instanceof ServerPlayer player ? player : null;
++            final boolean spectator = asPlayer != null && asPlayer.isSpectator();
++            final boolean forSpectators = asPlayer == null || asPlayer.getCamera() == asPlayer;
++            final boolean usual = !spectator && rangeY == -1 && entity.visibleByDefault;
++
++            final io.papermc.paper.sugarcane.ChunkViewers viewers = chunk.sugarcane$viewers;
++            viewers.look(players, chunk.sugarcane$getViewDistanceUpdates(), ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(entity.chunkPosition()), tick);
++            // Looking everybody up now and then costs nothing, and nothing stays wrong if a plugin changes seenBy itself
++            if (!this.seenIsRight || !samePlayers || (++this.looks & 31) == 0) {
++                if (this.seen.length != len + 63 >> 6) this.seen = new long[len + 63 >> 6];
++                java.util.Arrays.fill(this.seen, 0L);
++                for (int i = 0; i < len; ++i) {
++                    if (this.seenBy.contains(playersRaw[i].connection)) this.seen[i >> 6] |= 1L << i;
++                }
++            }
++
++            final double[] viewerX = viewers.x;
++            final double[] viewerZ = viewers.z;
++            final double[] viewerRange = viewers.range;
++            final byte[] viewerState = viewers.state;
++            final long[] seen = this.seen;
++            for (int i = 0; i < len; ++i) {
++                final double deltaX = viewerX[i] - x;
++                final double deltaZ = viewerZ[i] - z;
++                final double visibleRange = Math.min(range, viewerRange[i]);
++                final byte state = viewerState[i];
++                boolean visible = deltaX * deltaX + deltaZ * deltaZ <= visibleRange * visibleRange && (state & io.papermc.paper.sugarcane.ChunkViewers.HAS_CHUNK) != 0;
++                if (visible && !(usual && state == io.papermc.paper.sugarcane.ChunkViewers.HAS_CHUNK)) {
++                    final double deltaY = playersRaw[i].sugarcane$viewer.y - entity.getY();
++                    visible = (rangeY == -1 || deltaY * deltaY <= rangeY * rangeY)
++                        && ((state & io.papermc.paper.sugarcane.ChunkViewers.SPECTATOR) != 0 ? forSpectators : !spectator)
++                        && ((state & io.papermc.paper.sugarcane.ChunkViewers.SPECIAL) != 0 ? playersRaw[i].getBukkitEntity().canSee(entity.getBukkitEntity()) : entity.visibleByDefault);
++                }
++                visible = visible && (asPlayer != null || entity.broadcastToPlayer(playersRaw[i]));
++                if (visible == ((seen[i >> 6] >>> i & 1L) != 0L) && state != io.papermc.paper.sugarcane.ChunkViewers.UNKNOWN || playersRaw[i] == entity) {
++                    continue;
++                }
++                this.updatePlayer(playersRaw[i]);
++                if (this.seenBy.contains(playersRaw[i].connection)) {
++                    seen[i >> 6] |= 1L << i;
++                } else {
++                    seen[i >> 6] &= ~(1L << i);
++                }
++            }
++            this.seenIsRight = true;
++        }
++        // Sugarcane end - look at every viewer once per tick
++
+         @Override
+         public final void moonrise$removeNonTickThreadPlayers() {
+             boolean foundToRemove = false;
+@@ -1320,6 +1396,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         public final void moonrise$clearPlayers() {
+             this.lastChunkUpdate = -1;
+             this.lastTrackedChunk = null;
++            this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
+             if (this.seenBy.isEmpty()) {
+                 return;
+             }
+@@ -1352,9 +1429,154 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return this.entity.getId();
+         }
+ 
++        // Sugarcane start - encode packets for many players once
++        /** What the entity did so far in this tick, while {@link #sugarcane$sendChanges} runs. */
++        private @Nullable List<Packet<?>> collected;
++        private boolean collecting;
++        private io.papermc.paper.sugarcane.@Nullable HeldPackets held; // Sugarcane - hand packets of a tick on together
++
++        /** Sends everything that changed to all viewers in one piece, together with what other entities did. */
++        public final void sugarcane$sendChanges(final io.papermc.paper.sugarcane.HeldPackets held) {
++            if (this.collecting || this.seenBy.isEmpty()) {
++                this.serverEntity.sendChanges();
++                return;
++            }
++
++            this.collecting = true;
++            this.held = held; // Sugarcane - hand packets of a tick on together
++            try {
++                this.serverEntity.sendChanges();
++            } finally {
++                this.collecting = false;
++                this.sendCollected();
++                this.held = null; // Sugarcane - hand packets of a tick on together
++                this.sendMissed(); // Sugarcane - lag shield
++            }
++        }
++
++        /** Has to run before a viewer gets anything else about this entity, or stops being one. */
++        private void sendCollected() {
++            final List<Packet<?>> collected = this.collected;
++            if (collected != null && !collected.isEmpty()) {
++                final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.of(collected);
++                collected.clear();
++                final boolean noneIsSlow = this.held != null && this.held.everyoneKeepsUp() && this.missed == null; // Sugarcane - lag shield
++                for (final ServerPlayerConnection connection : this.seenBy) {
++                    // Sugarcane start - lag shield
++                    if (!noneIsSlow && this.isSlow(connection)) {
++                        this.skipped(connection, shared.skipped());
++                        shared.unskippable().sendTo(connection, this.held);
++                        continue;
++                    }
++                    // Sugarcane end - lag shield
++                    shared.sendTo(connection, this.held); // Sugarcane - hand packets of a tick on together
++                }
++            }
++        }
++        // Sugarcane end - encode packets for many players once
++        // Sugarcane start - lag shield
++        /**
++         * What viewers missed because their connection is behind, see LagShield.skippable. Moves only say how far the
++         * entity went since the last one, so these viewers get no more of them until they were told where the entity is.
++         */
++        private it.unimi.dsi.fastutil.objects.@Nullable Reference2IntOpenHashMap<ServerPlayerConnection> missed;
++        private int turn;
++
++        /** Every how many ticks this viewer may be told what the entity does. */
++        private int paceFor(final ServerPlayerConnection connection) {
++            if (!(connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener)) {
++                return 1;
++            }
++            final int pace = listener.lagShield.pace();
++            return pace > 1 && this.isNear(listener.player) ? pace / io.papermc.paper.sugarcane.LagShield.FIRST_PACE : pace;
++        }
++
++        private boolean isNear(final ServerPlayer viewer) {
++            return io.papermc.paper.sugarcane.LagShield.isNear(viewer.distanceToSqr(this.entity));
++        }
++
++        /** Whether this viewer has to do without some packets for now. */
++        private boolean isSlow(final ServerPlayerConnection connection) {
++            return this.missed != null && this.missed.containsKey(connection)
++                // Minecarts have their own packets for moves, which cannot be skipped
++                || this.paceFor(connection) > 1 && !(this.entity instanceof net.minecraft.world.entity.vehicle.minecart.AbstractMinecart);
++        }
++
++        private void skipped(final ServerPlayerConnection connection, int what) {
++            if (what != 0 && connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
++                listener.lagShield.leftOutUpdate();
++            }
++            what &= ~io.papermc.paper.sugarcane.LagShield.MISSED_SWING; // it is too late for that afterwards
++            if (what == 0) {
++                return;
++            }
++            if (this.missed == null) {
++                this.missed = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(4);
++            }
++            this.missed.put(connection, this.missed.getInt(connection) | what);
++        }
++
++        /** Tells viewers what they missed, when it is their turn. Has to run after everything else in the tick. */
++        private void sendMissed() {
++            this.turn++;
++            if (this.missed == null) {
++                return;
++            }
++
++            // Most viewers missed the same
++            final it.unimi.dsi.fastutil.ints.Int2ObjectMap<List<Packet<?>>> updates = new it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap<>(2);
++            final it.unimi.dsi.fastutil.ints.Int2ObjectMap<io.papermc.paper.sugarcane.SharedPackets> shared = new it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap<>(2);
++            for (final var iterator = this.missed.reference2IntEntrySet().fastIterator(); iterator.hasNext();) {
++                final var entry = iterator.next();
++                final ServerPlayerConnection connection = entry.getKey();
++                // When a connection recovers, that must not bring the positions of all entities at once
++                final int pace = this.isNear(connection.getPlayer()) ? this.paceFor(connection)
++                    : Math.max(io.papermc.paper.sugarcane.LagShield.FIRST_PACE, this.paceFor(connection));
++                if ((this.turn + this.entity.getId()) % pace != 0) {
++                    continue;
++                }
++
++                final int what = entry.getIntValue();
++                iterator.remove();
++                if (connection instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
++                    listener.lagShield.caughtUp();
++                }
++                final List<Packet<?>> update = updates.computeIfAbsent(what, this.serverEntity::sugarcane$missed);
++                if (update.stream().allMatch(io.papermc.paper.sugarcane.SharedPackets::canShare)) {
++                    shared.computeIfAbsent(what, ignored -> io.papermc.paper.sugarcane.SharedPackets.of(update)).sendTo(connection);
++                } else {
++                    update.forEach(connection::send);
++                }
++            }
++            if (this.missed.isEmpty()) {
++                this.missed = null;
++            }
++        }
++        // Sugarcane end - lag shield
++
+         @Override
+         public void sendToTrackingPlayers(final Packet<? super ClientGamePacketListener> packet) {
++            // Sugarcane start - encode packets for many players once
++            if (io.papermc.paper.sugarcane.SharedPackets.canShare(packet)) {
++                if (this.collected == null) {
++                    this.collected = new ArrayList<>(4);
++                }
++                this.collected.add(packet);
++                if (!this.collecting) {
++                    this.sendCollected();
++                }
++                return;
++            }
++            this.sendCollected();
++            // Sugarcane end - encode packets for many players once
++            final int skippable = io.papermc.paper.sugarcane.LagShield.skippable(packet); // Sugarcane - lag shield
+             for (ServerPlayerConnection connection : this.seenBy) {
++                // Sugarcane start - lag shield
++                if (skippable != 0 && this.isSlow(connection)) {
++                    this.skipped(connection, skippable);
++                    continue;
++                }
++                // Sugarcane end - lag shield
+                 connection.send(packet);
+             }
+         }
+@@ -1369,6 +1591,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+         @Override
+         public void sendToTrackingPlayersFiltered(final Packet<? super ClientGamePacketListener> packet, final Predicate<ServerPlayer> targetPredicate) {
++            this.sendCollected(); // Sugarcane - encode packets for many players once
+             for (ServerPlayerConnection connection : this.seenBy) {
+                 if (targetPredicate.test(connection.getPlayer())) {
+                     connection.send(packet);
+@@ -1384,7 +1607,10 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+         public void removePlayer(final ServerPlayer player) {
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
++            this.sendCollected(); // Sugarcane - encode packets for many players once
+             if (this.seenBy.remove(player.connection)) {
++                this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
++                if (this.missed != null) this.missed.removeInt(player.connection); // Sugarcane - lag shield
+                 this.serverEntity.removePairing(player);
+                 if (this.seenBy.isEmpty()) {
+                     ChunkMap.this.level.debugSynchronizers().dropEntity(this.entity);
+@@ -1423,7 +1649,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+                 // CraftBukkit end
+                 if (visibleToPlayer) {
++                    if (this.collecting) this.sendCollected(); // Sugarcane - encode packets for many players once
+                     if (this.seenBy.add(player.connection)) {
++                        this.seenIsRight = false; // Sugarcane - look at every viewer once per tick
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
+                         this.serverEntity.addPairing(player);
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index 097b7f2e07062bcdbc7a08f7880d30bda5c73e3c..9ceed0d47d2ae8996823c3751584a54e56936da2 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -97,7 +97,7 @@ public class ServerEntity {
+         this.trackDelta = trackDelta;
+         this.interpolationTracker = entity.getInterpolation().interpolationTracker();
+         this.positionCodec.setBase(entity.trackingPosition());
+-        this.lastSentMovement = entity.getDeltaMovement();
++        this.lastSentMovement = this.sugarcane$lastMotion = entity.getDeltaMovement(); // Sugarcane - lag shield
+         this.lastSentYRot = Mth.packDegrees(entity.getYRot());
+         this.lastSentXRot = Mth.packDegrees(entity.getXRot());
+         this.lastSentYHeadRot = Mth.packDegrees(entity.getYHeadRot());
+@@ -191,7 +191,7 @@ public class ServerEntity {
+                     Vec3 movement = this.entity.getDeltaMovement();
+                     double diff = movement.distanceToSqr(this.lastSentMovement);
+                     if (diff > 1.0E-7 || diff > 0.0 && movement.lengthSqr() == 0.0) {
+-                        this.lastSentMovement = movement;
++                        this.lastSentMovement = this.sugarcane$lastMotion = movement; // Sugarcane - lag shield
+                         if (this.entity instanceof AbstractHurtingProjectile projectile) {
+                             this.synchronizer
+                                 .sendToTrackingPlayers(
+@@ -261,6 +261,7 @@ public class ServerEntity {
+             }
+             // CraftBukkit end
+             this.entity.syncVelocity = false;
++            this.sugarcane$lastMotion = this.entity.getDeltaMovement(); // Sugarcane - lag shield
+             this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityMotionPacket(this.entity));
+         }
+     }
+@@ -510,6 +511,40 @@ public class ServerEntity {
+         return Mth.unpackDegrees(this.lastSentYHeadRot);
+     }
+ 
++    // Sugarcane start - lag shield
++    /** What viewers were told last. A push is not in {@link #lastSentMovement}. */
++    private Vec3 sugarcane$lastMotion;
++
++    /** Brings a viewer who missed something to the state of all others. See LagShield.skippable for what was missed. */
++    public List<Packet<?>> sugarcane$missed(final int what) {
++        final List<Packet<?>> packets = new ArrayList<>(3);
++        if ((what & io.papermc.paper.sugarcane.LagShield.MISSED_MOVE) != 0 && this.entity.isPassenger()) {
++            // It is where its vehicle is, and everyone gets its position when it leaves
++            packets.add(new ClientboundMoveEntityPacket.Rot(this.entity.getId(), this.lastSentYRot, this.lastSentXRot, this.entity.onGround()));
++            packets.add(new ClientboundRotateHeadPacket(this.entity, this.lastSentYHeadRot));
++        } else if ((what & io.papermc.paper.sugarcane.LagShield.MISSED_MOVE) != 0) {
++            packets.add(new ClientboundEntityPositionSyncPacket(
++                this.entity.getId(), PositionPath.of(this.getPositionBase()), this.getLastSentYRot(), this.getLastSentXRot(), this.getLastSentYHeadRot(), this.entity.onGround()
++            ));
++            if (this.trackDelta) { // the game moves these by itself between two updates
++                packets.add(new ClientboundSetEntityMotionPacket(this.entity.getId(), this.sugarcane$lastMotion));
++            }
++        }
++        if (this.entity instanceof LivingEntity livingEntity) {
++            final List<Pair<EquipmentSlot, ItemStack>> slots = new ArrayList<>();
++            for (final EquipmentSlot slot : EquipmentSlot.VALUES) {
++                if ((what & 1 << slot.ordinal()) != 0) {
++                    slots.add(Pair.of(slot, livingEntity.sugarcane$lastSentEquipment(slot)));
++                }
++            }
++            if (!slots.isEmpty()) {
++                packets.add(new ClientboundSetEquipmentPacket(this.entity.getId(), slots, true));
++            }
++        }
++        return packets;
++    }
++    // Sugarcane end - lag shield
++
+     private void sendDirtyEntityData() {
+         SynchedEntityData entityData = this.entity.getEntityData();
+         List<SynchedEntityData.DataValue<?>> packedValues = entityData.packDirty();
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 088a2b73113a7dca4406dd5c1b18e9bea5523529..8bca338a0dbeb6dee8fe58240e3a7f98b7f4831e 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -2462,6 +2462,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         } else {
+             BlockPos pos = player.blockPosition();
+             if (pos.closerToCenterThan(new Vec3(x, y, z), overrideLimiter ? 512.0 : 32.0)) {
++                if (!overrideLimiter && player.connection.lagShield.leavesOutEffect(player.distanceToSqr(x, y, z))) return false; // Sugarcane - lag shield
+                 player.connection.send(packet);
+                 return true;
+             } else {
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 4ceb8299778368cc41d3aeb1294654979a709c6a..6ce3a5994bea2286c98ff8cbc4e25db8ada3ad03 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1492,6 +1492,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         // CraftBukkit end
+     }
+ 
++    public final io.papermc.paper.sugarcane.Viewer sugarcane$viewer = new io.papermc.paper.sugarcane.Viewer(); // Sugarcane - entity tracker
+     public final ServerWaypointManager.PlayerState sugarcane$locatorBar = new ServerWaypointManager.PlayerState(); // Sugarcane - batch locator bar updates
+ 
+     public boolean isReceivingWaypoints() {
+diff --git a/net/minecraft/server/network/PlayerChunkSender.java b/net/minecraft/server/network/PlayerChunkSender.java
+index ecb8dd1eee1d0f8fd205a7e04ae26f3fdae843b8..9475c73cecc3fac7b1f2c90f31a958b5bf32e6c9 100644
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -81,7 +81,10 @@ public class PlayerChunkSender {
+     public static void sendChunk(final ServerGamePacketListenerImpl connection, final ServerLevel level, final LevelChunk chunk) { // Paper - rewrite chunk system - public
+         // Paper start - Anti-Xray
+         final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
+-        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify));
++        // Sugarcane start - lag shield
++        final ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify);
++        connection.send(packet, connection.lagShield.chunkSent(packet.sugarcane$size()));
++        // Sugarcane end - lag shield
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent
+         if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 4765076a1fe2b5b90f9792b37ebde3f22f5c4430..db4f1c1a7f57c5f95c42d2ca1e6c11372433cfcd 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -53,7 +53,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+     private long closedListenerTime;
+     private boolean closed = false;
+     private volatile int latency; // Paper - improve keepalives - make volatile
+-    private final io.papermc.paper.util.KeepAlive keepAlive; // Paper - improve keepalives
++    protected final io.papermc.paper.util.KeepAlive keepAlive; // Sugarcane - lag shield // Paper - improve keepalives
+     private volatile boolean suspendFlushingOnServerThread = false;
+     private final ClientDebugInfo debugInfo;
+     // CraftBukkit start
+@@ -357,6 +357,29 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+         }
+     }
+ 
++    // Sugarcane start - encode packets for many players once
++    /** Same as {@link #send(Packet)} for each of these packets. */
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets) {
++        this.sendShared(packets, null);
++    }
++
++    /** @param held where the packets may wait for others, if not null */
++    public void sendShared(final io.papermc.paper.sugarcane.SharedPackets packets, final io.papermc.paper.sugarcane.@Nullable HeldPackets held) {
++        // Plugins with fake players have their own versions of these and only know single packets
++        if (this.getClass() != ServerGamePacketListenerImpl.class || this.connection.getClass() != Connection.class || !this.server.isSameThread()) {
++            packets.forEach(this::send);
++            return;
++        }
++
++        final boolean flush = !this.suspendFlushingOnServerThread;
++        if (!flush && held != null) {
++            held.hold(this.connection, packets);
++            return;
++        }
++        this.connection.sendShared(packets, flush);
++    }
++    // Sugarcane end - encode packets for many players once
++
+     @Deprecated // Paper - kick event causes TODO check on update: ensure all call to this are from the configuration phase
+     public void disconnect(final Component reason) {
+         // Paper start - kick event causes
+diff --git a/net/minecraft/server/network/ServerConnectionListener.java b/net/minecraft/server/network/ServerConnectionListener.java
+index 9952503bc3f752dfdde3348f1891ba62e9c8d2d8..d882104c9238d8efdf921b3d637e241e85b87c1e 100644
+--- a/net/minecraft/server/network/ServerConnectionListener.java
++++ b/net/minecraft/server/network/ServerConnectionListener.java
+@@ -88,6 +88,7 @@ public class ServerConnectionListener {
+                                         channel.config().setOption(ChannelOption.TCP_NODELAY, true);
+                                     } catch (ChannelException var5) {
+                                     }
++                                    io.papermc.paper.sugarcane.LagShield.keepDataVisible(channel); // Sugarcane - lag shield
+ 
+                                     if (!disableFlushConsolidation) channel.pipeline().addFirst(new io.netty.handler.flush.FlushConsolidationHandler()); // Paper - Optimize network
+                                     ChannelPipeline pipeline = channel.pipeline().addLast(HandlerNames.TIMEOUT, new ReadTimeoutHandler(30));
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index f73543c8afa74ac369140886291bc6835a3d5c9a..065d2a2d11b31e52a2a3519acc811f9cb497cc36 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -338,8 +338,11 @@ public class ServerGamePacketListenerImpl
+     private final io.papermc.paper.event.packet.ClientTickEndEvent tickEndEvent; // Paper - add client tick end event
+     public final io.papermc.paper.connection.PaperPlayerGameConnection playerGameConnection; // Paper
+ 
++    public final io.papermc.paper.sugarcane.LagShield lagShield; // Sugarcane - lag shield
++
+     public ServerGamePacketListenerImpl(final MinecraftServer server, final Connection connection, final ServerPlayer player, final CommonListenerCookie cookie) {
+         super(server, connection, cookie);
++        this.lagShield = new io.papermc.paper.sugarcane.LagShield(connection, server.getCompressionThreshold() >= 0); // Sugarcane - lag shield
+         this.commandSpamThrottler = new TickThrottler(20, 20 * server.getCommandSpamThresholdSeconds());
+         this.chatSpamThrottler = new TickThrottler(20, 20 * server.getChatSpamThresholdSeconds());
+         this.restartClientLoadTimerAfterRespawn();
+@@ -368,6 +371,10 @@ public class ServerGamePacketListenerImpl
+ 
+     @Override
+     public void tick() {
++        // Sugarcane start - lag shield
++        final io.papermc.paper.util.KeepAlive.PendingKeepAlive oldest = this.keepAlive.pendingKeepAlives.peek();
++        this.lagShield.tick(oldest == null ? 0 : System.nanoTime() - oldest.txTimeNS());
++        // Sugarcane end - lag shield
+         if (this.ackBlockChangesUpTo > -1) {
+             this.send(new ClientboundBlockChangedAckPacket(this.ackBlockChangesUpTo));
+             this.ackBlockChangesUpTo = -1;
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index 59f42353635eefd57c1b8c1aa23ea0f6fdfee5da..7a80141e8db7e2bc4f05af4590310974d9ae990a 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -939,6 +939,10 @@ public abstract class PlayerList {
+         final ResourceKey<Level> dimension,
+         final Packet<?> packet
+     ) {
++        // Sugarcane start - encode a broadcast once, retain Paper visibility and world checks
++        final io.papermc.paper.sugarcane.SharedPackets shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet)
++            ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null;
++        final boolean shortSound = io.papermc.paper.sugarcane.LagShield.isShortSound(packet);
+         for (int i = 0; i < this.players.size(); i++) {
+             ServerPlayer player = this.players.get(i);
+             // CraftBukkit start - Test if player receiving packet can see the source of the packet
+@@ -951,10 +955,13 @@ public abstract class PlayerList {
+                 double yd = y - player.getY();
+                 double zd = z - player.getZ();
+                 if (xd * xd + yd * yd + zd * zd < range * range) {
+-                    player.connection.send(packet);
++                    if (shortSound && player.connection.lagShield.leavesOutEffect(xd * xd + yd * yd + zd * zd)) continue;
++                    if (shared == null) player.connection.send(packet);
++                    else shared.sendTo(player.connection);
+                 }
+             }
+         }
++        // Sugarcane end - encode a broadcast once
+     }
+ 
+     public void saveAll() {
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index e0b1fa0e604985b096170d88f0d59eab54432bbc..5e27c42a2a16fc922be50e922e6809747fbd35fc 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -207,9 +207,12 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     private void sugarcane$move(final ServerPlayer source, final BlockPos position, final boolean settled) {
+         ClientboundTrackedWaypointPacket packet = null;
++        io.papermc.paper.sugarcane.SharedPackets shared = null;
+         Waypoint.Icon icon = null;
+         for (final ServerPlayer viewer : this.players) {
+             if (viewer == source) continue;
++            // Backlogged viewers still get their regular turn and the exact position at rest.
++            if (!settled && viewer.connection.lagShield.pace() > 1) continue;
+             final WaypointTransmitter.Connection current = this.connections.get(viewer, source);
+             if (!(current instanceof final WaypointTransmitter.EntityBlockConnection block)) continue; // refreshed on the viewer's turn
+             if (position.equals(block.sugarcane$lastPosition())) continue;
+@@ -222,14 +225,15 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+                 this.createConnection(viewer, source);
+                 continue;
+             }
+-            // Reuse the immutable update for equal icons. Each viewer still gets its own
+-            // connection send, including the normal Paper plugin and compression pipeline.
++            // The shared writer checks each viewer's pipeline before reusing encoded bytes.
+             if (packet == null || !block.sugarcane$icon().sugarcane$looksLike(icon)) {
+                 icon = block.sugarcane$icon();
+                 packet = ClientboundTrackedWaypointPacket.updateWaypointPosition(source.getUUID(), icon, position);
++                shared = io.papermc.paper.sugarcane.SharedPackets.canShare(packet) ? io.papermc.paper.sugarcane.SharedPackets.of(packet) : null;
+             }
+             block.sugarcane$setLastPosition(position);
+-            viewer.connection.send(packet);
++            if (shared == null) viewer.connection.send(packet);
++            else shared.sendTo(viewer.connection);
+         }
+     }
+     // Sugarcane end - batch locator bar updates
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index eee82dcc8056f525f9350b49697342eca9f4160a..b5bed1c05ad07520ef6ae20e2220dc502b0159cf 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3688,6 +3688,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         }
+     }
+ 
++    // Sugarcane start - lag shield
++    /** What viewers think this entity has there. Never changes, a new item replaces it. */
++    public ItemStack sugarcane$lastSentEquipment(final EquipmentSlot slot) {
++        return this.lastEquipmentItems.get(slot);
++    }
++    // Sugarcane end - lag shield
++
+     private void handleEquipmentChanges(final Map<EquipmentSlot, ItemStack> changedItems) {
+         List<Pair<EquipmentSlot, ItemStack>> itemsToSend = new ArrayList<>(changedItems.size());
+         changedItems.forEach((slot, newItem) -> {
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index d3d51587f80919d0a0ba1d323218a43003b76f04..59b95aaebc13a59b2841220794737d2bf10af3cf 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -63,6 +63,8 @@ import org.slf4j.Logger;
+ 
+ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk { // Paper - rewrite chunk system // Paper - get block chunk optimisation
+     private static final Logger LOGGER = LogUtils.getLogger();
++    /** The bytes in the last packet with this chunk. Until there was one, it is about as much as most need. */
++    public int sugarcane$packetSize = 64 << 10; // Sugarcane - fill chunk packets on several threads
+     private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
+         @Override
+         public void tick() {

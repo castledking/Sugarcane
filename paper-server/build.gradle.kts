@@ -319,3 +319,5 @@ fill {
         }
     }
 }
+
+apply(from = rootProject.file("sugarcarpet/embed.gradle.kts"))

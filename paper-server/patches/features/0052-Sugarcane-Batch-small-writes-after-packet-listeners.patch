@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 30 Dec 2026 09:47:35 -0800
+Subject: [PATCH] Sugarcane - Batch small writes after packet listeners
+
+Let the shared writer frame small bodies after packet handlers have
+processed them. Drain the batch before other writes and flushes.
+
+diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
+index e6f29081009d40246b807f04a328e6100a63213d..783b9624c5794f987a925127a29f0e227bc85339 100644
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -35,8 +35,26 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+         return io.papermc.crumple.Crumple.compress().factory().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1));
+     }
+ 
++    // Sugarcane start - batch small writes after packet listeners
++    private io.papermc.paper.sugarcane.SharedPackets.@org.jspecify.annotations.Nullable Writer batch;
++
++    public boolean hasBatch() {
++        return this.batch != null;
++    }
++
++    public void collect(final io.papermc.paper.sugarcane.SharedPackets.@org.jspecify.annotations.Nullable Writer batch) {
++        this.batch = batch;
++    }
++    // Sugarcane end - batch small writes after packet listeners
++
+     @Override
+     public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        // Sugarcane start - batch small writes after packet listeners
++        if (this.batch != null) {
++            if (this.batch.append(msg, promise, this.threshold)) return;
++            this.batch.drain();
++        }
++        // Sugarcane end - batch small writes after packet listeners
+         if (this.compressor != null && io.papermc.paper.sugarcane.WorkerCompression.canCompress(msg, this.threshold)) {
+             if (this.later == null) {
+                 this.later = new io.papermc.paper.sugarcane.WorkerCompression(ctx);
+@@ -64,6 +82,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     @Override
+     public void flush(final ChannelHandlerContext ctx) throws Exception {
++        if (this.batch != null) this.batch.drain(); // Sugarcane - a listener may flush inside the batch
+         if (this.later != null) {
+             this.later.flush();
+         }
+@@ -76,11 +95,11 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+     }
+ 
+     /** Writes a message that is already compressed and has its length, after everything that was sent before it. */
+-    public void writeCompressed(final ChannelHandlerContext prepender, final ByteBuf message) {
++    public void writeCompressed(final ChannelHandlerContext prepender, final ByteBuf message, final io.netty.channel.ChannelPromise promise) {
+         if (this.isWaiting()) {
+-            this.later.whenWritten(() -> prepender.write(message, prepender.voidPromise()));
++            this.later.whenWritten(() -> prepender.write(message, promise));
+         } else {
+-            prepender.write(message, prepender.voidPromise());
++            prepender.write(message, promise);
+         }
+     }
+ 
+@@ -172,6 +191,7 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+ 
+     @Override
+     public void handlerRemoved(final ChannelHandlerContext ctx) {
++        if (this.batch != null) this.batch.finish(); // Sugarcane - drain before removing compression
+         if (this.later != null) this.later.finish(); // Sugarcane - compress chunks on worker threads
+         if (this.compressor != null) {
+             this.compressor.close();
+diff --git a/net/minecraft/network/PacketEncoder.java b/net/minecraft/network/PacketEncoder.java
+index 73e819e4e5eae4492bd3b00a5ff571700ea60951..05ad4c74c9c652d869dcebcaca1cd83e6020f272 100644
+--- a/net/minecraft/network/PacketEncoder.java
++++ b/net/minecraft/network/PacketEncoder.java
+@@ -58,6 +58,18 @@ public class PacketEncoder<T extends PacketListener> extends MessageToByteEncode
+     }
+ 
+     // Sugarcane start - encode packets for many players once
++    private boolean collecting;
++
++    public void collectWrites(final boolean collecting) {
++        this.collecting = collecting;
++    }
++
++    @Override
++    protected ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final Packet<T> msg, final boolean preferDirect) throws Exception {
++        // A small packet going through a listener is copied into a direct buffer after the callback.
++        return this.collecting ? io.netty.buffer.Unpooled.buffer(64) : super.allocateBuffer(ctx, msg, preferDirect);
++    }
++
+     /** Stands for the language of everybody. Text cannot be encoded for it, because plugins can translate it for each player. */
+     public static final java.util.Locale EVERYONE = java.util.Locale.of("", "", "everyone");
+     private static final EncoderException DEPENDS_ON_LANGUAGE = new EncoderException("This text may differ between players") {
