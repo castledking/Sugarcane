@@ -1,6 +1,5 @@
 package io.papermc.paper.sugarcane;
 
-import io.papermc.paper.configuration.GlobalConfiguration;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -12,6 +11,7 @@ import io.netty.channel.DefaultChannelPromise;
 import io.netty.handler.flow.FlowControlHandler;
 import io.netty.handler.flush.FlushConsolidationHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
+import io.papermc.paper.configuration.GlobalConfiguration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.network.CipherEncoder;
 import net.minecraft.network.CompressionEncoder;
-import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.PacketBundleUnpacker;
 import net.minecraft.network.PacketEncoder;
@@ -87,7 +86,7 @@ public final class SharedPackets {
     private @Nullable SharedPackets unskippable;
     private int skippable;
 
-    /** @param parts what to write in this order: the bytes of one or more packets, or a packet to send on its own */
+    // Parts are encoded bytes or individual packets in wire order.
     private record Encoded(int threshold, Object[] parts) {
     }
 
@@ -95,12 +94,22 @@ public final class SharedPackets {
         this.packets = packets;
     }
 
-    /** Whether this packet can be shared. Other packets have to be sent on their own. */
+    /**
+     * Whether this packet can be shared. Other packets have to be sent on their own.
+     *
+     * @param packet the packet being considered
+     * @return whether this packet can reuse its encoded body
+     */
     public static boolean canShare(final Packet<?> packet) {
         return SAME_FOR_ALL.contains(packet.getClass()) && GlobalConfiguration.get().sugarcaneNetworking.encodeSharedPacketsOnce;
     }
 
-    /** All of them must be {@link #canShare shareable}. */
+    /**
+     * All of them must be {@link #canShare shareable}.
+     *
+     * @param packets shareable packets in delivery order
+     * @return a batch in the original packet order
+     */
     public static SharedPackets of(final List<Packet<?>> packets) {
         return new SharedPackets(packets.toArray(new Packet<?>[0]));
     }
@@ -112,6 +121,8 @@ public final class SharedPackets {
     /**
      * The same without what a player with a slow connection can do without for now. This one if there is nothing like that.
      * Only for the thread that sends these packets.
+     *
+     * @return the subset of updates that must be delivered
      */
     public SharedPackets unskippable() {
         SharedPackets rest = this.unskippable;
@@ -125,7 +136,11 @@ public final class SharedPackets {
         return rest;
     }
 
-    /** What is missing in {@link #unskippable}, see {@link LagShield#skippable}. */
+    /**
+     * What is missing in {@link #unskippable}, see {@link LagShield#skippable}.
+     *
+     * @return the number of packets left out
+     */
     public int skipped() {
         this.unskippable();
         return this.skippable;
@@ -145,7 +160,12 @@ public final class SharedPackets {
         this.sendTo(connection, null);
     }
 
-    /** @param held see {@link ServerGamePacketListenerImpl#sendShared} */
+    /**
+     * Sends this batch on one connection.
+     *
+     * @param connection the receiving player connection
+     * @param held       see {@link ServerGamePacketListenerImpl#sendShared}
+     */
     public void sendTo(final ServerPlayerConnection connection, final @Nullable HeldPackets held) {
         if (this.packets.length == 0) {
             return;
@@ -157,7 +177,7 @@ public final class SharedPackets {
         }
     }
 
-    /** PacketEvents may change the bytes for just one recipient. Never hand it the cached array itself. */
+    // PacketEvents may change the bytes for just one recipient. Never hand it the cached array itself.
     private byte[][] bodies(final Writer writer, final int first) {
         final byte[][] cached = this.bodies;
         if (cached != null) {
@@ -173,7 +193,7 @@ public final class SharedPackets {
                 }
                 try {
                     writer.encoder.encodeForEveryone(this.packets[i], body.clear());
-                } catch (final RuntimeException individual) {
+                } catch (RuntimeException _) {
                     continue; // player-specific text or an error for the normal encoder to report
                 }
                 result[i] = new byte[body.readableBytes()];
@@ -195,7 +215,7 @@ public final class SharedPackets {
                 try {
                     writer.encoder.encodeForEveryone(packet, body.clear());
                     writer.frame(body, bytes);
-                } catch (final Throwable t) {
+                } catch (Throwable _) {
                     // It has text that depends on the player's language, or it is broken and the usual way reports that
                     bytes.writerIndex(start);
                     addBytes(bytes, parts);
@@ -254,7 +274,10 @@ public final class SharedPackets {
         }
 
         /**
-         * @param single sends one packet the usual way
+         * Checks whether this pipeline can share encoded packet bodies.
+         *
+         * @param channel the outbound network channel
+         * @param single  sends one packet the usual way
          * @return null unless every outbound handler is understood and the player is in the game
          */
         public static @Nullable Writer open(final Channel channel, final Consumer<Packet<?>> single) {
@@ -317,7 +340,7 @@ public final class SharedPackets {
         public void write(final SharedPackets shared) {
             if (this.events != null && this.events.observes()) {
                 this.collectWrites();
-                byte[][] bodies = shared.bodies;
+                byte[][] payloads = shared.bodies;
                 for (int i = 0; i < shared.packets.length; i++) {
                     final Packet<?> packet = shared.packets[i];
                     // An earlier callback can register a listener for the next packet in this same group.
@@ -325,10 +348,10 @@ public final class SharedPackets {
                         this.single.accept(packet);
                         continue;
                     }
-                    if (bodies == null) {
-                        bodies = shared.bodies(this, i);
+                    if (payloads == null) {
+                        payloads = shared.bodies(this, i);
                     }
-                    final byte[] body = bodies[i];
+                    final byte[] body = payloads[i];
                     if (body == null) {
                         this.single.accept(packet);
                     } else {
@@ -381,6 +404,11 @@ public final class SharedPackets {
         /**
          * Called by the compressor after the last packet listener. Only combine packets that need a zero
          * compression prefix. Leave larger writes, special promises and changes of compression to Netty.
+         *
+         * @param message   outbound data after packet listeners
+         * @param promise   the completion promise for this write
+         * @param threshold current compression threshold in bytes
+         * @return whether the batch accepted the write
          */
         public boolean append(final Object message, final ChannelPromise promise, final int threshold) {
             if (!(message instanceof final ByteBuf body) || threshold != this.threshold
@@ -451,7 +479,7 @@ public final class SharedPackets {
             this.compression.writeCompressed(this.prepender, buffer, aggregate);
         }
 
-        /** Adds the length, and compresses the packet if it is large enough. */
+        // Adds the length, and compresses the packet if it is large enough.
         private void frame(final ByteBuf body, final ByteBuf out) throws Exception {
             final int length = body.readableBytes();
             if (this.compression == null) {

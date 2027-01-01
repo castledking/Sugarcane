@@ -4,8 +4,6 @@ import java.util.Set;
 
 /** Vanilla construction and structure families. Evaluated once per block at world startup. */
 final class BuildingBlocks {
-    private BuildingBlocks() {}
-
     private static final Set<String> MATERIALS = Set.of(
         "crafting_table", "bookshelf", "chiseled_bookshelf", "enchanting_table", "cartography_table",
         "fletching_table", "smithing_table", "loom", "stonecutter", "grindstone", "anvil", "chipped_anvil",
@@ -34,6 +32,9 @@ final class BuildingBlocks {
         "_shulker_box", "_sign", "_shelf", "_bricks", "_tiles", "_concrete", "_concrete_powder", "_glass",
         "_glass_pane", "_terracotta", "_torch", "_lantern", "_froglight", "_candle", "_bars", "_chain", "_anvil"
     };
+
+    private BuildingBlocks() {
+    }
 
     static boolean matches(final String name) {
         if (MATERIALS.contains(name) || name.startsWith("potted_") || name.contains("tuff_brick")

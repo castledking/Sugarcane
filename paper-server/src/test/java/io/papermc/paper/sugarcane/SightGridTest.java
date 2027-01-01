@@ -34,7 +34,7 @@ public class SightGridTest {
         final SightGrid grid = new SightGrid();
         grid.reset(17, 4, -18);
         assertTrue(grid.visit(17, 4, -18, false));
-        for (final int n : new int[]{-128, -64, 64, 128}) {
+        for (final int n : new int[] {-128, -64, 64, 128}) {
             assertFalse(grid.visit(17 + n, 4, -18, true));
             assertFalse(grid.visit(17, 4 + n, -18, true));
             assertFalse(grid.visit(17, 4, -18 + n, true));

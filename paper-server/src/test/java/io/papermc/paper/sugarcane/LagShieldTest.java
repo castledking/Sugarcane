@@ -2,6 +2,7 @@ package io.papermc.paper.sugarcane;
 
 import com.mojang.datafixers.util.Pair;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -266,7 +267,7 @@ public class LagShieldTest {
     }
 
     private static List<Packet<?>> packets(final SharedPackets shared) {
-        final List<Packet<?>> found = new java.util.ArrayList<>();
+        final List<Packet<?>> found = new ArrayList<>();
         shared.forEach(found::add);
         return found;
     }

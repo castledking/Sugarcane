@@ -36,6 +36,7 @@ public final class Viewer {
     /**
      * Has to be called by the thread that owns these players.
      *
+     * @param players the players whose state is being recorded
      * @return what to give to {@link #isFrom}
      */
     public static long look(final List<ServerPlayer> players) {
@@ -59,7 +60,12 @@ public final class Viewer {
         this.connection = player.connection;
     }
 
-    /** Whether all of this was looked up in the given server tick. */
+    /**
+     * Whether all of this was looked up in the given server tick.
+     *
+     * @param tick the current viewer snapshot identifier
+     * @return whether the snapshot belongs to this tick
+     */
     public boolean isFrom(final long tick) {
         return this.tick == tick;
     }

@@ -8,7 +8,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Light section zero is the padding section immediately below the build limit. */
 final class UndergroundLight {
-    private UndergroundLight() {}
+    private UndergroundLight() {
+    }
 
     static void initial(final ClientboundLightUpdatePacketData data, final OreMask.Policy policy) {
         final int end = 1 + ((policy.underground - policy.minY) >> 4);
@@ -22,7 +23,7 @@ final class UndergroundLight {
         empty.set(0, end);
     }
 
-    /** Outgoing light packets can be shared between viewers. Copy the lists and only changed arrays. */
+    // Outgoing light packets can be shared between viewers. Copy the lists and only changed arrays.
     static @Nullable ClientboundLightUpdatePacket filter(final ClientboundLightUpdatePacket packet, final OreMask.Policy policy,
                                               final BitSet visible, final boolean refresh) {
         final int end = 1 + ((policy.underground - policy.minY) >> 4);
@@ -63,15 +64,15 @@ final class UndergroundLight {
         return bit >= 0 && bit < (lightIndex << 12);
     }
 
-    /** The low and high nibbles may belong to different rooms. Never copy a whole byte blindly. */
+    // The low and high nibbles may belong to different rooms. Never copy a whole byte blindly.
     static byte @Nullable [] project(final byte[] source, final BitSet visible, final int start) {
         byte[] result = null;
         for (int p = visible.nextSetBit(start); p >= 0 && p < start + 4096; p = visible.nextSetBit(p + 1)) {
             final int index = (p - start) >> 1;
-            final int value = source[index] & ((p & 1) == 0 ? 0x0f : 0xf0);
+            final int value = source[index] & ((p & 1) == 0 ? 0x0F : 0xF0);
             if (value != 0) {
                 if (result == null) result = new byte[2048];
-                result[index] |= (byte)value;
+                result[index] |= (byte) value;
             }
         }
         return result;

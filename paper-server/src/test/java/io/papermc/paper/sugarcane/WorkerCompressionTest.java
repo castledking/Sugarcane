@@ -1,6 +1,5 @@
 package io.papermc.paper.sugarcane;
 
-import io.papermc.paper.configuration.GlobalConfiguration;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
@@ -8,6 +7,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
+import io.papermc.paper.configuration.GlobalConfiguration;
 import io.papermc.paper.sugarcane.SharedPacketsTest.Player;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,7 +52,7 @@ public class WorkerCompressionTest {
         Assertions.assertEquals(0, WorkerCompression.waitingBytes(), "Something was forgotten");
     }
 
-    /** About as large and as random as a chunk. */
+    // About as large and as random as a chunk.
     private static Packet<?> large(final Random random) {
         final StringBuilder text = new StringBuilder();
         final int length = random.nextInt(9_000, 30_000);
@@ -62,10 +62,10 @@ public class WorkerCompressionTest {
         return new ClientboundSetEntityDataPacket(7, List.of(new SynchedEntityData.DataValue<>(4, EntityDataSerializers.STRING, text.toString())));
     }
 
-    /** Large and small packets, shared ones, and flushes at any time. */
+    // Large and small packets, shared ones, and flushes at any time.
     private static byte[] play(final int threshold, final boolean encrypted) throws Exception {
         final Random random = new Random(264115);
-        try (final Player player = new Player(threshold, Locale.ENGLISH, encrypted)) {
+        try (Player player = new Player(threshold, Locale.ENGLISH, encrypted)) {
             for (int i = 0; i < 400; i++) {
                 final List<Packet<?>> small = SharedPacketsTest.packets(i);
                 switch (random.nextInt(4)) {
@@ -84,8 +84,8 @@ public class WorkerCompressionTest {
 
     @Test
     public void sameBytes() throws Exception {
-        for (final int threshold : new int[]{0, 256, 20_000}) {
-            for (final boolean encrypted : new boolean[]{false, true}) {
+        for (final int threshold : new int[] {0, 256, 20_000}) {
+            for (final boolean encrypted : new boolean[] {false, true}) {
                 GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers = false;
                 final byte[] expected = play(threshold, encrypted);
                 Assertions.assertTrue(expected.length > 100_000);
@@ -102,7 +102,7 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** Everybody who comes to the same place gets the same chunks. */
+    // Everybody who comes to the same place gets the same chunks.
     @Test
     public void repeatedPackets() throws Exception {
         final List<Packet<?>> packets = new ArrayList<>();
@@ -113,7 +113,7 @@ public class WorkerCompressionTest {
         GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers = false;
         byte[] expected = null;
         for (int player = 0; player < 5; player++) {
-            try (final Player next = new Player(256, Locale.ENGLISH, player % 2 == 1)) {
+            try (Player next = new Player(256, Locale.ENGLISH, player % 2 == 1)) {
                 final CountDownLatch written = new CountDownLatch(1);
                 packets.forEach(packet -> next.connection.send(packet, null, false));
                 next.connection.send(new ClientboundLevelEventPacket(1000, BlockPos.ZERO, 0, true), future -> written.countDown());
@@ -131,11 +131,11 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** The network thread helps itself, but only after a while. */
+    // The network thread helps itself, but only after a while.
     @Test
     public void doesNotNeedWorkers() throws Exception {
         final Random random = new Random(1);
-        try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+        try (Player player = new Player(256, Locale.ENGLISH, false)) {
             WorkerCompression.workers = STUCK;
             player.connection.send(large(random));
             Assertions.assertEquals(0, player.received().length);
@@ -150,13 +150,13 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** A packet that is sent later must not look finished before the ones in front of it. Kicks close the connection then. */
+    // A packet that is sent later must not look finished before the ones in front of it. Kicks close the connection then.
     @Test
     public void finishesInOrder() throws Exception {
         final Random random = new Random(2);
         final List<Runnable> tasks = new CopyOnWriteArrayList<>();
         final List<Integer> finished = new CopyOnWriteArrayList<>();
-        try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+        try (Player player = new Player(256, Locale.ENGLISH, false)) {
             WorkerCompression.workers = tasks::add;
             for (int i = 0; i < 6; i++) {
                 final int number = i;
@@ -177,7 +177,7 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** Nothing may stay in memory, whether the worker is early, late or never there. */
+    // Nothing may stay in memory, whether the worker is early, late or never there.
     @Test
     public void playerLeaves() throws Exception {
         final Random random = new Random(3);
@@ -207,7 +207,7 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** Memory stays limited when far more is sent than the workers can do, and the network thread does the rest. */
+    // Memory stays limited when far more is sent than the workers can do, and the network thread does the rest.
     @Test
     public void doesNotPileUp() throws Exception {
         WorkerCompression.workers = STUCK;
@@ -217,7 +217,7 @@ public class WorkerCompressionTest {
             GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers = run == 1;
             final Random random = new Random(6);
             final AtomicLong most = new AtomicLong();
-            try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+            try (Player player = new Player(256, Locale.ENGLISH, false)) {
                 for (int i = 0; i < 60; i++) {
                     player.connection.send(large(random), null, false);
                     player.connection.send(new ClientboundLevelEventPacket(1000, BlockPos.ZERO, i, true), null, false);
@@ -231,7 +231,7 @@ public class WorkerCompressionTest {
         Assertions.assertArrayEquals(received[0], received[1]);
     }
 
-    /** Each packet is sent the way that was right when it was its turn, also if it had to wait. */
+    // Each packet is sent the way that was right when it was its turn, also if it had to wait.
     @Test
     public void thresholdChanges() throws Exception {
         final byte[][] received = new byte[2][];
@@ -239,8 +239,8 @@ public class WorkerCompressionTest {
             GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers = run == 1;
             WorkerCompression.workers = STUCK;
             final Random random = new Random(7);
-            try (final Player player = new Player(256, Locale.ENGLISH, false)) {
-                for (final int threshold : new int[]{20_000, 0, 15_000, 256}) {
+            try (Player player = new Player(256, Locale.ENGLISH, false)) {
+                for (final int threshold : new int[] {20_000, 0, 15_000, 256}) {
                     for (int i = 0; i < 4; i++) {
                         player.connection.send(large(random));
                         SharedPacketsTest.packets(i).forEach(player.connection::send);
@@ -255,7 +255,7 @@ public class WorkerCompressionTest {
         Assertions.assertArrayEquals(received[0], received[1]);
     }
 
-    /** Plugins may turn the same packet into something else for each player, such as chunks without the ores they cannot see. */
+    // Plugins may turn the same packet into something else for each player, such as chunks without the ores they cannot see.
     @Test
     public void pluginsChangePackets() throws Exception {
         final List<Packet<?>> packets = new ArrayList<>();
@@ -308,7 +308,7 @@ public class WorkerCompressionTest {
         }
     }
 
-    /** What was sent before is still compressed, and nothing overtakes it. */
+    // What was sent before is still compressed, and nothing overtakes it.
     @Test
     public void compressionEnds() throws Exception {
         final byte[][] received = new byte[2][];
@@ -316,7 +316,7 @@ public class WorkerCompressionTest {
             GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers = run == 1;
             WorkerCompression.workers = STUCK;
             final Random random = new Random(4);
-            try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+            try (Player player = new Player(256, Locale.ENGLISH, false)) {
                 for (int i = 0; i < 5; i++) {
                     player.connection.send(large(random));
                     SharedPacketsTest.packets(i).forEach(player.connection::send);

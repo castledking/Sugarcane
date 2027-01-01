@@ -17,6 +17,11 @@ public final class HeldPackets implements AutoCloseable {
     private final boolean responses;
     private long nextFlush;
 
+    private HeldPackets() {
+        this.responses = true;
+        this.everyoneKeepsUp = false;
+    }
+
     public HeldPackets(final List<ServerPlayer> players) {
         this.responses = false;
         boolean everyoneKeepsUp = true;
@@ -26,14 +31,11 @@ public final class HeldPackets implements AutoCloseable {
         this.everyoneKeepsUp = everyoneKeepsUp;
     }
 
-    private HeldPackets() {
-        this.responses = true;
-        this.everyoneKeepsUp = false;
-    }
-
     /**
      * Paper also handles attacks outside the world tick. Collect their broadcasts only while the
      * server is draining queued packets. Nested task loops leave the outer scope in charge.
+     *
+     * @return the new batch, or null when already collecting responses
      */
     public static @Nullable HeldPackets beginResponses() {
         if (RESPONSES.get() != null) return null;
@@ -53,7 +55,11 @@ public final class HeldPackets implements AutoCloseable {
         }
     }
 
-    /** Whether the lag shield does not have to look at each player for now. */
+    /**
+     * Whether the lag shield does not have to look at each player for now.
+     *
+     * @return whether all players in this batch are receiving every movement update
+     */
     public boolean everyoneKeepsUp() {
         return this.everyoneKeepsUp;
     }

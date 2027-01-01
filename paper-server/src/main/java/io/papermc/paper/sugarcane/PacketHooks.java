@@ -24,118 +24,11 @@ import org.jspecify.annotations.Nullable;
  * ordinary packet path. Only the server's allowlisted PLAY broadcasts are eligible.
  */
 public final class PacketHooks {
+    static final String EVENTS = "io.github.retrooper.packetevents.injector.handlers.PacketEventsEncoder";
     private static final String PROTOCOL = "com.comphenix.protocol.injector.netty.channel.";
     private static final String PROXY = PROTOCOL + "NettyChannelProxy";
     static final String WIRE = PROTOCOL + "WirePacketEncoder";
-    static final String EVENTS = "io.github.retrooper.packetevents.injector.handlers.PacketEventsEncoder";
     private static final String API = "com.github.retrooper.packetevents.";
-
-    private PacketHooks() {
-    }
-
-    /**
-     * Only for a server batch on its channel's network thread. ProtocolLib 5.5 marks the first write of
-     * every scheduled task as filtered, even tasks without a packet field (including flushes and probes).
-     * None of this batch's packets have been inspected. Consume the stale marker here, before the first
-     * write, even if a different handler later rules out sharing. Leave individual send tasks alone.
-     */
-    public static void beginBatch(final Channel channel) {
-        if (!channel.getClass().getName().equals(PROXY)) {
-            return;
-        }
-        final ProxyFields fields = PROXIES.get(channel.getClass());
-        if (fields != null) {
-            try {
-                final Object injector = fields.injector.get(channel);
-                ((ThreadLocal<?>)fields.processed.get(injector)).remove();
-            } catch (final ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-                // Leave an unknown implementation to its usual channel proxy.
-            }
-        }
-    }
-
-    private static Field field(final Class<?> type, final String name) throws ReflectiveOperationException {
-        final Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
-
-    // ClassValue lets a disabled plugin and its loader be collected. Do not retry an unsupported layout on every write.
-    private abstract static class Lookup<T> extends ClassValue<@Nullable T> {
-        abstract T resolve(Class<?> type) throws ReflectiveOperationException;
-
-        @Override
-        protected @Nullable T computeValue(final Class<?> type) {
-            try {
-                return this.resolve(type);
-            } catch (final ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-                return null;
-            }
-        }
-    }
-
-    private static void requirePlugin(final Class<?> type, final String name, final String version) {
-        final JavaPlugin plugin = JavaPlugin.getProvidingPlugin(type);
-        final String actual = plugin.getPluginMeta().getVersion();
-        if (!plugin.getName().equals(name) || !(actual.equals(version) || actual.startsWith(version + "+") || actual.startsWith(version + "-"))) {
-            throw new IllegalArgumentException("Unsupported " + name + " layout");
-        }
-    }
-
-    private record ProxyFields(Field delegate, Field injector, Field manager, Field markers, Field skipped, Field processed, MethodHandle listens) {
-    }
-
-    private static final Lookup<ProxyFields> PROXIES = new Lookup<>() {
-        @Override
-        ProxyFields resolve(final Class<?> type) throws ReflectiveOperationException {
-            requirePlugin(type, "ProtocolLib", "5.5.0");
-            final Field injector = field(type, "injector");
-            final Field manager = field(injector.getType(), "listenerManager");
-            final MethodHandle listens = MethodHandles.publicLookup().findVirtual(manager.getType(), "mayHaveOutboundListener",
-                MethodType.methodType(boolean.class, Class.class)).asType(MethodType.methodType(boolean.class, Object.class, Class.class));
-            return new ProxyFields(field(type, "delegate"), injector, manager, field(injector.getType(), "savedMarkers"),
-                field(injector.getType(), "skippedPackets"), field(injector.getType(), "processedPackets"), listens);
-        }
-    };
-
-    record Protocol(Object manager, Map<?, ?> markers, Set<?> skipped, MethodHandle listens) {
-        boolean observes(final Packet<?>[] packets) {
-            for (final Packet<?> packet : packets) {
-                if (this.observes(packet)) return true;
-            }
-            return false;
-        }
-
-        boolean observes(final Packet<?> packet) {
-            if (!this.markers.isEmpty() || !this.skipped.isEmpty()) {
-                return true;
-            }
-            try {
-                return (boolean) this.listens.invokeExact(this.manager, packet.getClass());
-            } catch (final VirtualMachineError fatal) {
-                throw fatal;
-            } catch (final Throwable unavailable) {
-                return true;
-            }
-        }
-    }
-
-    static @Nullable Protocol protocol(final Channel proxy, final ChannelHandler wire) {
-        if (!proxy.getClass().getName().equals(PROXY) || proxy.getClass().getClassLoader() != wire.getClass().getClassLoader()) {
-            return null;
-        }
-        final ProxyFields fields = PROXIES.get(proxy.getClass());
-        try {
-            if (fields == null || fields.delegate.get(proxy) != proxy.pipeline().channel()) {
-                return null;
-            }
-            final Object injector = fields.injector.get(proxy);
-            return new Protocol(fields.manager.get(injector), (Map<?, ?>)fields.markers.get(injector),
-                (Set<?>)fields.skipped.get(injector), fields.listens);
-        } catch (final ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            return null;
-        }
-    }
 
     // PacketEvents has no per-type subscription list. Its own Bukkit listener tracks login, configuration,
     // respawns and dimension changes, none of which are shared. Any other listener must receive a writable
@@ -170,6 +63,114 @@ public final class PacketHooks {
                 type.getField("user"), type.getField("player"), dispatch, after, tasks);
         }
     };
+    private static final Lookup<ProxyFields> PROXIES = new Lookup<>() {
+        @Override
+        ProxyFields resolve(final Class<?> type) throws ReflectiveOperationException {
+            requirePlugin(type, "ProtocolLib", "5.5.0");
+            final Field injector = field(type, "injector");
+            final Field manager = field(injector.getType(), "listenerManager");
+            final MethodHandle listens = MethodHandles.publicLookup().findVirtual(manager.getType(), "mayHaveOutboundListener",
+                MethodType.methodType(boolean.class, Class.class)).asType(MethodType.methodType(boolean.class, Object.class, Class.class));
+            return new ProxyFields(field(type, "delegate"), injector, manager, field(injector.getType(), "savedMarkers"),
+                field(injector.getType(), "skippedPackets"), field(injector.getType(), "processedPackets"), listens);
+        }
+    };
+
+    private PacketHooks() {
+    }
+
+    /**
+     * Only for a server batch on its channel's network thread. ProtocolLib 5.5 marks the first write of
+     * every scheduled task as filtered, even tasks without a packet field (including flushes and probes).
+     * None of this batch's packets have been inspected. Consume the stale marker here, before the first
+     * write, even if a different handler later rules out sharing. Leave individual send tasks alone.
+     *
+     * @param channel the outbound network channel
+     */
+    public static void beginBatch(final Channel channel) {
+        if (!channel.getClass().getName().equals(PROXY)) {
+            return;
+        }
+        final ProxyFields fields = PROXIES.get(channel.getClass());
+        if (fields != null) {
+            try {
+                final Object injector = fields.injector.get(channel);
+                ((ThreadLocal<?>) fields.processed.get(injector)).remove();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError _) {
+                // Leave an unknown implementation to its usual channel proxy.
+            }
+        }
+    }
+
+    private static Field field(final Class<?> type, final String name) throws ReflectiveOperationException {
+        final Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    // ClassValue lets a disabled plugin and its loader be collected. Do not retry an unsupported layout on every write.
+    private abstract static class Lookup<T> extends ClassValue<@Nullable T> {
+        abstract T resolve(Class<?> type) throws ReflectiveOperationException;
+
+        @Override
+        protected @Nullable T computeValue(final Class<?> type) {
+            try {
+                return this.resolve(type);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError _) {
+                return null;
+            }
+        }
+    }
+
+    private static void requirePlugin(final Class<?> type, final String name, final String version) {
+        final JavaPlugin plugin = JavaPlugin.getProvidingPlugin(type);
+        final String actual = plugin.getPluginMeta().getVersion();
+        if (!plugin.getName().equals(name) || !(actual.equals(version) || actual.startsWith(version + "+") || actual.startsWith(version + "-"))) {
+            throw new IllegalArgumentException("Unsupported " + name + " layout");
+        }
+    }
+
+    private record ProxyFields(Field delegate, Field injector, Field manager, Field markers, Field skipped, Field processed, MethodHandle listens) {
+    }
+
+    record Protocol(Object manager, Map<?, ?> markers, Set<?> skipped, MethodHandle listens) {
+        boolean observes(final Packet<?>[] packets) {
+            for (final Packet<?> packet : packets) {
+                if (this.observes(packet)) return true;
+            }
+            return false;
+        }
+
+        boolean observes(final Packet<?> packet) {
+            if (!this.markers.isEmpty() || !this.skipped.isEmpty()) {
+                return true;
+            }
+            try {
+                return (boolean) this.listens.invokeExact(this.manager, packet.getClass());
+            } catch (final VirtualMachineError fatal) {
+                throw fatal;
+            } catch (Throwable _) {
+                return true;
+            }
+        }
+    }
+
+    static @Nullable Protocol protocol(final Channel proxy, final ChannelHandler wire) {
+        if (!proxy.getClass().getName().equals(PROXY) || proxy.getClass().getClassLoader() != wire.getClass().getClassLoader()) {
+            return null;
+        }
+        final ProxyFields fields = PROXIES.get(proxy.getClass());
+        try {
+            if (fields == null || fields.delegate.get(proxy) != proxy.pipeline().channel()) {
+                return null;
+            }
+            final Object injector = fields.injector.get(proxy);
+            return new Protocol(fields.manager.get(injector), (Map<?, ?>) fields.markers.get(injector),
+                (Set<?>) fields.skipped.get(injector), fields.listens);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError _) {
+            return null;
+        }
+    }
 
     private record Events(Field api, Object instance, Object server, Object client, Field listeners, Class<?> internal,
                           Field hold, Field queue, Field preVia, Field handled, Field relocate,
@@ -178,9 +179,9 @@ public final class PacketHooks {
         boolean ready(final ChannelHandler handler) {
             try {
                 return this.api.get(null) == this.instance && !this.hold.getBoolean(handler)
-                    && ((Queue<?>)this.queue.get(handler)).isEmpty() && ((Enum<?>)this.preVia.get(handler)).name().equals("NORMAL")
+                    && ((Queue<?>) this.queue.get(handler)).isEmpty() && ((Enum<?>) this.preVia.get(handler)).name().equals("NORMAL")
                     && (this.handled.getBoolean(handler) || !this.relocate.getBoolean(handler));
-            } catch (final ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError _) {
                 return false;
             }
         }
@@ -191,19 +192,19 @@ public final class PacketHooks {
             // PLAY path uses the user's encoder state, server version and server-side listeners.
             final ChannelHandler handler = ctx.handler();
             final Object event = this.dispatch.invokeExact(ctx.channel(), this.user.get(handler), this.player.get(handler), body, true);
-            if (event == null || !(boolean)this.after.invokeExact(event)) {
+            if (event == null || !(boolean) this.after.invokeExact(event)) {
                 return ctx.voidPromise();
             }
-            final List<Runnable> actions = (List<Runnable>)this.tasks.invokeExact(event);
+            final List<Runnable> actions = (List<Runnable>) this.tasks.invokeExact(event);
             return ctx.voidPromise().unvoid().addListener(result -> actions.forEach(Runnable::run));
         }
 
         boolean observes(final ChannelHandler handler) {
             try {
-                final Object[] serverSide = (Object[])this.listeners.get(this.server);
+                final Object[] serverSide = (Object[]) this.listeners.get(this.server);
                 return serverSide.length != 1 || serverSide[0].getClass() != this.internal
-                    || ((Object[])this.listeners.get(this.client)).length != 0 || !this.ready(handler);
-            } catch (final ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                    || ((Object[]) this.listeners.get(this.client)).length != 0 || !this.ready(handler);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError _) {
                 return true;
             }
         }

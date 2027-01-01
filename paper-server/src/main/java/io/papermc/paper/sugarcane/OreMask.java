@@ -21,12 +21,12 @@ public final class OreMask {
     private static final Strategy<BlockState> STATES = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
 
     public static final class Policy {
-        private final boolean[] targets = new boolean[Block.BLOCK_STATE_REGISTRY.size()];
         final int minY;
         final int ceiling;
         final int underground;
         final boolean blockEntities;
         final boolean hideEffects;
+        private final boolean[] targets = new boolean[Block.BLOCK_STATE_REGISTRY.size()];
         private final BlockState above;
         private final BlockState below;
 
@@ -73,8 +73,8 @@ public final class OreMask {
     }
 
     final Policy policy;
-    private final int[] starts;
     volatile long @Nullable [] positions;
+    private final int[] starts;
 
     public OreMask(final Policy policy, final int sections) {
         this.policy = policy;
@@ -85,13 +85,22 @@ public final class OreMask {
         this.starts[section] = offset;
     }
 
-    /** Called before serializing tags, including Paper's oversized-chunk overflow packets. */
+    /**
+     * Called before serializing tags, including Paper's oversized-chunk overflow packets.
+     *
+     * @param entity the block entity in this snapshot
+     * @return whether to omit the block entity tag
+     */
     public boolean hideTag(final BlockEntity entity) {
         final int y = entity.getBlockPos().getY();
         return y < this.policy.underground || (this.policy.blockEntities && y < this.policy.ceiling);
     }
 
-    /** Repack only the protected part of Paper's snapshot, preserving the serialized biomes verbatim. */
+    /**
+     * Repack only the protected part of Paper's snapshot, preserving the serialized biomes verbatim.
+     *
+     * @param info the chunk packet and its section offsets
+     */
     public void finish(final ChunkPacketInfoAntiXray info) {
         final var packet = info.getChunkPacket();
         final int x = packet.x() << 4, z = packet.z() << 4;

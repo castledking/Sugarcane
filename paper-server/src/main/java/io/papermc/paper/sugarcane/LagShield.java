@@ -1,6 +1,5 @@
 package io.papermc.paper.sugarcane;
 
-import io.papermc.paper.configuration.GlobalConfiguration;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelException;
@@ -10,6 +9,7 @@ import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.epoll.EpollChannelOption;
 import io.netty.channel.epoll.EpollSocketChannel;
+import io.papermc.paper.configuration.GlobalConfiguration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
@@ -55,6 +55,12 @@ import org.jspecify.annotations.Nullable;
 public final class LagShield {
     /** What an entity's viewer missed, see {@link #skippable}. Bits below these are equipment slots. */
     public static final int MISSED_MOVE = 1 << 30, MISSED_SWING = 1 << 29;
+    /** A position is much larger than a move, so sending one every other tick would save nothing. */
+    public static final int FIRST_PACE = 4;
+    static final int SLOWEST_PACE = 32;
+    /** About what a chunk needs on the way to the player, until the first ones were sent. */
+    static final int CHUNK_BYTES = 16 << 10;
+    static final int FIRST_ROOM = 8 * CHUNK_BYTES, MOST_ROOM = 64 * CHUNK_BYTES;
     /** Moves of entities. A position sync replaces all of them. */
     private static final Set<Class<?>> MOVES = Set.of(
         ClientboundMoveEntityPacket.Pos.class, ClientboundMoveEntityPacket.PosRot.class, ClientboundMoveEntityPacket.Rot.class,
@@ -74,21 +80,15 @@ public final class LagShield {
     private static final Set<SoundSource> SHORT_SOUNDS = Set.of(
         SoundSource.WEATHER, SoundSource.BLOCKS, SoundSource.HOSTILE, SoundSource.NEUTRAL, SoundSource.PLAYERS, SoundSource.AMBIENT
     );
-    /** A position is much larger than a move, so sending one every other tick would save nothing. */
-    public static final int FIRST_PACE = 4;
-    static final int SLOWEST_PACE = 32;
     /** From this pace on, sounds and particles are left out. */
     private static final int NO_EFFECTS_PACE = 8;
     /** Longer than any player stays that far behind. */
     private static final int NO_MOVES_PACE = 1 << 20;
     private static final double NEAR = 8.0;
-    /** About what a chunk needs on the way to the player, until the first ones were sent. */
-    static final int CHUNK_BYTES = 16 << 10;
     /** Compression makes chunks smaller by about this much. */
     private static final int COMPRESSION = 4;
     /** Less than this says nothing about how fast the connection is. */
     private static final int ENOUGH_BYTES = CHUNK_BYTES / 2;
-    static final int FIRST_ROOM = 8 * CHUNK_BYTES, MOST_ROOM = 64 * CHUNK_BYTES;
     /** Chunks may fill the connection for this long. At least a tick, and well below {@link #LONG_WAIT} so moves stay as they are. */
     private static final double CHUNK_SECONDS = 0.1;
 
@@ -118,18 +118,25 @@ public final class LagShield {
     /**
      * Linux takes up to 4 MB from the server before the connection has sent any of it, and nobody could tell that it is
      * waiting there. This leaves it with the server. For new connections, before anything is sent.
+     *
+     * @param channel the outbound network channel
      */
     public static void keepDataVisible(final Channel channel) {
         if (channel instanceof EpollSocketChannel && GlobalConfiguration.get().sugarcaneNetworking.lagShield) {
             try {
                 channel.config().setOption(EpollChannelOption.TCP_NOTSENT_LOWAT, AHEAD_BYTES);
-            } catch (final ChannelException e) {
+            } catch (ChannelException _) {
                 // Not every system has this. Late answers still tell
             }
         }
     }
 
-    /** What a viewer of an entity misses without this packet, or 0 if every viewer has to get it. */
+    /**
+     * What a viewer of an entity misses without this packet, or 0 if every viewer has to get it.
+     *
+     * @param packet the packet being considered
+     * @return the missed update mask, or zero for a required packet
+     */
     public static int skippable(final Packet<?> packet) {
         if (MOVES.contains(packet.getClass())) {
             return MISSED_MOVE;
@@ -145,13 +152,23 @@ public final class LagShield {
         return packet instanceof ClientboundSwingAnimationPacket ? MISSED_SWING : 0;
     }
 
-    /** Whether this is a sound that means nothing when it comes late. */
+    /**
+     * Whether this is a sound that means nothing when it comes late.
+     *
+     * @param packet the packet being considered
+     * @return whether a late sound would no longer be useful
+     */
     public static boolean isShortSound(final Packet<?> packet) {
         return packet instanceof final ClientboundSoundPacket sound ? SHORT_SOUNDS.contains(sound.getSource())
             : packet instanceof final ClientboundSoundEntityPacket entitySound && SHORT_SOUNDS.contains(entitySound.getSource());
     }
 
-    /** Whether something is so close that the player should get to know everything about it for as long as possible. */
+    /**
+     * Whether something is so close that the player should get to know everything about it for as long as possible.
+     *
+     * @param distanceSquared squared distance from the player in blocks
+     * @return whether the update is within the nearby range
+     */
     public static boolean isNear(final double distanceSquared) {
         return distanceSquared < NEAR * NEAR;
     }
@@ -188,17 +205,14 @@ public final class LagShield {
         }
     }
 
-    /** Whether chunks used all the room since the last time. */
+    // Whether chunks used all the room since the last time.
     boolean takeRoomUsed() {
         final boolean used = this.roomUsed;
         this.roomUsed = false;
         return used;
     }
 
-    /**
-     * @param ahead the bytes that had to leave before the probe could
-     * @param roomWasUsed {@link #takeRoomUsed} when it was sent
-     */
+    // The delay includes the bytes queued ahead of the probe. Only grow the allowance if the last one was used.
     void arrived(final long took, final long ahead, final boolean roomWasUsed) {
         this.wait = took;
         if (took <= SHORT_WAIT / 2) {
@@ -214,10 +228,7 @@ public final class LagShield {
         return (int) Math.clamp((long) (ahead / (took / 1e9) * CHUNK_SECONDS), CHUNK_BYTES, MOST_ROOM);
     }
 
-    /**
-     * @param age how long a probe has been on its way
-     * @param ahead the bytes that have to leave before it can
-     */
+    // Age is the time spent waiting for the probe. Ahead counts bytes still queued before it.
     void tick(final long now, final long unsent, final long age, final long ahead, final long unanswered) {
         if (age > SHORT_WAIT / 2 && ahead >= ENOUGH_BYTES) {
             this.room = Math.min(this.room, roomFor(age, ahead)); // it is this slow at best
@@ -247,12 +258,21 @@ public final class LagShield {
         }
     }
 
-    /** Moves of an entity are sent every so many ticks. 1 is the normal way, without any position syncs. */
+    /**
+     * Moves of an entity are sent every so many ticks. 1 is the normal way, without any position syncs.
+     *
+     * @return ticks between movement updates
+     */
     public int pace() {
         return this.pace > 1 && this.wait > TOO_LONG ? NO_MOVES_PACE : this.pace;
     }
 
-    /** Whether to leave out a sound or particle at this distance. Other regions may ask, and get an old answer. */
+    /**
+     * Whether to leave out a sound or particle at this distance. Other regions may ask, and get an old answer.
+     *
+     * @param distanceSquared squared distance from the player in blocks
+     * @return whether this effect should be skipped
+     */
     public boolean leavesOutEffect(final double distanceSquared) {
         if (this.pace < NO_EFFECTS_PACE || isNear(distanceSquared)) {
             return false;
@@ -277,22 +297,38 @@ public final class LagShield {
         CHUNK_WAITS.increment();
     }
 
-    /** How often this player did not get something about an entity, see {@link #counts}. */
+    /**
+     * How often this player did not get something about an entity, see {@link #counts}.
+     *
+     * @return the number of updates skipped for this player
+     */
     public long updatesLeftOut() {
         return this.updatesLeftOut;
     }
 
-    /** What the shield did for all players since the server started, for diagnostics and benchmarks. */
+    /**
+     * What the shield did for all players since the server started, for diagnostics and benchmarks.
+     *
+     * @return cumulative counters for all players
+     */
     public static Map<String, Long> counts() {
         return Map.of("updates left out", UPDATES.sum(), "catch-ups", CATCH_UPS.sum(), "effects left out", EFFECTS.sum(), "ticks chunks waited", CHUNK_WAITS.sum());
     }
 
-    /** How long data waited lately before it left, in milliseconds. */
+    /**
+     * How long data waited lately before it left, in milliseconds.
+     *
+     * @return the last observed delay in milliseconds
+     */
     public long waitMillis() {
         return this.wait / MILLIS;
     }
 
-    /** How many chunks may be sent now. */
+    /**
+     * How many chunks may be sent now.
+     *
+     * @return the current chunk allowance
+     */
     public long chunkRoom() {
         if (this.lastTick == 0) {
             return Long.MAX_VALUE; // off, or not a real player
@@ -304,6 +340,8 @@ public final class LagShield {
     }
 
     /**
+     * Records a chunk write and reserves room until it leaves the connection.
+     *
      * @param bytes the size of the chunk before compression
      * @return has to be told when the chunk has left
      */
@@ -316,7 +354,7 @@ public final class LagShield {
         return future -> this.left(all);
     }
 
-    /** @param chunks {@link #allChunks} after the last chunk that has left. On the network thread */
+    // On the network thread, record the cumulative byte count after the last completed chunk.
     void left(final long chunks) {
         this.chunksLeft = Math.max(this.chunksLeft, chunks);
     }

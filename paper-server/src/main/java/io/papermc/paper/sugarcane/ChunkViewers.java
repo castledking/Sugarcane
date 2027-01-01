@@ -23,7 +23,14 @@ public final class ChunkViewers {
     public byte[] state = new byte[0];
     private long tick, updates;
 
-    /** @param updates how often the list changed so far */
+    /**
+     * Updates the cached viewer list when the chunk or its viewers change.
+     *
+     * @param players the players whose state is being recorded
+     * @param updates how often the list changed so far
+     * @param chunk   the packed chunk coordinates
+     * @param tick    the current viewer snapshot identifier
+     */
     public void look(final ReferenceList<ServerPlayer> players, final long updates, final long chunk, final long tick) {
         if (this.tick == tick && this.updates == updates) {
             return;

@@ -26,13 +26,13 @@ import org.jspecify.annotations.Nullable;
  * workers are busy, it is just as fast as it would be alone.
  */
 public final class ParallelChunks implements AutoCloseable {
+    @VisibleForTesting
+    static Executor workers = Util.backgroundExecutor();
     /** Waking up another thread is not worth it for fewer packets than this. */
     private static final int PACKETS_PER_WORKER = 8;
     private static final int MOST_WORKERS = Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 4);
     private static final ThreadLocal<@Nullable ParallelChunks> OPEN = new ThreadLocal<>();
     private static final LongAdder BY_WORKERS = new LongAdder(), BY_REGIONS = new LongAdder();
-    @VisibleForTesting
-    static Executor workers = Util.backgroundExecutor();
 
     /** A packet that is not full yet. Can be called by any thread and more than once, and returns when it is full. */
     @FunctionalInterface
@@ -42,9 +42,14 @@ public final class ParallelChunks implements AutoCloseable {
 
     private final List<Unfilled> packets = new ArrayList<>();
 
-    private ParallelChunks() {}
+    private ParallelChunks() {
+    }
 
-    /** From now on until {@link #close}, the packets of chunks that this thread makes are collected. */
+    /**
+     * From now on until {@link #close}, the packets of chunks that this thread makes are collected.
+     *
+     * @return the collection scope, or null when disabled or already collecting
+     */
     public static @Nullable ParallelChunks open() {
         if (!GlobalConfiguration.get().sugarcaneNetworking.fillChunksOnWorkers || OPEN.get() != null) {
             return null;
@@ -58,12 +63,20 @@ public final class ParallelChunks implements AutoCloseable {
         return OPEN.get() != null;
     }
 
-    /** Only while {@link #isOpen}. */
+    /**
+     * Only while {@link #isOpen}.
+     *
+     * @param packet the packet being considered
+     */
     public static void add(final Unfilled packet) {
         OPEN.get().packets.add(packet);
     }
 
-    /** What happened to the packets of chunks that were collected since the server started, for diagnostics. */
+    /**
+     * What happened to the packets of chunks that were collected since the server started, for diagnostics.
+     *
+     * @return cumulative chunk preparation counters
+     */
     public static Map<String, Long> counts() {
         return Map.of("filled by workers", BY_WORKERS.sum(), "filled by regions", BY_REGIONS.sum());
     }
@@ -83,7 +96,7 @@ public final class ParallelChunks implements AutoCloseable {
         for (int i = Math.min(MOST_WORKERS, packets.size() / PACKETS_PER_WORKER); i > 0; i--) {
             try {
                 workers.execute(() -> BY_WORKERS.add(work.help()));
-            } catch (final RejectedExecutionException e) {
+            } catch (RejectedExecutionException _) {
                 break; // the server is stopping
             }
         }
@@ -102,13 +115,13 @@ public final class ParallelChunks implements AutoCloseable {
             this.packets = packets;
         }
 
-        /** Fills packets until there are none left. Whoever comes too late does nothing, and touches no chunk. */
+        // Fills packets until there are none left. Whoever comes too late does nothing, and touches no chunk.
         private int help() {
             int filled = 0;
             for (int index; (index = this.next.getAndIncrement()) < this.packets.size(); filled++) {
                 try {
                     this.packets.get(index).fill();
-                } catch (final Throwable t) {
+                } catch (Throwable _) {
                     // The server thread tries again
                 } finally {
                     this.done.incrementAndGet();

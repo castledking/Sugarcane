@@ -7,8 +7,8 @@ import java.util.Arrays;
  * ray test. A ray can use a known cell's opacity even when we have not proved the whole box clear.
  */
 final class SightGrid {
-    private static final int WIDTH = 64, HEIGHT = 16, LAYER = WIDTH * WIDTH;
     static final byte UNKNOWN = 0, BLOCKED = 1;
+    private static final int WIDTH = 64, HEIGHT = 16, LAYER = WIDTH * WIDTH;
     private static final byte CLEAR = 2, OPEN_BOX = 3;
 
     private final byte[] cells = new byte[LAYER * HEIGHT];
@@ -29,13 +29,11 @@ final class SightGrid {
         return dx + dz * WIDTH + dy * LAYER;
     }
 
-    /**
-     * Look back from the target until we meet a wall or a box already proved open. The forward
-     * traversal is authoritative for unknown cells and near-ties. The grid spans at most 64 cells
-     * per axis, so 1e-9 in ray time comfortably covers rounding from adding the crossing times.
-     */
+    // Look back from the target until we meet a wall or a box already proved open. The forward
+    // traversal is authoritative for unknown cells and near-ties. The grid spans at most 64 cells
+    // per axis, so 1e-9 in ray time comfortably covers rounding from adding the crossing times.
     byte trace(final double x, final double y, final double z, final double toX, final double toY, final double toZ) {
-        final int bx = (int)Math.floor(toX), by = (int)Math.floor(toY), bz = (int)Math.floor(toZ);
+        final int bx = (int) Math.floor(toX), by = (int) Math.floor(toY), bz = (int) Math.floor(toZ);
         int index = this.index(bx, by, bz);
         if (index < 0) return UNKNOWN;
         final int sx = Integer.compare(this.eyeX, bx), sy = Integer.compare(this.eyeY, by), sz = Integer.compare(this.eyeZ, bz);
@@ -72,11 +70,9 @@ final class SightGrid {
         return i < 0 ? UNKNOWN : this.cells[i];
     }
 
-    /**
-     * Every ray to a block stays inside its axis-aligned box with the eye. The boxes ending one
-     * step closer on each differing axis cover that box except for the target itself. If all are
-     * known open, even a solid target is visible. Only transparent targets extend the proof.
-     */
+    // Every ray to a block stays inside its axis-aligned box with the eye. The boxes ending one
+    // step closer on each differing axis cover that box except for the target itself. If all are
+    // known open, even a solid target is visible. Only transparent targets extend the proof.
     boolean visit(final int x, final int y, final int z, final boolean opaque) {
         final int i = this.index(x, y, z);
         if (i < 0) return false;

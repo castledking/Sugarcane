@@ -3,7 +3,6 @@ package io.papermc.paper.sugarcane;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import io.papermc.paper.configuration.GlobalConfiguration;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
@@ -11,6 +10,7 @@ import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.EncoderException;
 import io.papermc.crumple.CrumpleBuffers;
 import io.papermc.crumple.compression.CrumpleCompressor;
+import io.papermc.paper.configuration.GlobalConfiguration;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.LockSupport;
 import java.util.zip.CRC32C;
 import net.minecraft.network.CompressionEncoder;
-import net.minecraft.network.Varint21LengthFieldPrepender;
 import net.minecraft.network.VarInt;
+import net.minecraft.network.Varint21LengthFieldPrepender;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
@@ -49,18 +49,20 @@ import org.jspecify.annotations.Nullable;
  * the players they serve. See {@link #mostWaiting}.
  */
 public final class WorkerCompression {
-    /** Smaller packets are done sooner than another thread wakes up. */
-    private static final int LARGE = 8 << 10;
-    /** What {@link CompressionEncoder} refuses. */
-    private static final int TOO_LARGE = 8 << 20;
-    /** When no worker has started after this long, the network thread does it. */
-    private static final long PATIENCE = 10_000_000L;
     /**
      * This many bytes of packets may wait in the memory outside of Java's, for all players together. It is more than
      * enough to keep all workers busy.
      */
     @VisibleForTesting
     static long mostWaiting = 32 << 20;
+    @VisibleForTesting
+    static Executor workers = Util.backgroundExecutor();
+    /** Smaller packets are done sooner than another thread wakes up. */
+    private static final int LARGE = 8 << 10;
+    /** What {@link CompressionEncoder} refuses. */
+    private static final int TOO_LARGE = 8 << 20;
+    /** When no worker has started after this long, the network thread does it. */
+    private static final long PATIENCE = 10_000_000L;
     private static final AtomicLong WAITING = new AtomicLong();
     private static final LongAdder BY_WORKERS = new LongAdder(), BY_NETWORK = new LongAdder(), COPIED = new LongAdder();
     /** Each can only do one thing at a time, and they own memory outside of Java's. There are never more than threads. */
@@ -70,8 +72,6 @@ public final class WorkerCompression {
     /** What was sent at least twice, already compressed. */
     private static final Cache<Digest, byte[]> REPEATED = CacheBuilder.newBuilder().maximumWeight(16 << 20)
         .weigher((final Digest digest, final byte[] bytes) -> bytes.length + 128).expireAfterAccess(5, TimeUnit.MINUTES).build();
-    @VisibleForTesting
-    static Executor workers = Util.backgroundExecutor();
 
     private record Tools(CrumpleCompressor compressor, CRC32C checksum, MessageDigest digest) {
         private static Tools create() {
@@ -83,7 +83,7 @@ public final class WorkerCompression {
         }
     }
 
-    /** Stands for the content of a packet. Nobody can make two packets with the same one. */
+    // The four words of a compressed-packet cache key.
     private record Digest(long a, long b, long c, long d) {
         private static Digest of(final MessageDigest digest, final ByteBuffer packet) {
             digest.update(packet);
@@ -97,17 +97,29 @@ public final class WorkerCompression {
     private final ArrayDeque<Runnable> held = new ArrayDeque<>();
     private boolean flush;
 
-    /** @param ctx where {@link CompressionEncoder} is */
+    /**
+     * Creates the compression queue for one connection.
+     *
+     * @param ctx where {@link CompressionEncoder} is
+     */
     public WorkerCompression(final ChannelHandlerContext ctx) {
         this.ctx = ctx;
     }
 
-    /** What happened to large packets since the server started, for diagnostics. */
+    /**
+     * What happened to large packets since the server started, for diagnostics.
+     *
+     * @return cumulative compression counters
+     */
     public static Map<String, Long> counts() {
         return Map.of("compressed by workers", BY_WORKERS.sum(), "compressed by network threads", BY_NETWORK.sum(), "compressed before", COPIED.sum());
     }
 
-    /** The bytes of all packets that are still waiting for their turn. */
+    /**
+     * The bytes of all packets that are still waiting for their turn.
+     *
+     * @return the total number of bytes queued across all players
+     */
     public static long waitingBytes() {
         return WAITING.get();
     }
@@ -117,12 +129,21 @@ public final class WorkerCompression {
             && GlobalConfiguration.get().sugarcaneNetworking.compressOnWorkers;
     }
 
-    /** Whether something is waiting, and everything after it has to wait here as well. */
+    /**
+     * Whether something is waiting, and everything after it has to wait here as well.
+     *
+     * @return whether writes are waiting for earlier packets
+     */
     public boolean isWaiting() {
         return !this.held.isEmpty();
     }
 
-    /** @param packet belongs to this from now on */
+    /**
+     * Queues an outgoing packet for compression.
+     *
+     * @param packet  belongs to this from now on
+     * @param promise the completion promise for this write
+     */
     public void compress(final ByteBuf packet, final ChannelPromise promise) {
         final Job job = new Job(packet, promise);
         this.held.add(job);
@@ -132,17 +153,26 @@ public final class WorkerCompression {
         }
         try {
             workers.execute(job);
-        } catch (final RejectedExecutionException e) {
+        } catch (RejectedExecutionException _) {
             job.run(); // the server is stopping
         }
     }
 
-    /** Runs something when everything up to now was written. Only while {@link #isWaiting}. */
+    /**
+     * Runs something when everything up to now was written. Only while {@link #isWaiting}.
+     *
+     * @param action the callback to run after queued writes
+     */
     public void whenWritten(final Runnable action) {
         this.held.add(action);
     }
 
-    /** @param compressed has {@link Varint21LengthFieldPrepender#makeRoom room} for the length */
+    /**
+     * Writes the compressed packet in order.
+     *
+     * @param compressed has {@link Varint21LengthFieldPrepender#makeRoom room} for the length
+     * @param promise    the completion promise for this write
+     */
     public void write(final ByteBuf compressed, final ChannelPromise promise) {
         final Varint21LengthFieldPrepender prepender = this.ctx.pipeline().get(Varint21LengthFieldPrepender.class);
         if (prepender != null) {
@@ -159,10 +189,10 @@ public final class WorkerCompression {
         }
     }
 
-    /** Writes everything that is ready. */
+    // Writes everything that is ready.
     private void release(final boolean all) {
         boolean wrote = false;
-        for (Runnable next; (next = this.held.peek()) != null; ) {
+        for (Runnable next; (next = this.held.peek()) != null;) {
             if (next instanceof final Job job && !job.isDone(all)) {
                 break;
             }
@@ -210,7 +240,7 @@ public final class WorkerCompression {
             BY_WORKERS.increment();
             try {
                 WorkerCompression.this.ctx.executor().execute(() -> WorkerCompression.this.release(false));
-            } catch (final RejectedExecutionException e) {
+            } catch (RejectedExecutionException _) {
                 // The server has stopped
             }
         }
@@ -238,7 +268,7 @@ public final class WorkerCompression {
             }
         }
 
-        /** @param wait for a worker that is still busy with it */
+        // When requested, wait for a worker that has already started the job.
         private boolean isDone(final boolean wait) {
             if (!this.done && (wait || System.nanoTime() - this.since > PATIENCE) && this.started.compareAndSet(false, true)) {
                 this.work();
@@ -264,12 +294,9 @@ public final class WorkerCompression {
         }
     }
 
-    /**
-     * The same bytes as {@link CompressionEncoder#compress}, with room for the length in front of them.
-     *
-     * <p>Most chunks are only sent once, when somebody explores. So the first time only costs a quick checksum, the second
-     * time keeps the result, and from then on it is copied. Finding it takes about a fifth of the time to compress it.
-     */
+    // The same bytes as CompressionEncoder#compress, with room for the length in front of them.
+    // Most chunks are only sent once, when somebody explores. So the first time only costs a quick checksum, the second
+    // time keeps the result, and from then on it is copied. Finding it takes about a fifth of the time to compress it.
     private static ByteBuf compress(final ByteBuf packet, final Tools tools, final ChannelHandlerContext ctx) throws Exception {
         final ByteBuffer content = packet.nioBuffer();
         tools.checksum.reset();

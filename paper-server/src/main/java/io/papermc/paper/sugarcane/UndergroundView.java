@@ -124,7 +124,7 @@ final class UndergroundView {
             column.reached.clear();
             column.visited.clear();
         }
-        final int x = (int)Math.floor(eye.x), y = (int)Math.floor(eye.y), z = (int)Math.floor(eye.z);
+        final int x = (int) Math.floor(eye.x), y = (int) Math.floor(eye.y), z = (int) Math.floor(eye.z);
         // Above the ceiling, enter at holes in the top plane, nearest first. A sealed roof is cheap.
         this.seamRemaining = 0;
         if (y >= this.policy.underground) {
@@ -139,8 +139,8 @@ final class UndergroundView {
     }
 
     private void entrance(final SightLine sight) {
-        final int x = (int)Math.floor(this.origin.x) + this.seamX;
-        final int z = (int)Math.floor(this.origin.z) + this.seamZ;
+        final int x = (int) Math.floor(this.origin.x) + this.seamX;
+        final int z = (int) Math.floor(this.origin.z) + this.seamZ;
         this.seamX += this.stepX;
         this.seamZ += this.stepZ;
         if (this.seamX == this.seamZ || (this.seamX < 0 && this.seamX == -this.seamZ)
@@ -237,7 +237,7 @@ final class UndergroundView {
             // A pass may span several ticks. Never reuse an earlier tick's view of the blocks.
             if (this.origin.y < this.policy.underground) {
                 if (this.grid == null) this.grid = new SightGrid();
-                this.grid.reset((int)Math.floor(this.origin.x), (int)Math.floor(this.origin.y), (int)Math.floor(this.origin.z));
+                this.grid.reset((int) Math.floor(this.origin.x), (int) Math.floor(this.origin.y), (int) Math.floor(this.origin.z));
             } else {
                 this.grid = null;
             }

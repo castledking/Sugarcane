@@ -63,7 +63,7 @@ public class SharedPacketsTest {
         Crumple.load(CrumpleOptions.defaults()); // as the server does when it starts
     }
 
-    private static final MultiThreadIoEventLoopGroup group = new MultiThreadIoEventLoopGroup(3, new DefaultThreadFactory("players", true), LocalIoHandler.newFactory());
+    private static final MultiThreadIoEventLoopGroup GROUP = new MultiThreadIoEventLoopGroup(3, new DefaultThreadFactory("players", true), LocalIoHandler.newFactory());
 
     /** A player: the server's connection, and everything that arrived on the other side. */
     static final class Player implements AutoCloseable {
@@ -73,7 +73,7 @@ public class SharedPacketsTest {
 
         Player(final int threshold, final Locale locale, final boolean encrypted) throws Exception {
             final LocalAddress address = new LocalAddress(SharedPacketsTest.class);
-            final Channel server = new ServerBootstrap().group(group).channel(LocalServerChannel.class).childHandler(new ChannelInitializer<Channel>() {
+            final Channel server = new ServerBootstrap().group(GROUP).channel(LocalServerChannel.class).childHandler(new ChannelInitializer<Channel>() {
                 @Override
                 protected void initChannel(final Channel channel) {
                     channel.attr(PaperAdventure.LOCALE_ATTRIBUTE).set(locale);
@@ -81,7 +81,7 @@ public class SharedPacketsTest {
                     Player.this.connection.configurePacketHandler(channel.pipeline());
                 }
             }).bind(address).sync().channel();
-            this.client = new Bootstrap().group(group).channel(LocalChannel.class).handler(new ChannelInboundHandlerAdapter() {
+            this.client = new Bootstrap().group(GROUP).channel(LocalChannel.class).handler(new ChannelInboundHandlerAdapter() {
                 @Override
                 public void channelRead(final ChannelHandlerContext ctx, final Object message) {
                     final ByteBuf buffer = (ByteBuf) message;
@@ -167,12 +167,12 @@ public class SharedPacketsTest {
         return bytes.toByteArray();
     }
 
-    /** PacketEvents gives each write its own future. The final bytes and the completion order must both survive batching. */
+    // PacketEvents gives each write its own future. The final bytes and the completion order must both survive batching.
     @Test
     public void collectAfterListeners() throws Exception {
-        for (final boolean encryption : new boolean[]{false, true}) {
-            try (final Player normal = new Player(256, Locale.ENGLISH, encryption);
-                 final Player watched = new Player(256, Locale.ENGLISH, encryption)) {
+        for (final boolean encryption : new boolean[] {false, true}) {
+            try (Player normal = new Player(256, Locale.ENGLISH, encryption);
+                 Player watched = new Player(256, Locale.ENGLISH, encryption)) {
                 final List<Integer> expected = new ArrayList<>(), completed = new CopyOnWriteArrayList<>();
                 for (final Player player : List.of(normal, watched)) {
                     final Channel channel = player.connection.channel;
@@ -216,7 +216,7 @@ public class SharedPacketsTest {
 
     @Test
     public void failedWriteFailsAllCollectedPromises() throws Exception {
-        try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+        try (Player player = new Player(256, Locale.ENGLISH, false)) {
             final Channel channel = player.connection.channel;
             channel.eventLoop().submit(() -> {
                 final SharedPackets.Writer writer = SharedPackets.Writer.open(channel, packet -> Assertions.fail());
@@ -248,8 +248,8 @@ public class SharedPacketsTest {
 
     @Test
     public void sameBytes() throws Exception {
-        for (final int threshold : new int[]{-1, 0, 1, 64, 256}) {
-            for (final boolean encrypted : new boolean[]{false, true}) {
+        for (final int threshold : new int[] {-1, 0, 1, 64, 256}) {
+            for (final boolean encrypted : new boolean[] {false, true}) {
                 final Player single = new Player(threshold, Locale.ENGLISH, encrypted), shared = new Player(threshold, Locale.ENGLISH, encrypted),
                     flushing = new Player(threshold, Locale.ENGLISH, encrypted);
                 for (int entity = 0; entity < 90; entity++) {
@@ -270,7 +270,7 @@ public class SharedPacketsTest {
         }
     }
 
-    /** The entity tracker keeps packets back until it is done, unless the same thread sends something else first. */
+    // The entity tracker keeps packets back until it is done, unless the same thread sends something else first.
     @Test
     public void heldPacketsStayInOrder() throws Exception {
         final Player single = new Player(256, Locale.ENGLISH, false), holding = new Player(256, Locale.ENGLISH, false), elsewhere = new Player(256, Locale.ENGLISH, false);
@@ -319,11 +319,11 @@ public class SharedPacketsTest {
 
     @Test
     public void responseBatchFlushesBeforeSleepAndDuringLongBursts() throws Exception {
-        try (final Player expected = new Player(256, Locale.ENGLISH, false);
-             final Player actual = new Player(256, Locale.ENGLISH, false)) {
+        try (Player expected = new Player(256, Locale.ENGLISH, false);
+             Player actual = new Player(256, Locale.ENGLISH, false)) {
             final List<Packet<?>> first = packets(1);
             final List<Packet<?>> second = packets(2);
-            try (final HeldPackets responses = HeldPackets.beginResponses()) {
+            try (HeldPackets responses = HeldPackets.beginResponses()) {
                 Assertions.assertNotNull(responses);
                 Assertions.assertNull(HeldPackets.beginResponses());
                 actual.connection.sendShared(SharedPackets.of(first), true);
@@ -347,12 +347,12 @@ public class SharedPacketsTest {
         }
     }
 
-    /** A chunk may still be waiting for worker filling or Anti-Xray when tracker updates arrive. */
+    // A chunk may still be waiting for worker filling or Anti-Xray when tracker updates arrive.
     @Test
     public void sharedPacketsWaitForUnreadyPacket() throws Exception {
-        try (final Player expected = new Player(256, Locale.ENGLISH, false);
-             final Player actual = new Player(256, Locale.ENGLISH, false);
-             final var mainThread = Mockito.mockStatic(MCUtil.class)) {
+        try (Player expected = new Player(256, Locale.ENGLISH, false);
+             Player actual = new Player(256, Locale.ENGLISH, false);
+             var mainThread = Mockito.mockStatic(MCUtil.class)) {
             mainThread.when(MCUtil::isMainThread).thenReturn(true);
             final PacketListener listener = Mockito.mock(PacketListener.class);
             Mockito.when(listener.flow()).thenReturn(PacketFlow.SERVERBOUND);
@@ -385,7 +385,7 @@ public class SharedPacketsTest {
         }
     }
 
-    /** Plugins can translate text for each player, so it is never shared. The packets around it are. */
+    // Plugins can translate text for each player, so it is never shared. The packets around it are.
     @Test
     public void textIsNotShared() throws Exception {
         final Player single = new Player(256, Locale.ENGLISH, false), shared = new Player(256, Locale.ENGLISH, false);
@@ -407,7 +407,7 @@ public class SharedPacketsTest {
         Assertions.assertTrue(buffer.isReadable());
     }
 
-    /** Such as ProtocolLib and PacketEvents. They have to see each packet, and may drop or replace it. */
+    // Such as ProtocolLib and PacketEvents. They have to see each packet, and may drop or replace it.
     @Test
     public void pluginsSeeEveryPacket() throws Exception {
         final Player single = new Player(256, Locale.ENGLISH, false), shared = new Player(256, Locale.ENGLISH, false),

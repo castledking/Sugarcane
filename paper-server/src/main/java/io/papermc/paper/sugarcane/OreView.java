@@ -82,7 +82,7 @@ public final class OreView {
         for (final var next : bundle.subPackets()) {
             final Packet<?> filtered = this.filter(player, next);
             changed |= next != filtered;
-            if (filtered != null) result.add((Packet<? super ClientGamePacketListener>)filtered);
+            if (filtered != null) result.add((Packet<? super ClientGamePacketListener>) filtered);
         }
         return !changed ? bundle : result.isEmpty() ? null : new ClientboundBundlePacket(result);
     }
@@ -238,7 +238,7 @@ public final class OreView {
             }
             this.rotation.addLast(chunk);
             if (original == null) {
-                continue; // Paper is still preparing the packet
+                continue; // The chunk packet is still being prepared.
             }
             final int size = original.length + chunk.changes.size();
             final int x = ChunkPos.getX(chunk.key), z = ChunkPos.getZ(chunk.key);

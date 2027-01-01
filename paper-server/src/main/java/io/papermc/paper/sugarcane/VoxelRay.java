@@ -2,7 +2,8 @@ package io.papermc.paper.sugarcane;
 
 /** Traverse whole voxels between two points, excluding the eye and target cells. */
 final class VoxelRay {
-    private VoxelRay() {}
+    private VoxelRay() {
+    }
 
     interface Occlusion {
         boolean opaque(int x, int y, int z);
@@ -10,8 +11,8 @@ final class VoxelRay {
 
     static boolean clear(final double x, final double y, final double z, final double toX, final double toY, final double toZ,
                          final Occlusion cells) {
-        int ix = (int)Math.floor(x), iy = (int)Math.floor(y), iz = (int)Math.floor(z);
-        final int ex = (int)Math.floor(toX), ey = (int)Math.floor(toY), ez = (int)Math.floor(toZ);
+        int ix = (int) Math.floor(x), iy = (int) Math.floor(y), iz = (int) Math.floor(z);
+        final int ex = (int) Math.floor(toX), ey = (int) Math.floor(toY), ez = (int) Math.floor(toZ);
         final int sx = Integer.compare(ex, ix), sy = Integer.compare(ey, iy), sz = Integer.compare(ez, iz);
         final double dx = 1.0 / Math.abs(toX - x), dy = 1.0 / Math.abs(toY - y), dz = 1.0 / Math.abs(toZ - z);
         double tx = first(x, ix, sx, dx), ty = first(y, iy, sy, dy), tz = first(z, iz, sz, dz);
