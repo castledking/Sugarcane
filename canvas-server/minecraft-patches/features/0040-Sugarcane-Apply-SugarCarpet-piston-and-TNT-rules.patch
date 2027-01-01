@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SugarCarpet <sugarcarpet@castled.codes>
+Date: Sun, 27 Dec 2026 19:00:00 -0800
+Subject: [PATCH] Sugarcane - Apply SugarCarpet piston and TNT rules
+
+diff --git a/net/minecraft/world/level/block/TntBlock.java b/net/minecraft/world/level/block/TntBlock.java
+index 59f07abc9473ba66b8b40965960e3d5f6816350c..cbd368638912b689d39c082c6c2f43d12d73a35e 100644
+--- a/net/minecraft/world/level/block/TntBlock.java
++++ b/net/minecraft/world/level/block/TntBlock.java
+@@ -44,7 +44,7 @@ public class TntBlock extends Block {
+ 
+     @Override
+     protected void onPlace(final BlockState state, final Level level, final BlockPos pos, final BlockState oldState, final boolean movedByPiston) {
+-        if (!oldState.is(state.getBlock())) {
++        if (!oldState.is(state.getBlock()) && !io.papermc.paper.sugarcane.SugarCarpetHooks.tntDoNotUpdate()) { // Sugarcane - initial power only
+             if (level.hasNeighborSignal(pos) && prime(level, pos, () -> org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, org.bukkit.event.block.TNTPrimeEvent.PrimeCause.REDSTONE, null, null))) { // CraftBukkit - TNTPrimeEvent
+                 level.removeBlock(pos, false);
+             }
+diff --git a/net/minecraft/world/level/block/piston/PistonStructureResolver.java b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+index 49e8d4adff6073c227fc663bfed135d37d5f49c4..4e94331322db702cc5fcef76a0451622390afed0 100644
+--- a/net/minecraft/world/level/block/piston/PistonStructureResolver.java
++++ b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+@@ -11,6 +11,8 @@ import net.minecraft.world.level.material.PushReaction;
+ 
+ public class PistonStructureResolver {
+     public static final int MAX_PUSH_DEPTH = 12;
++    // Sugarcane - keep one limit for the whole resolution, including sticky branches
++    private final int pushLimit = io.papermc.paper.sugarcane.SugarCarpetHooks.pushLimit();
+     private final Level level;
+     private final BlockPos pistonPos;
+     private final boolean extending;
+@@ -72,6 +74,7 @@ public class PistonStructureResolver {
+     }
+ 
+     private boolean addBlockLine(final BlockPos start, final Direction direction) {
++        if (this.pushLimit > MAX_PUSH_DEPTH && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level, start)) return false; // Sugarcane - extended pistons stay on their owner
+         BlockState nextState = this.level.getBlockState(start);
+         if (nextState.isAir()) {
+             return true;
+@@ -90,13 +93,14 @@ public class PistonStructureResolver {
+         }
+ 
+         int blockCount = 1;
+-        if (blockCount + this.toPush.size() > 12) {
++        if (blockCount + this.toPush.size() > this.pushLimit) {
+             return false;
+         }
+ 
+         while (isSticky(nextState)) {
+             BlockPos pos = start.relative(this.pushDirection.getOpposite(), blockCount);
+             BlockState previousState = nextState;
++            if (this.pushLimit > MAX_PUSH_DEPTH && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level, pos)) return false; // Sugarcane - extended pistons stay on their owner
+             nextState = this.level.getBlockState(pos);
+             if (nextState.isAir()
+                 || !canStickToEachOther(previousState, nextState)
+@@ -105,7 +109,7 @@ public class PistonStructureResolver {
+                 break;
+             }
+ 
+-            if (++blockCount + this.toPush.size() > 12) {
++            if (++blockCount + this.toPush.size() > this.pushLimit) {
+                 return false;
+             }
+         }
+@@ -135,6 +139,7 @@ public class PistonStructureResolver {
+                 return true;
+             }
+ 
++            if (this.pushLimit > MAX_PUSH_DEPTH && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level, pos)) return false; // Sugarcane - extended pistons stay on their owner
+             nextState = this.level.getBlockState(pos);
+             if (nextState.isAir()) {
+                 return true;
+@@ -149,7 +154,7 @@ public class PistonStructureResolver {
+                 return true;
+             }
+ 
+-            if (this.toPush.size() >= 12) {
++            if (this.toPush.size() >= this.pushLimit) {
+                 return false;
+             }
+ 
+@@ -178,6 +183,7 @@ public class PistonStructureResolver {
+         for (Direction direction : Direction.values()) {
+             if (direction.getAxis() != this.pushDirection.getAxis()) {
+                 BlockPos neighbourPos = fromPos.relative(direction);
++                if (this.pushLimit > MAX_PUSH_DEPTH && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level, neighbourPos)) return false; // Sugarcane - extended pistons stay on their owner
+                 BlockState neighbourState = this.level.getBlockState(neighbourPos);
+                 if (canStickToEachOther(neighbourState, fromState) && !this.addBlockLine(neighbourPos, direction)) {
+                     return false;

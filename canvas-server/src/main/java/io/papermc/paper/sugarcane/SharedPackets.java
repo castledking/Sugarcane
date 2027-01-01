@@ -4,9 +4,12 @@ import io.canvasmc.canvas.GlobalConfiguration;
 import io.canvasmc.canvas.profiler.CanvasNetwork;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandler;
+import io.netty.channel.ChannelPromise;
+import io.netty.channel.DefaultChannelPromise;
 import io.netty.handler.flow.FlowControlHandler;
 import io.netty.handler.flush.FlushConsolidationHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
@@ -62,9 +65,8 @@ import org.jspecify.annotations.Nullable;
  * gets a copy of those bytes. Without this, each player's connection encodes each packet again and allocates three
  * buffers for it, which is most of what the network threads do in a crowd.
  *
- * <p>Plugins that look at or change packets do so in the player's {@link io.netty.channel.ChannelPipeline}. As soon as
- * there is anything in it that the server did not put there, that player gets every packet on its own as before. The
- * counters of Canvas's profiler do not change anything, so they stay in it and are told about shared packets.
+ * <p>ProtocolLib observes packet objects. PacketEvents observes uncompressed packet bodies. Share only as
+ * far as the first interested handler, and use the normal path for unrecognized pipelines.
  */
 public final class SharedPackets {
     /** Packets with the same bytes for every player. Text in them is noticed while encoding, see {@link #encode}. */
@@ -82,6 +84,7 @@ public final class SharedPackets {
 
     private final Packet<?>[] packets;
     private volatile @Nullable Encoded encoded;
+    private volatile byte @Nullable [] @Nullable [] bodies;
     private @Nullable SharedPackets unskippable;
     private int skippable;
     /** What {@link Connection} puts into its queue. It belongs to the thread that sends these packets. */
@@ -157,6 +160,34 @@ public final class SharedPackets {
         }
     }
 
+    /** PacketEvents may change the bytes for just one recipient. Never hand it the cached array itself. */
+    private byte[][] bodies(final Writer writer, final int first) {
+        final byte[][] cached = this.bodies;
+        if (cached != null) {
+            return cached;
+        }
+        final byte[][] result = new byte[this.packets.length][];
+        final ByteBuf body = writer.prepender.alloc().ioBuffer(256);
+        try {
+            for (int i = first; i < this.packets.length; i++) {
+                // Leave a hole for an object listener. Its packet may change before encoding.
+                if (i > first && writer.protocol != null && writer.protocol.observes(this.packets[i])) {
+                    continue;
+                }
+                try {
+                    writer.encoder.encodeForEveryone(this.packets[i], body.clear());
+                } catch (final RuntimeException individual) {
+                    continue; // player-specific text or an error for the normal encoder to report
+                }
+                result[i] = new byte[body.readableBytes()];
+                body.readBytes(result[i]);
+            }
+        } finally {
+            body.release();
+        }
+        return this.bodies = result;
+    }
+
     private Encoded encode(final Writer writer) {
         final List<Object> parts = new ArrayList<>(1);
         final ByteBuf bytes = writer.prepender.alloc().heapBuffer(64 * this.packets.length);
@@ -208,29 +239,38 @@ public final class SharedPackets {
         private final int threshold;
         private final Consumer<Packet<?>> single;
         private final CanvasNetwork.@Nullable Counter counter;
+        private final PacketHooks.@Nullable Protocol protocol;
+        private final PacketHooks.@Nullable ByteHook events;
         private @Nullable ByteBuf buffer;
+        private @Nullable List<ChannelPromise> promises;
 
         private Writer(
             final ChannelHandlerContext prepender, final PacketEncoder<?> encoder, final @Nullable CompressionEncoder compression,
-            final Consumer<Packet<?>> single, final CanvasNetwork.@Nullable Counter counter
+            final Consumer<Packet<?>> single, final PacketHooks.@Nullable Protocol protocol, final PacketHooks.@Nullable ByteHook events,
+            final CanvasNetwork.@Nullable Counter counter
         ) {
             this.prepender = prepender;
             this.encoder = encoder;
             this.compression = compression;
             this.threshold = compression == null ? -1 : compression.getThreshold();
             this.single = single;
+            this.protocol = protocol;
+            this.events = events;
             this.counter = counter;
         }
 
         /**
          * @param single sends one packet the usual way
-         * @return null if a plugin may want to see this player's packets, or if the player is not in the game
+         * @return null unless every outbound handler is understood and the player is in the game
          */
         public static @Nullable Writer open(final Channel channel, final Consumer<Packet<?>> single) {
-            if (!channel.getClass().getName().startsWith("io.netty.channel.") || PacketEncoder.isWatched() || JvmProfiler.INSTANCE.isRunning()) {
+            if (!channel.pipeline().channel().getClass().getName().startsWith("io.netty.channel.")
+                || PacketEncoder.isWatched() || JvmProfiler.INSTANCE.isRunning()) {
                 return null;
             }
 
+            ChannelHandler wire = null;
+            ChannelHandler eventsHandler = null;
             ChannelHandler prepender = null;
             PacketEncoder<?> encoder = null;
             CompressionEncoder compression = null;
@@ -246,25 +286,77 @@ public final class SharedPackets {
                     }
                     continue;
                 }
+                if (handler.getClass().getName().equals(PacketHooks.WIRE)) {
+                    if (wire != null || encoder == null) return null;
+                    wire = handler;
+                    continue;
+                }
+                if (handler.getClass().getName().equals(PacketHooks.EVENTS)) {
+                    if (eventsHandler != null || encoder != null || prepender == null) return null;
+                    eventsHandler = handler;
+                    continue;
+                }
                 if (!OWN_HANDLERS.contains(handler.getClass()) && !handler.getClass().getName().startsWith("net.minecraft.network.Connection$")) {
                     return null;
                 }
                 if (handler instanceof final PacketEncoder<?> packetEncoder) {
+                    if (encoder != null || prepender == null) return null;
                     encoder = packetEncoder;
                 } else if (handler instanceof final CompressionEncoder compressionEncoder) {
+                    if (compression != null || prepender == null || eventsHandler != null || encoder != null) return null;
                     compression = compressionEncoder;
                 } else if (handler instanceof Varint21LengthFieldPrepender) {
+                    if (prepender != null) return null;
                     prepender = handler;
                 }
             }
 
-            if (prepender == null || encoder == null || encoder.protocol() != ConnectionProtocol.PLAY) {
+            // A plugin can send more packets from its callback. Keep nested writes in the outer batch.
+            if (prepender == null || encoder == null || encoder.protocol() != ConnectionProtocol.PLAY
+                || (compression != null && compression.hasBatch())) {
                 return null;
             }
-            return new Writer(channel.pipeline().context(prepender), encoder, compression, single, counter);
+            final PacketHooks.Protocol protocol = wire == null ? null : PacketHooks.protocol(channel, wire);
+            if (protocol == null && (wire != null || channel != channel.pipeline().channel())) {
+                return null;
+            }
+            final PacketHooks.ByteHook events = eventsHandler == null ? null : PacketHooks.events(eventsHandler, channel.pipeline().context(encoder));
+            if (eventsHandler != null && events == null) {
+                return null;
+            }
+            return new Writer(channel.pipeline().context(prepender), encoder, compression, single, protocol, events, counter);
         }
 
         public void write(final SharedPackets shared) {
+            if (this.events != null && this.events.observes()) {
+                this.collectWrites();
+                byte[][] bodies = shared.bodies;
+                for (int i = 0; i < shared.packets.length; i++) {
+                    final Packet<?> packet = shared.packets[i];
+                    // An earlier callback can register a listener for the next packet in this same group.
+                    if (this.protocol != null && this.protocol.observes(packet)) {
+                        this.single.accept(packet);
+                        continue;
+                    }
+                    if (bodies == null) {
+                        bodies = shared.bodies(this, i);
+                    }
+                    final byte[] body = bodies[i];
+                    if (body == null) {
+                        this.single.accept(packet);
+                    } else {
+                        this.events.send(body);
+                        if (this.counter != null) this.counter.countSent(packet);
+                    }
+                }
+                return;
+            }
+            if (this.protocol != null && this.protocol.observes(shared.packets)) {
+                this.collectWrites();
+                shared.forEach(this.single);
+                return;
+            }
+
             Encoded encoded = shared.encoded;
             if (encoded == null || encoded.threshold != this.threshold) {
                 // Two threads may do this at the same time. That is cheaper than waiting for each other
@@ -273,13 +365,7 @@ public final class SharedPackets {
 
             for (final Object part : encoded.parts) {
                 if (part instanceof final byte[] bytes) {
-                    if (this.buffer != null && this.buffer.readableBytes() + bytes.length > MAX_BUFFER) {
-                        this.finish();
-                    }
-                    if (this.buffer == null) {
-                        this.buffer = this.prepender.alloc().ioBuffer(Math.max(1024, bytes.length));
-                    }
-                    this.buffer.writeBytes(bytes);
+                    this.reserve(bytes.length).writeBytes(bytes);
                 } else {
                     this.finish();
                     this.single.accept((Packet<?>) part);
@@ -295,18 +381,96 @@ public final class SharedPackets {
             }
         }
 
-        /** Hands the collected bytes on, without flushing. */
-        public void finish() {
-            final ByteBuf buffer = this.buffer;
-            if (buffer != null) {
-                this.buffer = null;
-                // This starts behind the prepender, which leaves only encryption
-                if (this.compression != null) {
-                    this.compression.writeCompressed(this.prepender, buffer);
-                } else {
-                    this.prepender.write(buffer, this.prepender.voidPromise());
-                }
+        private ByteBuf reserve(final int bytes) {
+            if (this.buffer != null && this.buffer.readableBytes() + bytes > MAX_BUFFER) {
+                this.drain();
             }
+            if (this.buffer == null) {
+                this.buffer = this.prepender.alloc().ioBuffer(Math.max(1024, bytes));
+            }
+            return this.buffer;
+        }
+
+        private void collectWrites() {
+            if (this.compression == null) {
+                this.drain();
+            } else {
+                this.encoder.collectWrites(true);
+                this.compression.collect(this);
+            }
+        }
+
+        /**
+         * Called by the compressor after the last packet listener. Only combine packets that need a zero
+         * compression prefix. Leave larger writes, special promises and changes of compression to Netty.
+         */
+        public boolean append(final Object message, final ChannelPromise promise, final int threshold) {
+            if (!(message instanceof final ByteBuf body) || threshold != this.threshold
+                || (!promise.isVoid() && promise.getClass() != DefaultChannelPromise.class)) {
+                return false;
+            }
+            final int length = body.readableBytes();
+            if (length == 0 || length >= threshold || length > MAX_BUFFER - 4) {
+                return false;
+            }
+            try {
+                if (!promise.isVoid() && !promise.setUncancellable()) {
+                    return true;
+                }
+                final ByteBuf out = this.reserve(length + 4);
+                writeLength(out, length + 1);
+                out.writeByte(0);
+                out.writeBytes(body, body.readerIndex(), length);
+                if (!promise.isVoid()) {
+                    if (this.promises == null) {
+                        this.promises = new ArrayList<>();
+                    }
+                    this.promises.add(promise);
+                }
+                return true;
+            } finally {
+                body.release();
+            }
+        }
+
+        /** End collection even if the next action in this tick does not use a shared writer. */
+        public void finish() {
+            if (this.compression != null) {
+                this.encoder.collectWrites(false);
+                this.compression.collect(null);
+            }
+            this.drain();
+        }
+
+        /** A flush, a large packet or the end of the batch. Complete the plugin promises in wire order. */
+        public void drain() {
+            final ByteBuf buffer = this.buffer;
+            if (buffer == null) {
+                return;
+            }
+            this.buffer = null;
+            final List<ChannelPromise> pending = this.promises;
+            this.promises = null;
+            if (this.compression == null) {
+                this.prepender.write(buffer, this.prepender.voidPromise());
+                return;
+            }
+            final ChannelPromise aggregate;
+            if (pending == null) {
+                aggregate = this.prepender.voidPromise();
+            } else {
+                aggregate = this.prepender.newPromise();
+                aggregate.addListener((ChannelFutureListener) result -> {
+                    for (final ChannelPromise promise : pending) {
+                        if (result.isSuccess()) {
+                            promise.trySuccess();
+                        } else {
+                            promise.tryFailure(result.cause());
+                        }
+                    }
+                });
+            }
+            this.compression.writeCompressed(this.prepender, buffer, aggregate);
         }
 
         /** Adds the length, and compresses the packet if it is large enough. */

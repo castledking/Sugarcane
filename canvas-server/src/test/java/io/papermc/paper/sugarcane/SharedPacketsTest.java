@@ -39,6 +39,7 @@ import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.CompressionEncoder;
 import net.minecraft.network.Connection;
 import net.minecraft.network.HandlerNames;
 import net.minecraft.network.PacketEncoder;
@@ -152,6 +153,95 @@ public class SharedPacketsTest {
     private static void sendShared(final SharedPackets packets, final Player... players) {
         for (final Player player : players) {
             player.connection.sendShared(packets, false, true);
+        }
+    }
+
+    private static byte[] readBurst(final Player player, final int minimum) throws Exception {
+        // LocalChannel can split a single flush across several read tasks on the client.
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        for (int i = 0; i < 100 && bytes.size() < minimum; i++) {
+            bytes.writeBytes(player.received());
+        }
+        Assertions.assertTrue(bytes.size() >= minimum, "Only received " + bytes.size() + " bytes");
+        return bytes.toByteArray();
+    }
+
+    /** PacketEvents gives each write its own future. The final bytes and the completion order must both survive batching. */
+    @Test
+    public void collectAfterListeners() throws Exception {
+        for (final boolean encryption : new boolean[]{false, true}) {
+            try (final Player normal = new Player(256, Locale.ENGLISH, encryption);
+                 final Player watched = new Player(256, Locale.ENGLISH, encryption)) {
+                final List<Integer> expected = new ArrayList<>(), completed = new CopyOnWriteArrayList<>();
+                for (final Player player : List.of(normal, watched)) {
+                    final Channel channel = player.connection.channel;
+                    channel.eventLoop().submit(() -> {
+                        final CompressionEncoder compression = channel.pipeline().get(CompressionEncoder.class);
+                        final ChannelHandlerContext encoder = channel.pipeline().context(PacketEncoder.class);
+                        final SharedPackets.Writer writer = SharedPackets.Writer.open(channel, packet -> Assertions.fail());
+                        Assertions.assertNotNull(writer);
+                        if (player == watched) {
+                            compression.collect(writer);
+                            Assertions.assertNull(SharedPackets.Writer.open(channel, packet -> Assertions.fail()));
+                        }
+                        try {
+                            for (int i = 0; i < 500; i++) {
+                                final int id = i;
+                                final int length = i == 410 ? 256 : 193;
+                                final ByteBuf bytes = Unpooled.buffer(length).writeInt(id).writeZero(length - 4);
+                                final ChannelPromise sent = channel.newPromise();
+                                sent.addListener(result -> (player == watched ? completed : expected).add(result.isSuccess() ? id : -1));
+                                encoder.write(bytes, sent);
+                                if (i == 4) {
+                                    Assertions.assertFalse(sent.isDone());
+                                    channel.flush();
+                                }
+                            }
+                        } finally {
+                            writer.finish();
+                        }
+                        Assertions.assertFalse(compression.hasBatch());
+                    }).sync();
+                }
+                // 499 small frames, each with a two-byte length and a zero compression prefix, plus one compressed frame.
+                final byte[] bytes = readBurst(normal, 499 * (193 + 3) + 1);
+                Assertions.assertArrayEquals(bytes, readBurst(watched, bytes.length));
+                Assertions.assertEquals(500, expected.size());
+                Assertions.assertFalse(expected.contains(-1));
+                Assertions.assertEquals(expected, completed);
+            }
+        }
+    }
+
+    @Test
+    public void failedWriteFailsAllCollectedPromises() throws Exception {
+        try (final Player player = new Player(256, Locale.ENGLISH, false)) {
+            final Channel channel = player.connection.channel;
+            channel.eventLoop().submit(() -> {
+                final SharedPackets.Writer writer = SharedPackets.Writer.open(channel, packet -> Assertions.fail());
+                Assertions.assertNotNull(writer);
+                final ChannelPromise first = channel.newPromise(), second = channel.newPromise();
+                final Exception failure = new Exception("Write failed");
+                final List<Integer> sizes = new ArrayList<>();
+                channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+                    @Override
+                    public void write(final ChannelHandlerContext ctx, final Object message, final ChannelPromise promise) {
+                        final ByteBuf bytes = (ByteBuf) message;
+                        sizes.add(bytes.readableBytes());
+                        bytes.release();
+                        promise.setFailure(failure);
+                    }
+                });
+                final ChannelHandlerContext encoder = channel.pipeline().context(PacketEncoder.class);
+                channel.pipeline().get(CompressionEncoder.class).collect(writer);
+                encoder.write(Unpooled.buffer(1).writeByte(1), first);
+                encoder.write(Unpooled.buffer(1).writeByte(2), second);
+                Assertions.assertTrue(sizes.isEmpty());
+                writer.finish();
+                Assertions.assertEquals(List.of(6), sizes);
+                Assertions.assertSame(failure, first.cause());
+                Assertions.assertSame(failure, second.cause());
+            }).sync();
         }
     }
 

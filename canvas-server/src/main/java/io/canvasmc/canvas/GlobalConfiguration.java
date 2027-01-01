@@ -522,8 +522,8 @@ public class GlobalConfiguration extends Part {
             option("encodeSharedPacketsOnce")
                 .docs(
                     "Packets about an entity, sounds and block changes go to everyone nearby. With this on, they are only",
-                    "encoded once, and each player gets a copy. It turns itself off for players whose packets a plugin",
-                    "such as ProtocolLib, PacketEvents or ViaVersion looks at"
+                    "encoded once. ProtocolLib listeners still see watched packets and PacketEvents listeners get separate",
+                    "copies. Other packet handlers such as ViaVersion use the ordinary encoder."
                 );
             // Sugarcane end - encode packets for many players once
 

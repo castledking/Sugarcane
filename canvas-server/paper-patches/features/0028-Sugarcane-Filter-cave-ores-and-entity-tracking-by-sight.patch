@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Fri, 1 Jan 2027 10:00:00 -0800
+Subject: [PATCH] Sugarcane - Filter cave ores and entity tracking by sight
+
+Keep hidden ore out of the mode 1 chunk payload. Recheck exposed ore on
+the owning player tick and apply visibility before pairing an entity.
+Use the normal server tracker for both spawn and removal.
+
+diff --git a/src/main/java/io/papermc/paper/antixray/ChunkPacketBlockControllerAntiXray.java b/src/main/java/io/papermc/paper/antixray/ChunkPacketBlockControllerAntiXray.java
+index 86e7f42bd8ba10ec92a18889effa4b341edebc47..77c248a8ca2ba34b14b765e2c80bcfaa6e8c9895 100644
+--- a/src/main/java/io/papermc/paper/antixray/ChunkPacketBlockControllerAntiXray.java
++++ b/src/main/java/io/papermc/paper/antixray/ChunkPacketBlockControllerAntiXray.java
+@@ -44,6 +44,7 @@
+     private final int maxBlockHeight;
+     private final int updateRadius;
+     private final boolean usePermission;
++    private final io.papermc.paper.sugarcane.OreMask.Policy sightPolicy;
+     private final BlockState[] presetBlockStates;
+     private final BlockState[] presetBlockStatesFull;
+     private final BlockState[] presetBlockStatesStone;
+@@ -142,6 +143,8 @@
+         }
+ 
+         maxBlockHeightUpdatePosition = maxBlockHeight + updateRadius - 1;
++        this.sightPolicy = engineMode == EngineMode.HIDE && level.paperConfig().sugarcane.visibility.masksBlocks()
++            ? new io.papermc.paper.sugarcane.OreMask.Policy(level, maxBlockHeight, paperWorldConfig.hiddenBlocks) : null;
+     }
+ 
+     private int getPresetBlockStatesFullLength() {
+@@ -176,11 +179,18 @@
+     @Override
+     public ChunkPacketInfoAntiXray getChunkPacketInfo(LevelChunk chunk) {
+         // Return a new instance to collect data and objects in the right state while creating the chunk packet for thread safe access later
+-        return new ChunkPacketInfoAntiXray(chunk, this);
++        final ChunkPacketInfoAntiXray info = new ChunkPacketInfoAntiXray(chunk, this);
++        if (this.sightPolicy != null) {
++            info.sugarcane$mask = new io.papermc.paper.sugarcane.OreMask(this.sightPolicy, chunk.getSectionsCount());
++        }
++        return info;
+     }
+ 
+     @Override
+     public void modifyBlocks(ClientboundLevelChunkWithLightPacket chunkPacket, ChunkPacketInfo<BlockState> chunkPacketInfo) {
++        if (chunkPacketInfo instanceof ChunkPacketInfoAntiXray && this.sightPolicy != null && chunkPacket.chunkData().sugarcane$ores == null) {
++            chunkPacket.chunkData().sugarcane$ores = chunkPacketInfo.sugarcane$mask;
++        }
+         if (!(chunkPacketInfo instanceof ChunkPacketInfoAntiXray)) {
+             chunkPacket.setReady(true);
+             return;
+@@ -387,6 +397,10 @@
+             }
+         }
+ 
++        final var mask = chunkPacketInfoAntiXray.getChunkPacket().chunkData().sugarcane$ores;
++        if (mask != null) {
++            mask.finish(chunkPacketInfoAntiXray);
++        }
+         chunkPacketInfoAntiXray.getChunkPacket().setReady(true);
+     }
+ 
+diff --git a/src/main/java/io/papermc/paper/antixray/ChunkPacketInfo.java b/src/main/java/io/papermc/paper/antixray/ChunkPacketInfo.java
+index 47c4f7f58021142f31af13923ca88609da685d3b..e56eb66b0aec1bbf3319c795528f26e328b1570b 100644
+--- a/src/main/java/io/papermc/paper/antixray/ChunkPacketInfo.java
++++ b/src/main/java/io/papermc/paper/antixray/ChunkPacketInfo.java
+@@ -13,6 +13,7 @@
+     private final int[] indexes;
+     private final Object[][] presetValues;
+     private byte[] buffer;
++    public io.papermc.paper.sugarcane.@org.jspecify.annotations.Nullable OreMask sugarcane$mask;
+ 
+     public ChunkPacketInfo(LevelChunk chunk) {
+         this.chunk = chunk;
+diff --git a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
+index fd39737a0db774f2817f9a4b893faa84f76b25f0..24ef58fcbd3b5740d5b3653d14b1d143c4665c0d 100644
+--- a/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
++++ b/src/main/java/io/papermc/paper/configuration/WorldConfiguration.java
+@@ -1372,6 +1372,40 @@
+     public Sugarcane sugarcane;
+ 
+     public class Sugarcane extends ConfigurationPart {
++        public Visibility visibility;
++
++        public class Visibility extends ConfigurationPart {
++            @Comment("Withhold underground block entities and their update tags. Requires enabled Paper Anti-Xray mode 1.")
++            public boolean hideBlockEntities = false;
++            @Comment("Cover building materials, workstations, storage, dungeons and trial chambers. Includes block entities.")
++            public boolean hideStructures = false;
++            @Comment("Also cover rooms, air, terrain and light below underground-max-height. Test before enabling this in a busy world.")
++            public boolean hideUnderground = false;
++            @Comment("In covered rooms hide occluded block sounds, records and positional particles. Requires hide-underground.")
++            public boolean hideUndergroundEffects = true;
++            @Comment("Exclusive underground ceiling, rounded down to a section and limited by Anti-Xray max-block-height.")
++            public int undergroundMaxHeight = 48;
++            @Comment("Underground reveal distance in blocks, from 8 to 48.")
++            public int undergroundRange = 32;
++            @Comment("Underground cells checked per viewer each tick, from 256 to 16384.")
++            public int undergroundChecksPerTick = 4096;
++            @Comment("Additional blocks to cover by sight up to Anti-Xray max-block-height. Adding a block entity also protects all block entities.")
++            public List<Block> additionalHiddenBlocks = List.of();
++
++            public boolean masksBlocks() {
++                return this.hideOres || this.hideBlockEntities || this.hideStructures || this.hideUnderground || !this.additionalHiddenBlocks.isEmpty();
++            }
++
++            @Comment("Hide configured ores exposed to caves until the player has a clear view. Requires enabled Paper Anti-Xray mode 1. Restart after changes.")
++            public boolean hideOres = false;
++            @Comment("Withhold living entities, drops, hanging entities and storage minecarts behind opaque blocks. Spectators, glowing entities and passenger stacks keep normal tracking.")
++            public boolean hideEntities = false;
++            @Comment("Distance in blocks for selectively revealing ores, structures and block entities, from 8 to 128.")
++            public int oreRange = 64;
++            @Comment("Maximum selective block candidates checked per viewer each tick, from 1 to 4096.")
++            public int oreChecksPerTick = 256;
++        }
++
+         public Projectiles projectiles;
+ 
+         public class Projectiles extends ConfigurationPart {

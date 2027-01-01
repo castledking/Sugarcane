@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SugarCarpet <sugarcarpet@castled.codes>
+Date: Sun, 27 Dec 2026 19:00:00 -0800
+Subject: [PATCH] Sugarcane - Register bundled SugarCarpet after explicit plugins
+
+diff --git a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
+index 473c1e4188d838153a4853e58174bb61b5c9853b..832e6fefdec222c0e7254bfe36215d8d14e9a323 100644
+--- a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
++++ b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
+@@ -107,6 +107,8 @@ public class PluginInitializerManager {
+         java.util.List<Path> dirs = ((java.util.List<File>) optionSet.valuesOf("add-plugin-dir")).stream().map(File::toPath).toList();
+         dirs.forEach(pluginDir -> io.papermc.paper.plugin.util.EntrypointUtil.registerProvidersFromSource(io.papermc.paper.plugin.provider.source.DirectoryProviderSource.INSTANCE_NO_CREATE, pluginDir));
+ 
++        io.papermc.paper.sugarcane.SugarCarpetHooks.registerBundled(); // Sugarcane - after explicit plugin providers
++
+         final Set<String> paperPluginNames = new TreeSet<>();
+         final Set<String> legacyPluginNames = new TreeSet<>();
+         LaunchEntryPointHandler.INSTANCE.getStorage().forEach((entrypoint, providerStorage) -> {
